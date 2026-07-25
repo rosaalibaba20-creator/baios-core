@@ -1,0 +1,9 @@
+[project]
+name = "baios-core"
+version = "0.1.0"
+description = "Business AI Operating System"
+
+[tool.pytest.ini_options]
+pythonpath = [
+    "src"
+]

@@ -106,3 +106,28 @@ Mobile
 ChatBot
 
 Voice
+Entity
+
+↓
+
+Domain Event
+
+↓
+
+Event Bus
+
+↓
+
+Event Dispatcher
+
+↓
+
+AI Coordinator
+
+↓
+
+Domain Agents
+
+↓
+
+Infrastructure
