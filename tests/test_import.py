@@ -1,5 +1,5 @@
 from core.event_bus.event_bus import EventBus
-
+from core.dispatcher.event_dispatcher import EventDispatcher
 
 class TestEvent:
     pass
@@ -11,10 +11,10 @@ def event_handler(event):
 
 def test_import():
 
-    bus = EventBus()
+    dispatcher = EventDispatcher()
 
-    bus.subscribe(TestEvent, event_handler)
+    dispatcher.bus.subscribe(TestEvent, event_handler)
 
-    bus.publish(TestEvent())
+    dispatcher.dispatch(TestEvent())
 
-    assert bus is not None
+    assert dispatcher is not None
