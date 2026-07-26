@@ -9,6 +9,7 @@ class EventBus:
             self.handlers[event_type] = []
 
         self.handlers[event_type].append(handler)
+        print(f"Subscribed {handler.__name__} to {event_type.__name__}")
 
     def publish(self, event):
 
