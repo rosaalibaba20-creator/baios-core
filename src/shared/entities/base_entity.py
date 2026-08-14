@@ -1,22 +1,17 @@
-from datetime import datetime
-from uuid import uuid4
+from datetime import datetime, UTC
+# datetime = ابزار تاریخ و زمان
+# UTC = منطقه زمانی استاندارد جهانی
 
 
 class BaseEntity:
+    # BaseEntity = موجودیت پایه مشترک
+
     def __init__(self):
-        self.id = str(uuid4())
-        self.created_at = datetime.utcnow()
-        self.updated_at = datetime.utcnow()
-        self.is_active = True
-        def touch(self):
-    self.updated_at = datetime.utcnow()
+        # __init__ = سازنده موجودیت
 
+        self.created_at = datetime.now(UTC)
+        # created_at = زمان ایجاد موجودیت
+        # now(UTC) = زمان فعلی با منطقه زمانی UTC
 
-def activate(self):
-    self.is_active = True
-    self.touch()
-
-
-def deactivate(self):
-    self.is_active = False
-    self.touch()
+        self.updated_at = datetime.now(UTC)
+        # updated_at = زمان آخرین به‌روزرسانی

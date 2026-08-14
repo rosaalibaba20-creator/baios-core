@@ -1,16 +1,18 @@
-from src.shared.entities.base_entity import BaseEntity
-
+from shared.entities.base_entity import BaseEntity
+# BaseEntity = موجودیت پایه
 
 class Contract(BaseEntity):
+    # Contract = موجودیت قرارداد
 
     def __init__(
         self,
-        title,
-        start_date,
-        end_date,
-        customer
+        title,       # عنوان قرارداد
+        start_date,  # تاریخ شروع
+        end_date,    # تاریخ پایان
+        customer     # مشتری / شناسه یا شیء مشتری
     ):
         super().__init__()
+        # اجرای سازنده Entity پایه
 
         self.title = title
         self.start_date = start_date
