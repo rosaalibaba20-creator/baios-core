@@ -1,56 +1,35 @@
 from infrastructure.database.config import DatabaseConfig
-# DatabaseConfig = تنظیمات پایگاه داده
-
 from infrastructure.database.connection import DatabaseConnection
-# DatabaseConnection = اتصال پایگاه داده
-
 from infrastructure.database.session import DatabaseSession
-# DatabaseSession = نشست پایگاه داده
-
 from infrastructure.database.transaction import TransactionManager
-# TransactionManager = مدیر تراکنش
-
 from infrastructure.database.unit_of_work import UnitOfWork
-# UnitOfWork = واحد کاری
 
 
 class DatabaseProvider:
-    # DatabaseProvider = تأمین‌کننده مرکزی اجزای دیتابیس
+    def __init__(self, database_url=None, *, backend=None):
+        self.config = DatabaseConfig(database_url)
+        if backend is None:
+            backend = "postgresql" if self.config.is_configured() else "memory"
+        self.backend = backend
 
-    def __init__(self, database_url=None):
-        # database_url = نشانی اتصال پایگاه داده
+        if backend == "postgresql":
+            from infrastructure.database.postgres import PostgresConnection, PostgresSession
 
-        self.config = DatabaseConfig(
-            database_url
-        )
-        # config = تنظیمات دیتابیس
+            if not self.config.is_configured():
+                raise ValueError("Set BAIOS_DATABASE_URL or supply database_url")
+            self.connection = PostgresConnection(self.config)
+            self.session = PostgresSession(self.connection)
+        elif backend == "memory":
+            if not self.config.is_configured():
+                self.config = DatabaseConfig("memory://baios")
+            self.connection = DatabaseConnection(self.config)
+            self.connection.connect()
+            self.session = DatabaseSession(self.connection)
+        else:
+            raise ValueError(f"Unsupported database backend: {backend}")
 
-        self.connection = DatabaseConnection(
-            self.config
-        )
-        # connection = اتصال دیتابیس
-
-        self.connection.connect()
-        # connect = برقراری اتصال
-        # در اینجا اتصال توسط Composition Root آماده می‌شود
-
-        self.session = DatabaseSession(
-            self.connection
-        )
-        # session = نشست دیتابیس
-
-        self.transaction = TransactionManager(
-            self.session
-        )
-        # transaction = مدیر تراکنش
-
-        self.unit_of_work = UnitOfWork(
-            self.transaction
-        )
-        # unit_of_work = واحد کاری
+        self.transaction = TransactionManager(self.session)
+        self.unit_of_work = UnitOfWork(self.transaction)
 
     def get_unit_of_work(self):
-        # get_unit_of_work = دریافت واحد کاری
-
         return self.unit_of_work
-        # بازگرداندن واحد کاری

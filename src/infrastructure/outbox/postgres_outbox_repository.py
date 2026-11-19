@@ -1,0 +1,136 @@
+from psycopg.types.json import Jsonb
+
+from infrastructure.outbox.outbox_message import OutboxMessage
+
+
+class PostgresOutboxRepository:
+    def __init__(self, session):
+        self.session = session
+
+    def save(self, message):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_outbox
+                    (message_id, event_type, payload, created_at, processed_at,
+                     processed, attempt_count, max_attempts, last_error, dead_letter)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (message_id) DO UPDATE SET
+                    processed_at = EXCLUDED.processed_at,
+                    processed = EXCLUDED.processed,
+                    attempt_count = EXCLUDED.attempt_count,
+                    last_error = EXCLUDED.last_error,
+                    dead_letter = EXCLUDED.dead_letter
+                """,
+                (
+                    message.message_id,
+                    message.event_type,
+                    Jsonb(message.payload),
+                    message.created_at,
+                    message.processed_at,
+                    message.processed,
+                    message.attempt_count,
+                    message.max_attempts,
+                    message.last_error,
+                    message.dead_letter,
+                ),
+            )
+        return message
+
+    def get_by_id(self, message_id):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                "SELECT * FROM baios_outbox WHERE message_id = %s", (message_id,)
+            )
+            row = cursor.fetchone()
+
+        if row is None:
+            return None
+
+        return _message_from_row(row)
+
+    def get_unprocessed(self):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT * FROM baios_outbox WHERE NOT processed
+                ORDER BY created_at, message_id
+                """
+            )
+            return [_message_from_row(row) for row in cursor]
+
+    def get_pending_ids(self):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT message_id FROM baios_outbox
+                WHERE NOT processed AND NOT dead_letter AND attempt_count < max_attempts
+                ORDER BY created_at, message_id
+                """
+            )
+            return [row["message_id"] for row in cursor]
+
+    def get_for_processing(self, message_id):
+        if not self.session.is_active():
+            raise RuntimeError("Processing an outbox message requires a transaction")
+
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT * FROM baios_outbox
+                WHERE message_id = %s AND NOT processed AND NOT dead_letter
+                    AND attempt_count < max_attempts
+                FOR UPDATE SKIP LOCKED
+                """,
+                (message_id,),
+            )
+            row = cursor.fetchone()
+
+        if row is None:
+            return None
+
+        return _message_from_row(row)
+
+
+class PostgresDeadLetterRepository:
+    """Read dead letters from the outbox row that owns the retry state."""
+
+    def __init__(self, outbox_repository):
+        self.outbox_repository = outbox_repository
+
+    def save(self, message):
+        if not message.is_dead_letter():
+            raise ValueError("Message is not a dead letter")
+        return self.outbox_repository.save(message)
+
+    def get_by_id(self, message_id):
+        message = self.outbox_repository.get_by_id(message_id)
+        if message is not None and message.is_dead_letter():
+            return message
+        return None
+
+    def get_all(self):
+        with self.outbox_repository.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT * FROM baios_outbox WHERE dead_letter
+                ORDER BY created_at, message_id
+                """
+            )
+            return [_message_from_row(row) for row in cursor]
+
+
+def _message_from_row(row):
+    message = OutboxMessage(
+        message_id=row["message_id"],
+        event_type=row["event_type"],
+        payload=row["payload"],
+        max_attempts=row["max_attempts"],
+    )
+    message.created_at = row["created_at"]
+    message.processed_at = row["processed_at"]
+    message.processed = row["processed"]
+    message.attempt_count = row["attempt_count"]
+    message.last_error = row["last_error"]
+    message.dead_letter = row["dead_letter"]
+    return message

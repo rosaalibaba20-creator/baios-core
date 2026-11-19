@@ -1,23 +1,38 @@
+from infrastructure.events.processed_event_repository import (
+    InMemoryProcessedEventRepository,
+    PostgresProcessedEventRepository,
+)
+from infrastructure.outbox.dead_letter_repository import InMemoryDeadLetterRepository
+from infrastructure.outbox.outbox_repository import InMemoryOutboxRepository
 from infrastructure.repositories.in_memory_contract_repository import (
     InMemoryContractRepository,
 )
-# InMemoryContractRepository = مخزن موقت قراردادها در حافظه
+from infrastructure.repositories.postgres_contract_repository import (
+    PostgresContractRepository,
+)
 
 
 class RepositoryProvider:
-    # RepositoryProvider = تأمین‌کننده مرکزی Repositoryها
+    def __init__(self, store=None, *, postgres_session=None):
+        if postgres_session is None:
+            self.contract_repository = InMemoryContractRepository(store)
+            self.outbox_repository = InMemoryOutboxRepository(store)
+            self.processed_event_repository = InMemoryProcessedEventRepository()
+            self.dead_letter_repository = InMemoryDeadLetterRepository()
+        else:
+            from infrastructure.outbox.postgres_outbox_repository import (
+                PostgresDeadLetterRepository,
+                PostgresOutboxRepository,
+            )
 
-    def __init__(self, store=None):
-        # __init__ = سازنده تأمین‌کننده
-
-        self.contract_repository = (
-            InMemoryContractRepository(store)
-        )
-        # contract_repository = مخزن قرارداد
-        # InMemoryContractRepository = پیاده‌سازی فعلی در حافظه
+            self.contract_repository = PostgresContractRepository(postgres_session)
+            self.outbox_repository = PostgresOutboxRepository(postgres_session)
+            self.processed_event_repository = PostgresProcessedEventRepository(
+                postgres_session
+            )
+            self.dead_letter_repository = PostgresDeadLetterRepository(
+                self.outbox_repository
+            )
 
     def get_contract_repository(self):
-        # get_contract_repository = دریافت مخزن قرارداد
-
         return self.contract_repository
-        # return = بازگرداندن Repository

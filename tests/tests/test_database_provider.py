@@ -9,7 +9,7 @@ def test_database_provider():
     # test_database_provider = آزمون تأمین‌کننده دیتابیس
 
     provider = DatabaseProvider(
-        "postgresql://localhost/baios"
+        "postgresql://localhost/baios", backend="memory"
     )
     # provider = تأمین‌کننده دیتابیس
 

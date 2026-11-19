@@ -12,7 +12,7 @@ def test_container():
     # test_container = آزمون ساخت Container
 
     container = Container(
-        "postgresql://localhost/baios"
+        "postgresql://localhost/baios", backend="memory"
     )
     # container = محفظه مرکزی سیستم
 

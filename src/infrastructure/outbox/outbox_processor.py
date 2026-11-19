@@ -4,38 +4,52 @@ from domains.contracts.events.contract_created import ContractCreated
 
 
 class OutboxProcessor:
-    def __init__(self, repository, dispatcher, dead_letter_repository=None):
+    def __init__(
+        self, repository, dispatcher, dead_letter_repository=None, *, unit_of_work=None
+    ):
         self.repository = repository
         self.dispatcher = dispatcher
         self.dead_letter_repository = dead_letter_repository
+        self.unit_of_work = unit_of_work
         self._lock = RLock()
 
     def process_pending(self):
-        return sum(
-            self.process_message(message.message_id)
-            for message in self.repository.get_unprocessed()
-        )
+        if self.unit_of_work is None:
+            message_ids = (
+                message.message_id for message in self.repository.get_unprocessed()
+            )
+        else:
+            message_ids = self.repository.get_pending_ids()
+
+        return sum(self.process_message(message_id) for message_id in message_ids)
 
     def process_message(self, message_id):
+        if self.unit_of_work is not None:
+            return self.unit_of_work.run(
+                lambda: self._process(self.repository.get_for_processing(message_id))
+            )
+
         with self._lock:
-            message = self.repository.get_by_id(message_id)
-            if message is None or not message.can_retry():
-                return False
+            return self._process(self.repository.get_by_id(message_id))
 
-            message.record_attempt()
-            try:
-                event = self._build_event(message)
-                self.dispatcher.dispatch(event)
-            except Exception as error:
-                message.record_failure(error)
-            else:
-                message.mark_as_processed()
+    def _process(self, message):
+        if message is None or not message.can_retry():
+            return False
 
-            self.repository.save(message)
-            if message.is_dead_letter() and self.dead_letter_repository is not None:
-                self.dead_letter_repository.save(message)
+        message.record_attempt()
+        try:
+            event = self._build_event(message)
+            self.dispatcher.dispatch(event)
+        except Exception as error:
+            message.record_failure(error)
+        else:
+            message.mark_as_processed()
 
-            return message.is_processed()
+        self.repository.save(message)
+        if message.is_dead_letter() and self.dead_letter_repository is not None:
+            self.dead_letter_repository.save(message)
+
+        return message.is_processed()
 
     def _build_event(self, message):
         if message.event_type == "ContractCreated":
