@@ -27,15 +27,24 @@ def test_contract_and_event_are_rolled_back_together(monkeypatch, failure):
         assert container.contract_repository.get_by_id(command.contract_id)
         raise RuntimeError("Outbox write failed")
 
-    if failure == "commit":
-        monkeypatch.setattr(container.unit_of_work.transaction, "commit", fail_commit)
-    else:
-        monkeypatch.setattr(container.outbox_repository, "save", fail_outbox)
+    with monkeypatch.context() as patches:
+        if failure == "commit":
+            patches.setattr(container.unit_of_work.transaction, "commit", fail_commit)
+        else:
+            patches.setattr(container.outbox_repository, "save", fail_outbox)
 
-    with pytest.raises(RuntimeError, match="failed"):
-        container.create_contract_handler.handle(command)
+        with pytest.raises(RuntimeError, match="failed"):
+            container.create_contract_handler.handle(command)
 
     assert not container.unit_of_work.is_active()
     assert container.contract_repository.get_by_id(command.contract_id) is None
     assert container.outbox_repository.get_unprocessed() == []
     assert events == []
+
+    original = container.create_contract_handler.handle(command)
+    replay = container.create_contract_handler.handle(command)
+
+    assert vars(replay) == vars(original)
+    event, = events
+    assert event.contract_id == original.id
+    assert container.outbox_repository.get_by_id(event.event_id).is_processed()

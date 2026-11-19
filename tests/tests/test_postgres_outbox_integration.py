@@ -1,7 +1,9 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from queue import Queue
 from threading import Barrier, Event
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -167,6 +169,30 @@ def test_postgres_invalid_contract_writes_neither_contract_nor_outbox(
     assert pending.payload == {"contract_id": created.id}
 
 
+def test_postgres_invalid_replay_leaves_committed_contract_and_outbox_untouched(
+    postgres_url, monkeypatch
+):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-INVALID-REPLAY")
+    original = writer.create_contract_handler.handle(command)
+    pending, = writer.outbox_repository.get_unprocessed()
+    command.title = " "
+
+    def unexpected_begin():
+        pytest.fail("An invalid replay should be rejected before beginning a transaction")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(writer.unit_of_work, "begin", unexpected_begin)
+        with pytest.raises(ContractValidationError, match="title"):
+            writer.create_contract_handler.handle(command)
+
+    reader = Container(postgres_url)
+    assert vars(reader.contract_repository.get_by_id(original.id)) == vars(original)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.message_id == pending.message_id
+    assert message.attempt_count == 0
+
+
 def test_postgres_same_day_contract_can_be_replayed_with_alternate_date_type(postgres_url):
     writer = Container(postgres_url)
     command = command_for("C-PG-SAME-DAY")
@@ -276,6 +302,165 @@ def test_postgres_rolls_back_contract_and_event(postgres_url, deferred):
     assert container.create_contract_handler.handle(command).id == command.contract_id
     message, = reader.outbox_repository.get_unprocessed()
     assert message.payload == {"contract_id": command.contract_id}
+
+
+def test_postgres_failed_contract_insert_can_be_retried_without_an_orphan_event(postgres_url):
+    from psycopg import errors
+
+    writer = Container(postgres_url)
+    with writer.database_provider.session.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE baios_contracts ADD CONSTRAINT allowed_customer "
+            "CHECK (customer_id <> 'CU-REJECTED')"
+        )
+    command = command_for("C-PG-INSERT-FAILURE")
+    command.customer_id = "CU-REJECTED"
+
+    with pytest.raises(errors.CheckViolation) as error:
+        writer.create_contract_handler.handle(command)
+    assert error.value.diag.constraint_name == "allowed_customer"
+    assert not writer.database_provider.session.is_active()
+
+    reader = Container(postgres_url)
+    assert reader.contract_repository.get_by_id(command.contract_id) is None
+    assert reader.outbox_repository.get_unprocessed() == []
+
+    command = command_for(command.contract_id)
+    original = writer.create_contract_handler.handle(command)
+    replay = reader.create_contract_handler.handle(command)
+
+    assert vars(replay) == vars(original)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.payload == {"contract_id": original.id}
+
+
+def test_postgres_waiting_create_writes_one_contract_and_event_after_first_commit_fails(
+    postgres_url, monkeypatch
+):
+    from psycopg import errors
+
+    first = Container(postgres_url)
+    waiting = Container(postgres_url)
+    reader = Container(postgres_url)
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute("CREATE TABLE allowed_customers (id text PRIMARY KEY)")
+        cursor.execute("INSERT INTO allowed_customers VALUES ('CU-PG')")
+        cursor.execute(
+            """
+            ALTER TABLE baios_contracts ADD CONSTRAINT allowed_customer
+            FOREIGN KEY (customer_id) REFERENCES allowed_customers (id)
+            DEFERRABLE INITIALLY DEFERRED
+            """
+        )
+
+    valid = command_for("C-PG-FAILED-RACE")
+    rejected = command_for(valid.contract_id)
+    rejected.customer_id = "CU-REJECTED"
+    ready_to_commit = Event()
+    release_commit = Event()
+    waiting_pid = Queue()
+    commit = first.unit_of_work.transaction.commit
+    insert = waiting.contract_repository.insert_if_absent
+
+    def pause_before_commit():
+        assert first.contract_repository.get_by_id(rejected.contract_id) is not None
+        assert len(first.outbox_repository.get_unprocessed()) == 1
+        ready_to_commit.set()
+        assert release_commit.wait(timeout=10)
+        commit()
+
+    def record_waiting_pid(contract):
+        with waiting.database_provider.session.cursor() as cursor:
+            cursor.execute("SELECT pg_backend_pid() AS pid")
+            waiting_pid.put(cursor.fetchone()["pid"])
+        return insert(contract)
+
+    monkeypatch.setattr(first.unit_of_work.transaction, "commit", pause_before_commit)
+    monkeypatch.setattr(waiting.contract_repository, "insert_if_absent", record_waiting_pid)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        rejected_run = executor.submit(first.create_contract_handler.handle, rejected)
+        try:
+            assert ready_to_commit.wait(timeout=10)
+            assert reader.contract_repository.get_by_id(valid.contract_id) is None
+            assert reader.outbox_repository.get_unprocessed() == []
+            waiting_run = executor.submit(waiting.create_contract_handler.handle, valid)
+            pid = waiting_pid.get(timeout=5)
+            with reader.database_provider.session.cursor() as cursor:
+                deadline = monotonic() + 5
+                while monotonic() < deadline:
+                    cursor.execute(
+                        "SELECT cardinality(pg_blocking_pids(%s)) > 0 AS blocked", (pid,)
+                    )
+                    if cursor.fetchone()["blocked"]:
+                        break
+                    sleep(0.02)
+                else:
+                    pytest.fail("The competing insert did not wait on the first transaction")
+        finally:
+            release_commit.set()
+        with pytest.raises(errors.ForeignKeyViolation) as error:
+            rejected_run.result(timeout=10)
+        assert error.value.diag.constraint_name == "allowed_customer"
+        created = waiting_run.result(timeout=10)
+
+    assert created.customer == valid.customer_id
+    assert vars(reader.contract_repository.get_by_id(valid.contract_id)) == vars(created)
+    assert vars(reader.create_contract_handler.handle(valid)) == vars(created)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.payload == {"contract_id": created.id}
+
+
+def test_postgres_processing_commit_failure_rolls_back_handler_and_delivery_state(postgres_url):
+    from psycopg import errors
+
+    worker = Container(postgres_url)
+    contract = worker.create_contract_handler.handle(command_for("C-PG-DELIVERY-COMMIT"))
+    pending, = worker.outbox_repository.get_unprocessed()
+    session = worker.database_provider.session
+    with session.cursor() as cursor:
+        cursor.execute("CREATE TABLE approved_handler_events (event_id text PRIMARY KEY)")
+        cursor.execute(
+            """
+            CREATE TABLE handler_writes (
+                event_id text PRIMARY KEY REFERENCES approved_handler_events (event_id)
+                DEFERRABLE INITIALLY DEFERRED
+            )
+            """
+        )
+
+    def write_in_handler(event):
+        with session.cursor() as cursor:
+            cursor.execute("INSERT INTO handler_writes VALUES (%s)", (event.event_id,))
+
+    worker.bus.subscribe(ContractCreated, write_in_handler)
+    with pytest.raises(errors.ForeignKeyViolation):
+        worker.outbox_processor.process_message(pending.message_id)
+    assert not session.is_active()
+
+    reader = Container(postgres_url)
+    assert vars(reader.contract_repository.get_by_id(contract.id)) == vars(contract)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.message_id == pending.message_id
+    assert message.attempt_count == 0
+    assert message.processed_at is None
+    assert not reader.processed_event_repository.exists(pending.message_id)
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT event_id FROM handler_writes")
+        assert cursor.fetchall() == []
+        cursor.execute(
+            "INSERT INTO approved_handler_events VALUES (%s)", (pending.message_id,)
+        )
+
+    assert worker.outbox_processor.process_message(pending.message_id) is True
+    assert worker.outbox_processor.process_message(pending.message_id) is False
+    message = reader.outbox_repository.get_by_id(pending.message_id)
+    assert message.is_processed()
+    assert message.attempt_count == 1
+    assert reader.processed_event_repository.exists(pending.message_id)
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT event_id FROM handler_writes")
+        assert cursor.fetchall() == [{"event_id": pending.message_id}]
 
 
 def test_postgres_retry_and_dead_letter_state_are_durable(postgres_url):
