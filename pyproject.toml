@@ -9,3 +9,6 @@ dependencies = ["psycopg[binary]>=3.2,<4"]
 pythonpath = [
     "src"
 ]
+markers = [
+    "postgres: integration tests that require a PostgreSQL connection",
+]

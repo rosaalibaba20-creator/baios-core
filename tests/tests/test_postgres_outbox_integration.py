@@ -16,6 +16,9 @@ from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 
 
+pytestmark = pytest.mark.postgres
+
+
 @pytest.fixture
 def postgres_url():
     url = os.getenv("BAIOS_TEST_POSTGRES_URL")
