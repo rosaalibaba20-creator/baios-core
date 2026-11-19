@@ -7,11 +7,11 @@ from infrastructure.repositories.in_memory_contract_repository import (
 class RepositoryProvider:
     # RepositoryProvider = تأمین‌کننده مرکزی Repositoryها
 
-    def __init__(self):
+    def __init__(self, store=None):
         # __init__ = سازنده تأمین‌کننده
 
         self.contract_repository = (
-            InMemoryContractRepository()
+            InMemoryContractRepository(store)
         )
         # contract_repository = مخزن قرارداد
         # InMemoryContractRepository = پیاده‌سازی فعلی در حافظه

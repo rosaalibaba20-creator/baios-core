@@ -136,11 +136,27 @@ class Container:
 
 
         # ==============================
+        # Database Provider
+        # ==============================
+
+        self.database_provider = DatabaseProvider(
+            database_url
+        )
+
+
+        self.unit_of_work = (
+            self.database_provider
+            .get_unit_of_work()
+        )
+
+
+
+        # ==============================
         # Outbox
         # ==============================
 
         self.outbox_repository = (
-            InMemoryOutboxRepository()
+            InMemoryOutboxRepository(self.database_provider.session.store)
         )
 
         self.dead_letter_repository = (
@@ -161,7 +177,7 @@ class Container:
         # ==============================
 
         self.repository_provider = (
-            RepositoryProvider()
+            RepositoryProvider(self.database_provider.session.store)
         )
 
 
@@ -173,32 +189,17 @@ class Container:
 
 
         # ==============================
-        # Database Provider
-        # ==============================
-
-        self.database_provider = DatabaseProvider(
-            database_url
-        )
-
-
-        self.unit_of_work = (
-            self.database_provider
-            .get_unit_of_work()
-        )
-
-
-
-        # ==============================
         # Create Contract UseCase
         # ==============================
 
         self.create_contract_use_case = (
             CreateContractUseCase(
-                dispatcher=self.dispatcher,
                 contract_repository=(
                     self.contract_repository
                 ),
                 unit_of_work=self.unit_of_work,
+                outbox_repository=self.outbox_repository,
+                process_outbox_message=self.outbox_processor.process_message,
             )
         )
 
