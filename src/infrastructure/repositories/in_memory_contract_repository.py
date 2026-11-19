@@ -1,74 +1,39 @@
-from domains.contracts.repositories.contract_repository import (
-    ContractRepository,
-)
-# ContractRepository = قرارداد انتزاعی مخزن قرارداد
-
-from infrastructure.database.mappers.contract_mapper import (
-    ContractMapper,
-)
-# ContractMapper = نگاشت‌کننده بین Entity و Model
+from domains.contracts.repositories.contract_repository import ContractRepository
+from infrastructure.database.mappers.contract_mapper import ContractMapper
+from infrastructure.database.memory_store import InMemoryStore
 
 
 class InMemoryContractRepository(ContractRepository):
-    # InMemoryContractRepository = مخزن موقت قراردادها در حافظه
+    def __init__(self, store=None):
+        self.store = store if store is not None else InMemoryStore()
 
-    def __init__(self):
-        # __init__ = سازنده مخزن
-
-        self.contracts = {}
-        # contracts = محل نگهداری مدل‌های قرارداد
-        # {} = دیکشنری خالی
+    def insert_if_absent(self, contract):
+        model = ContractMapper.to_model(contract)
+        with self.store.table("contracts") as contracts:
+            if model.id in contracts:
+                return False
+            contracts[model.id] = model
+        return True
 
     def save(self, contract):
-        # save = ذخیره قرارداد
-        # contract = موجودیت قرارداد
-
-        model = ContractMapper.to_model(
-            contract
-        )
-        # model = مدل دیتابیس
-        # to_model = تبدیل Entity به Model
-
-        self.contracts[model.id] = model
-        # ذخیره Model با شناسه قرارداد
+        model = ContractMapper.to_model(contract)
+        with self.store.table("contracts") as contracts:
+            contracts[model.id] = model
 
     def get_by_id(self, contract_id):
-        # get_by_id = دریافت قرارداد بر اساس شناسه
-        # contract_id = شناسه قرارداد
-
-        model = self.contracts.get(
-            contract_id
-        )
-        # model = مدل ذخیره‌شده
+        with self.store.table("contracts") as contracts:
+            model = contracts.get(contract_id)
 
         if model is None:
-            # اگر قرارداد پیدا نشد
-
             return None
-            # None = قرارداد وجود ندارد
 
-        return ContractMapper.to_entity(
-            model
-        )
-        # تبدیل Model به Entity قبل از تحویل به لایه بالاتر
+        return ContractMapper.to_entity(model)
 
     def delete(self, contract_id):
-        # delete = حذف قرارداد
-        # contract_id = شناسه قرارداد
-
-        model = self.contracts.pop(
-            contract_id,
-            None,
-        )
-        # pop = حذف و بازگرداندن مدل
-        # None = اگر قرارداد وجود نداشته باشد
+        with self.store.table("contracts") as contracts:
+            model = contracts.pop(contract_id, None)
 
         if model is None:
-            # اگر قرارداد پیدا نشد
-
             return None
 
-        return ContractMapper.to_entity(
-            model
-        )
-        # بازگرداندن Entity قرارداد حذف‌شده
+        return ContractMapper.to_entity(model)

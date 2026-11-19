@@ -1,117 +1,94 @@
+from threading import RLock
+
+from domains.contracts.events.contract_created import ContractCreated
+
+
+class _DispatchFailed(Exception):
+    """Signal that dispatch must be rolled back before saving the retry state."""
+
+
 class OutboxProcessor:
-    # OutboxProcessor = پردازشگر صندوق خروجی
-
     def __init__(
-        self,
-        repository,
-        dispatcher,
-        dead_letter_repository=None,
+        self, repository, dispatcher, dead_letter_repository=None, *, unit_of_work=None
     ):
-        # repository = مخزن Outbox
-        # dispatcher = توزیع‌کننده Event
-        # dead_letter_repository = مخزن Dead Letter
-
         self.repository = repository
-        # ذخیره مخزن Outbox
-
         self.dispatcher = dispatcher
-        # ذخیره Dispatcher
-
-        self.dead_letter_repository = (
-            dead_letter_repository
-        )
-        # ذخیره مخزن Dead Letter
+        self.dead_letter_repository = dead_letter_repository
+        self.unit_of_work = unit_of_work
+        self._lock = RLock()
 
     def process_pending(self):
-        # process_pending = پردازش پیام‌های در انتظار
+        if self.unit_of_work is None:
+            message_ids = (
+                message.message_id for message in self.repository.get_unprocessed()
+            )
+        else:
+            message_ids = self.repository.get_pending_ids()
 
-        messages = self.repository.get_unprocessed()
-        # دریافت پیام‌های پردازش‌نشده
+        return sum(self.process_message(message_id) for message_id in message_ids)
 
-        processed_count = 0
-        # processed_count = تعداد پیام‌های موفق
+    def process_message(self, message_id):
+        if self.unit_of_work is None:
+            with self._lock:
+                return self._process(self.repository.get_by_id(message_id))
 
-        for message in messages:
-            # message = پیام فعلی
-
-            if not message.can_retry():
-                # اگر پیام دیگر امکان Retry ندارد
-
-                continue
-                # از پردازش آن عبور می‌کنیم
-
-            message.record_attempt()
-            # ثبت یک تلاش
+        with self.repository.processing_lock(message_id) as acquired:
+            if not acquired:
+                return False
 
             try:
-                event = self._build_event(
-                    message
+                return self.unit_of_work.run(
+                    lambda: self._process(self.repository.get_for_processing(message_id))
                 )
-                # تبدیل پیام به Event
-
-                self.dispatcher.dispatch(
-                    event
-                )
-                # ارسال Event
-
-                message.mark_as_processed()
-                # علامت‌گذاری پردازش موفق
-
-                self.repository.save(
-                    message
-                )
-                # ذخیره وضعیت جدید
-
-                processed_count += 1
-                # افزایش تعداد موفقیت‌ها
-
-            except Exception as error:
-                # error = خطای رخ‌داده
-
-                message.record_failure(
-                    error
-                )
-                # ثبت خطا
-
-                self.repository.save(
-                    message
-                )
-                # ذخیره وضعیت پیام
-
-                if (
-                    message.is_dead_letter()
-                    and self.dead_letter_repository
-                    is not None
-                ):
-                    # اگر پیام به Dead Letter رسیده باشد
-
-                    self.dead_letter_repository.save(
-                        message
+            except _DispatchFailed as failure:
+                # The failed unit of work has already rolled back and closed its connection.
+                try:
+                    self.unit_of_work.run(
+                        lambda: self._record_failed_attempt(message_id, failure.__cause__)
                     )
-                    # انتقال پیام به Dead Letter Repository
+                except Exception as error:
+                    error.add_note(f"Could not save retry state for outbox message {message_id}")
+                    raise
+                return False
 
-        return processed_count
-        # بازگرداندن تعداد پیام‌های موفق
+    def _process(self, message):
+        if message is None or not message.can_retry():
+            return False
+
+        message.record_attempt()
+        try:
+            event = self._build_event(message)
+            self.dispatcher.dispatch(event)
+        except Exception as error:
+            if self.unit_of_work is not None:
+                raise _DispatchFailed from error
+            message.record_failure(error)
+        else:
+            message.mark_as_processed()
+
+        self._save_message(message)
+        return message.is_processed()
+
+    def _record_failed_attempt(self, message_id, error):
+        message = self.repository.get_for_processing(message_id)
+        if message is None:
+            raise RuntimeError("Outbox message is no longer available for retry")
+
+        message.record_attempt()
+        message.record_failure(error)
+        self._save_message(message)
+
+    def _save_message(self, message):
+        self.repository.save(message)
+        if message.is_dead_letter() and self.dead_letter_repository is not None:
+            self.dead_letter_repository.save(message)
 
     def _build_event(self, message):
-        # _build_event = تبدیل OutboxMessage به Event
-
         if message.event_type == "ContractCreated":
-            # بررسی نوع رویداد
-
-            from domains.contracts.events.contract_created import (
-                ContractCreated,
-            )
-            # ContractCreated = رویداد ایجاد قرارداد
-
             return ContractCreated(
-                contract_id=message.payload[
-                    "contract_id"
-                ]
+                contract_id=message.payload["contract_id"],
+                event_id=message.message_id,
+                occurred_at=message.created_at,
             )
-            # ساخت Event
 
-        raise ValueError(
-            f"Unknown event type: {message.event_type}"
-        )
-        # نوع Event ناشناخته
+        raise ValueError(f"Unknown event type: {message.event_type}")

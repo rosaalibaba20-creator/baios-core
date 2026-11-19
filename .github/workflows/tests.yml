@@ -1,0 +1,73 @@
+name: BAIOS tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  memory:
+    name: Memory tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install -e . -r requirements.txt
+      - name: Run tests without PostgreSQL
+        run: python -m pytest -q -m "not postgres"
+
+  postgres:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: baios_test
+          POSTGRES_PASSWORD: baios_test
+          POSTGRES_DB: baios_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U baios_test -d baios_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install -e . -r requirements.txt
+      - name: Run PostgreSQL tests without skips
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+        run: |
+          : "${BAIOS_TEST_POSTGRES_URL:?PostgreSQL test connection URL is required}"
+          python -m pytest -q -m postgres --junitxml=postgres-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          report = ElementTree.parse("postgres-results.xml")
+          skipped = report.findall(".//testcase/skipped")
+          if skipped:
+              raise SystemExit(f"PostgreSQL CI skipped {len(skipped)} test(s)")
+          PY

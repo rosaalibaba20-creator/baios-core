@@ -10,6 +10,10 @@ class ContractRepository(ABC):
     # ContractRepository = قرارداد انتزاعی مخزن قرارداد
 
     @abstractmethod
+    def insert_if_absent(self, contract: Contract) -> bool:
+        """Insert the contract exactly once and return whether it was inserted."""
+
+    @abstractmethod
     def save(self, contract: Contract):
         # save = ذخیره قرارداد
         # contract = قرارداد موردنظر برای ذخیره

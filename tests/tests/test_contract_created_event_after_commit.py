@@ -1,116 +1,62 @@
 from application.commands.create_contract import CreateContractCommand
-# CreateContractCommand = دستور ایجاد قرارداد
-
 from bootstrap.container import Container
-# Container = محفظه مرکزی ساخت وابستگی‌ها
-
-
-class SpyDispatcher:
-    # SpyDispatcher = توزیع‌کننده آزمایشی برای ثبت Eventهای منتشرشده
-
-    def __init__(self):
-        # __init__ = سازنده
-
-        self.events = []
-        # events = فهرست Eventهای منتشرشده
-
-    def dispatch(self, event):
-        # dispatch = انتشار Event
-        # event = رویداد دریافت‌شده
-
-        self.events.append(event)
-        # ثبت Event برای بررسی در تست
-
-
-class SpyUnitOfWork:
-    # SpyUnitOfWork = واحد کاری آزمایشی
-
-    def __init__(self):
-        # __init__ = سازنده
-
-        self.events = []
-        # events = ثبت ترتیب عملیات تراکنش
-
-    def run(self, operation):
-        # run = اجرای عملیات در مرز تراکنش
-        # operation = عملیات ایجاد قرارداد
-
-        self.events.append("begin")
-        # ثبت شروع تراکنش
-
-        try:
-            result = operation()
-            # result = نتیجه عملیات
-
-            self.events.append("commit")
-            # ثبت Commit موفق
-
-            return result
-            # بازگرداندن نتیجه
-
-        except Exception:
-            # Exception = خطای اجرای عملیات
-
-            self.events.append("rollback")
-            # ثبت Rollback
-
-            raise
-            # ارسال دوباره خطا
+from domains.contracts.events.contract_created import ContractCreated
 
 
 def test_contract_created_event_is_dispatched_after_commit():
-    # test_contract_created_event_is_dispatched_after_commit
-    # = آزمون انتشار Event بعد از Commit موفق
-
     container = Container()
-    # container = محفظه مرکزی وابستگی‌ها
+    observed = []
 
-    spy_dispatcher = SpyDispatcher()
-    # spy_dispatcher = توزیع‌کننده آزمایشی
+    def observe_event(event):
+        assert not container.unit_of_work.is_active()
+        contract = container.contract_repository.get_by_id(event.contract_id)
+        message = container.outbox_repository.get_by_id(event.event_id)
+        assert contract is not None
+        assert event.occurred_at == message.created_at
+        observed.append(event)
 
-    spy_unit_of_work = SpyUnitOfWork()
-    # spy_unit_of_work = واحد کاری آزمایشی
-
-    use_case = container.create_contract_use_case
-    # use_case = سناریوی ایجاد قرارداد
-
-    use_case.dispatcher = spy_dispatcher
-    # جایگزینی Dispatcher واقعی با Spy
-
-    use_case.unit_of_work = spy_unit_of_work
-    # جایگزینی UnitOfWork واقعی با Spy
-
+    container.bus.subscribe(ContractCreated, observe_event)
     command = CreateContractCommand(
-        contract_id="C-9100",       # شناسه قرارداد
-        customer_id="CU-010",       # شناسه مشتری
-        title="Test Insurance",     # عنوان قرارداد
-        start_date="2026-10-01",    # تاریخ شروع
-        end_date="2027-10-01",      # تاریخ پایان
+        contract_id="C-9100",
+        customer_id="CU-010",
+        title="Test Insurance",
+        start_date="2026-10-01",
+        end_date="2027-10-01",
     )
 
-    contract = use_case.execute(
-        command
-    )
-    # execute = اجرای سناریوی ایجاد قرارداد
-    # contract = قرارداد ایجادشده
+    contract = container.create_contract_handler.handle(command)
 
     assert contract.id == "C-9100"
-    # بررسی شناسه قرارداد
+    assert [event.contract_id for event in observed] == [contract.id]
+    message = container.outbox_repository.get_by_id(observed[0].event_id)
+    assert message.is_processed()
+    assert container.outbox_processor.process_pending() == 0
 
-    assert len(
-        spy_dispatcher.events
-    ) == 1
-    # باید دقیقاً یک Event منتشر شده باشد
 
-    event = spy_dispatcher.events[0]
-    # event = Event منتشرشده
+def test_dispatch_failure_keeps_the_committed_contract_and_message_for_retry():
+    container = Container()
+    attempts = []
 
-    assert event.contract_id == "C-9100"
-    # بررسی شناسه قرارداد داخل Event
+    def fail_once(event):
+        attempts.append(event.event_id)
+        if len(attempts) == 1:
+            raise RuntimeError("Event handler unavailable")
 
-    assert spy_unit_of_work.events == [
-        "begin",
-        "commit",
-    ]
-    # بررسی ترتیب تراکنش
-    # Event بعد از بازگشت موفق run منتشر شده است
+    container.bus.subscribe(ContractCreated, fail_once)
+    command = CreateContractCommand(
+        contract_id="C-9300",
+        customer_id="CU-012",
+        title="Retry Test",
+        start_date="2026-10-01",
+        end_date="2027-10-01",
+    )
+
+    container.create_contract_handler.handle(command)
+
+    assert container.contract_repository.get_by_id(command.contract_id)
+    message, = container.outbox_repository.get_unprocessed()
+    assert message.attempt_count == 1
+    assert message.last_error == "Event handler unavailable"
+    assert container.outbox_processor.process_pending() == 1
+    assert attempts == [message.message_id, message.message_id]
+    assert message.is_processed()

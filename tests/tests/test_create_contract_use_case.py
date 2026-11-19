@@ -1,8 +1,12 @@
+import pytest
+
 from bootstrap.container import Container
 # Container = محل مرکزی ساخت و اتصال وابستگی‌های BAIOS
 
 from application.commands.create_contract import CreateContractCommand
 # CreateContractCommand = دستور ایجاد قرارداد
+from application.use_cases.create_contract import ContractCreationConflict
+from domains.contracts.events.contract_created import ContractCreated
 
 
 def test_create_contract_use_case():
@@ -73,3 +77,26 @@ def test_create_contract_use_case():
 
     assert stored_contract.end_date == contract.end_date
     # بررسی تاریخ پایان
+
+
+def test_create_contract_replay_in_memory_dispatches_once():
+    container = Container(backend="memory")
+    events = []
+    container.bus.subscribe(ContractCreated, events.append)
+    command = CreateContractCommand(
+        "C-MEM-IDEMPOTENT", "CU-002", "Home Insurance", "2026-02-01", "2027-02-01"
+    )
+
+    handler = container.get_create_contract_handler()
+    original = handler.handle(command)
+    replay = handler.handle(command)
+    assert replay.id == original.id
+    assert replay.created_at == original.created_at
+    assert replay.updated_at == original.updated_at
+
+    command.title = "Different contract"
+    with pytest.raises(ContractCreationConflict, match="different details"):
+        handler.handle(command)
+
+    assert [event.contract_id for event in events] == [original.id]
+    assert container.contract_repository.get_by_id(original.id).title == original.title

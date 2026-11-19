@@ -1,126 +1,50 @@
+import pytest
+
 from application.commands.create_contract import CreateContractCommand
-# CreateContractCommand = دستور ایجاد قرارداد
-
 from bootstrap.container import Container
-# Container = محفظه مرکزی ساخت وابستگی‌ها
+from domains.contracts.events.contract_created import ContractCreated
 
 
-class SpyDispatcher:
-    # SpyDispatcher = توزیع‌کننده آزمایشی برای ثبت Eventها
-
-    def __init__(self):
-        # __init__ = سازنده
-
-        self.events = []
-        # events = فهرست Eventهای منتشرشده
-
-    def dispatch(self, event):
-        # dispatch = انتشار Event
-        # event = رویداد دریافت‌شده
-
-        self.events.append(event)
-        # ثبت Event
-
-
-class CommitFailingUnitOfWork:
-    # CommitFailingUnitOfWork = واحد کاری که Commit آن عمداً شکست می‌خورد
-
-    def __init__(self):
-        # __init__ = سازنده
-
-        self.begin_called = False
-        # begin_called = آیا تراکنش شروع شده است؟
-
-        self.commit_called = False
-        # commit_called = آیا Commit اجرا شده است؟
-
-        self.rollback_called = False
-        # rollback_called = آیا Rollback اجرا شده است؟
-
-    def run(self, operation):
-        # run = اجرای عملیات در مرز تراکنش
-        # operation = عملیات ایجاد قرارداد
-
-        self.begin_called = True
-        # ثبت شروع تراکنش
-
-        try:
-            operation()
-            # اجرای عملیات
-
-            self.commit_called = True
-            # ثبت تلاش برای Commit
-
-            raise RuntimeError(
-                "Commit failed"
-            )
-            # ایجاد خطای عمدی هنگام Commit
-
-        except RuntimeError:
-            # RuntimeError = خطای زمان اجرا
-
-            self.rollback_called = True
-            # ثبت اجرای Rollback
-
-            raise
-            # ارسال دوباره خطا
-
-
-def test_contract_created_event_is_not_dispatched_when_commit_fails():
-    # test_contract_created_event_is_not_dispatched_when_commit_fails
-    # = آزمون عدم انتشار Event هنگام شکست Commit
-
+@pytest.mark.parametrize("failure", ["commit", "outbox"])
+def test_contract_and_event_are_rolled_back_together(monkeypatch, failure):
     container = Container()
-    # container = محفظه مرکزی وابستگی‌ها
-
-    spy_dispatcher = SpyDispatcher()
-    # spy_dispatcher = توزیع‌کننده آزمایشی
-
-    failing_unit_of_work = CommitFailingUnitOfWork()
-    # failing_unit_of_work = واحد کاری با Commit شکست‌خورده
-
-    use_case = container.create_contract_use_case
-    # use_case = سناریوی ایجاد قرارداد
-
-    use_case.dispatcher = spy_dispatcher
-    # جایگزینی Dispatcher واقعی با Spy
-
-    use_case.unit_of_work = failing_unit_of_work
-    # جایگزینی UnitOfWork واقعی با نسخه آزمایشی
-
+    events = []
+    container.bus.subscribe(ContractCreated, events.append)
     command = CreateContractCommand(
-        contract_id="C-9200",       # شناسه قرارداد
-        customer_id="CU-011",       # شناسه مشتری
-        title="Commit Failure Test",# عنوان قرارداد
-        start_date="2026-11-01",    # تاریخ شروع
-        end_date="2027-11-01",      # تاریخ پایان
+        contract_id="C-9200",
+        customer_id="CU-011",
+        title="Commit Failure Test",
+        start_date="2026-11-01",
+        end_date="2027-11-01",
     )
 
-    try:
-        use_case.execute(
-            command
-        )
-        # execute = اجرای سناریوی ایجاد قرارداد
+    def fail_commit():
+        assert container.contract_repository.get_by_id(command.contract_id)
+        assert len(container.outbox_repository.get_unprocessed()) == 1
+        raise RuntimeError("Commit failed")
 
-        assert False
-        # اجرای موفق در این تست نباید اتفاق بیفتد
+    def fail_outbox(message):
+        assert container.contract_repository.get_by_id(command.contract_id)
+        raise RuntimeError("Outbox write failed")
 
-    except RuntimeError as error:
-        # RuntimeError = خطای زمان اجرا
+    with monkeypatch.context() as patches:
+        if failure == "commit":
+            patches.setattr(container.unit_of_work.transaction, "commit", fail_commit)
+        else:
+            patches.setattr(container.outbox_repository, "save", fail_outbox)
 
-        assert str(error) == "Commit failed"
-        # بررسی خطای Commit
+        with pytest.raises(RuntimeError, match="failed"):
+            container.create_contract_handler.handle(command)
 
-    assert failing_unit_of_work.begin_called is True
-    # تراکنش باید شروع شده باشد
+    assert not container.unit_of_work.is_active()
+    assert container.contract_repository.get_by_id(command.contract_id) is None
+    assert container.outbox_repository.get_unprocessed() == []
+    assert events == []
 
-    assert failing_unit_of_work.commit_called is True
-    # Commit باید تلاش شده باشد
+    original = container.create_contract_handler.handle(command)
+    replay = container.create_contract_handler.handle(command)
 
-    assert failing_unit_of_work.rollback_called is True
-    # Rollback باید اجرا شده باشد
-
-    assert len(
-        spy_dispatcher.events
-    ) == 0
-    # هیچ Eventی نباید منتشر شده باشد
+    assert vars(replay) == vars(original)
+    event, = events
+    assert event.contract_id == original.id
+    assert container.outbox_repository.get_by_id(event.event_id).is_processed()

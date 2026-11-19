@@ -41,28 +41,12 @@ class ContractMapper:
         # to_entity = تبدیل مدل دیتابیس به موجودیت دامنه
         # model = مدل قرارداد دیتابیس
 
-        contract = Contract(
+        return Contract.from_storage(
+            contract_id=model.id,
             title=model.title,
-            # title = عنوان قرارداد
-
             start_date=model.start_date,
-            # start_date = تاریخ شروع
-
             end_date=model.end_date,
-            # end_date = تاریخ پایان
-
             customer=model.customer_id,
-            # customer = مشتری قرارداد
+            created_at=model.created_at,
+            updated_at=model.updated_at,
         )
-
-        contract.id = model.id
-        # id = شناسه قرارداد
-
-        contract.created_at = model.created_at
-        # created_at = زمان ایجاد
-
-        contract.updated_at = model.updated_at
-        # updated_at = زمان آخرین تغییر
-
-        return contract
-        # بازگرداندن موجودیت دامنه

@@ -29,3 +29,30 @@ class InMemoryProcessedEventRepository:
             self._processed_events
         )
         # بازگرداندن یک کپی از مجموعه
+
+class PostgresProcessedEventRepository:
+    def __init__(self, session):
+        self.session = session
+
+    def exists(self, event_id):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM baios_processed_events WHERE event_id = %s",
+                (event_id,),
+            )
+            return cursor.fetchone() is not None
+
+    def mark_processed(self, event_id):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_processed_events (event_id) VALUES (%s)
+                ON CONFLICT (event_id) DO NOTHING
+                """,
+                (event_id,),
+            )
+
+    def get_all(self):
+        with self.session.cursor() as cursor:
+            cursor.execute("SELECT event_id FROM baios_processed_events")
+            return {row["event_id"] for row in cursor}
