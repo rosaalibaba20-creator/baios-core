@@ -5,18 +5,31 @@ from infrastructure.database.mappers.contract_mapper import ContractMapper
 from infrastructure.database.models.contract_model import ContractModel
 
 
+_INSERT_CONTRACT = """
+    INSERT INTO baios_contracts
+        (id, customer_id, title, start_date, end_date, created_at, updated_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
+"""
+
+
 class PostgresContractRepository(ContractRepository):
     def __init__(self, session):
         self.session = session
+
+    def insert_if_absent(self, contract):
+        model = ContractMapper.to_model(contract)
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                _INSERT_CONTRACT + "ON CONFLICT (id) DO NOTHING RETURNING id",
+                astuple(model),
+            )
+            return cursor.fetchone() is not None
 
     def save(self, contract):
         model = ContractMapper.to_model(contract)
         with self.session.cursor() as cursor:
             cursor.execute(
-                """
-                INSERT INTO baios_contracts
-                    (id, customer_id, title, start_date, end_date, created_at, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                _INSERT_CONTRACT + """
                 ON CONFLICT (id) DO UPDATE SET
                     customer_id = EXCLUDED.customer_id,
                     title = EXCLUDED.title,

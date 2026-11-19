@@ -8,8 +8,7 @@ from bootstrap.container import Container
 class FailingContractRepository:
     # FailingContractRepository = مخزن آزمایشی که عمداً خطا ایجاد می‌کند
 
-    def save(self, contract):
-        # save = ذخیره قرارداد
+    def insert_if_absent(self, contract):
         # contract = قرارداد موردنظر برای ذخیره
 
         raise RuntimeError(

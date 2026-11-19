@@ -7,6 +7,14 @@ class InMemoryContractRepository(ContractRepository):
     def __init__(self, store=None):
         self.store = store if store is not None else InMemoryStore()
 
+    def insert_if_absent(self, contract):
+        model = ContractMapper.to_model(contract)
+        with self.store.table("contracts") as contracts:
+            if model.id in contracts:
+                return False
+            contracts[model.id] = model
+        return True
+
     def save(self, contract):
         model = ContractMapper.to_model(contract)
         with self.store.table("contracts") as contracts:

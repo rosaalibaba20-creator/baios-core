@@ -1,12 +1,15 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from datetime import date
+from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
 
 from application.commands.create_contract import CreateContractCommand
+from application.use_cases.create_contract import ContractCreationConflict
 from bootstrap.container import Container
+from domains.contracts.entities.contract import Contract
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 
@@ -75,6 +78,97 @@ def test_committed_contract_and_outbox_survive_a_new_container(postgres_url, mon
     assert restarted.processed_event_repository.exists(message.message_id)
 
 
+def test_postgres_create_contract_replay_after_processing_returns_original(postgres_url):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-CREATE-REPLAY")
+    original = writer.get_create_contract_handler().handle(command)
+    pending, = writer.outbox_repository.get_unprocessed()
+    assert writer.outbox_processor.process_pending() == 1
+
+    restarted = Container(postgres_url)
+    replay = restarted.get_create_contract_handler().handle(command_for(command.contract_id))
+
+    assert replay.id == original.id
+    assert replay.created_at == original.created_at
+    assert replay.updated_at == original.updated_at
+    assert restarted.outbox_repository.get_unprocessed() == []
+    assert restarted.outbox_repository.get_by_id(pending.message_id).is_processed()
+
+
+@pytest.mark.parametrize(
+    ("field", "different_value"),
+    [
+        ("customer_id", "CU-OTHER"),
+        ("title", "Different contract"),
+        ("start_date", "2026-11-02"),
+        ("end_date", "2027-11-02"),
+    ],
+)
+def test_postgres_created_contract_rejects_conflicting_replay(
+    postgres_url, field, different_value
+):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-CREATE-CONFLICT")
+    original = writer.get_create_contract_handler().handle(command)
+    pending, = writer.outbox_repository.get_unprocessed()
+    setattr(command, field, different_value)
+
+    with pytest.raises(ContractCreationConflict, match="different details"):
+        writer.get_create_contract_handler().handle(command)
+
+    stored = writer.contract_repository.get_by_id(original.id)
+    assert vars(stored) == vars(original)
+    remaining, = writer.outbox_repository.get_unprocessed()
+    assert remaining.message_id == pending.message_id
+
+
+def test_postgres_create_contract_recognizes_legacy_row_and_date_input(postgres_url):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-LEGACY")
+    legacy = Contract(command.title, command.start_date, command.end_date, command.customer_id)
+    legacy.id = command.contract_id
+    writer.contract_repository.save(legacy)
+    command.start_date = date.fromisoformat(command.start_date)
+    command.end_date = date.fromisoformat(command.end_date)
+
+    replay = writer.get_create_contract_handler().handle(command)
+
+    assert vars(replay) == vars(legacy)
+    assert writer.outbox_repository.get_unprocessed() == []
+
+
+@pytest.mark.parametrize("conflicting", [False, True], ids=["same-payload", "conflict"])
+def test_postgres_concurrent_contract_creation_writes_one_event(postgres_url, conflicting):
+    first = command_for("C-PG-CONCURRENT-CREATE")
+    second = command_for(first.contract_id)
+    if conflicting:
+        second.title = "Different contract"
+    start = Barrier(2)
+
+    def create_contract(command):
+        handler = Container(postgres_url).get_create_contract_handler()
+        start.wait(timeout=10)
+        try:
+            return handler.handle(command)
+        except ContractCreationConflict as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(create_contract, command) for command in (first, second)]
+        results = [future.result(timeout=10) for future in futures]
+
+    reader = Container(postgres_url)
+    stored = reader.contract_repository.get_by_id(first.contract_id)
+    accepted = [result for result in results if isinstance(result, Contract)]
+    conflicts = [result for result in results if isinstance(result, ContractCreationConflict)]
+    assert len(accepted) == (1 if conflicting else 2)
+    assert all(vars(contract) == vars(stored) for contract in accepted)
+    assert len(conflicts) == int(conflicting)
+    assert all("different details" in str(error) for error in conflicts)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.payload == {"contract_id": first.contract_id}
+
+
 @pytest.mark.parametrize("deferred", [False, True], ids=["write-failure", "commit-failure"])
 def test_postgres_rolls_back_contract_and_event(postgres_url, deferred):
     from psycopg import errors, sql
@@ -110,6 +204,9 @@ def test_postgres_rolls_back_contract_and_event(postgres_url, deferred):
             ("ContractCreated",),
         )
     assert container.create_contract_handler.handle(command).id == command.contract_id
+    assert container.create_contract_handler.handle(command).id == command.contract_id
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.payload == {"contract_id": command.contract_id}
 
 
 def test_postgres_retry_and_dead_letter_state_are_durable(postgres_url):
