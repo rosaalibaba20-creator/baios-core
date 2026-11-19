@@ -79,6 +79,8 @@ def test_outbox_processor_dispatches_pending_messages():
 
     assert event.contract_id == "C-2001"
     # بررسی شناسه قرارداد
+    assert event.event_id == message.message_id
+    assert event.occurred_at == message.created_at
 
     assert message.is_processed() is True
     # پیام باید پردازش‌شده باشد

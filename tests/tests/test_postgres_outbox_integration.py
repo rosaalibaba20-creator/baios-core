@@ -74,6 +74,7 @@ def test_committed_contract_and_outbox_survive_a_new_container(postgres_url, mon
     worker.bus.subscribe(ContractCreated, events.append)
     assert worker.outbox_processor.process_pending() == 1
     assert [event.event_id for event in events] == [message.message_id]
+    assert [event.occurred_at for event in events] == [message.created_at]
 
     restarted = Container()
     assert restarted.outbox_processor.process_pending() == 0
