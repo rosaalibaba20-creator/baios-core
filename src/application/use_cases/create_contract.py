@@ -25,23 +25,24 @@ class CreateContractUseCase:
         self.process_outbox_message = process_outbox_message
 
     def execute(self, command: CreateContractCommand):
+        candidate = Contract(
+            title=command.title,
+            start_date=command.start_date,
+            end_date=command.end_date,
+            customer=command.customer_id,
+        )
+        candidate.id = command.contract_id
+
         def operation():
-            contract = Contract(
-                title=command.title,
-                start_date=command.start_date,
-                end_date=command.end_date,
-                customer=command.customer_id,
-            )
-            contract.id = command.contract_id
-            if not self.contract_repository.insert_if_absent(contract):
-                stored = self.contract_repository.get_by_id(contract.id)
+            if not self.contract_repository.insert_if_absent(candidate):
+                stored = self.contract_repository.get_by_id(candidate.id)
                 if stored is None:
                     raise RuntimeError(
-                        f"Contract {contract.id!r} disappeared during creation. Retry the request."
+                        f"Contract {candidate.id!r} disappeared during creation. Retry the request."
                     )
-                if _creation_details(stored) != _creation_details(contract):
+                if _creation_details(stored) != _creation_details(candidate):
                     raise ContractCreationConflict(
-                        f"Contract {contract.id!r} already exists with different details"
+                        f"Contract {candidate.id!r} already exists with different details"
                     )
                 return stored, None
 
@@ -50,10 +51,10 @@ class CreateContractUseCase:
                 OutboxMessage(
                     message_id=message_id,
                     event_type="ContractCreated",
-                    payload={"contract_id": contract.id},
+                    payload={"contract_id": candidate.id},
                 )
             )
-            return contract, message_id
+            return candidate, message_id
 
         contract, message_id = self.unit_of_work.run(operation)
         if message_id is not None and self.process_outbox_message is not None:

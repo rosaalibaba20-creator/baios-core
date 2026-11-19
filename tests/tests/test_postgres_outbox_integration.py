@@ -9,7 +9,7 @@ import pytest
 from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
 from bootstrap.container import Container
-from domains.contracts.entities.contract import Contract
+from domains.contracts.entities.contract import Contract, ContractValidationError
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 
@@ -135,6 +135,75 @@ def test_postgres_create_contract_recognizes_legacy_row_and_date_input(postgres_
 
     assert vars(replay) == vars(legacy)
     assert writer.outbox_repository.get_unprocessed() == []
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid", "message"),
+    [
+        ("title", " \t", "title"),
+        ("end_date", "2027-02-30", "end_date"),
+        ("end_date", "2026-10-31", "End date"),
+    ],
+)
+def test_postgres_invalid_contract_writes_neither_contract_nor_outbox(
+    postgres_url, field, invalid, message
+):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-INVALID")
+    setattr(command, field, invalid)
+
+    with pytest.raises(ContractValidationError, match=message):
+        writer.get_create_contract_handler().handle(command)
+
+    reader = Container(postgres_url)
+    assert reader.contract_repository.get_by_id(command.contract_id) is None
+    assert reader.outbox_repository.get_unprocessed() == []
+    assert not writer.unit_of_work.is_active()
+
+    valid = command_for(command.contract_id)
+    created = writer.get_create_contract_handler().handle(valid)
+    assert reader.contract_repository.get_by_id(created.id) is not None
+    pending, = reader.outbox_repository.get_unprocessed()
+    assert pending.payload == {"contract_id": created.id}
+
+
+def test_postgres_same_day_contract_can_be_replayed_with_alternate_date_type(postgres_url):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-SAME-DAY")
+    command.start_date = date(2028, 2, 29)
+    command.end_date = "2028-02-29"
+    original = writer.get_create_contract_handler().handle(command)
+
+    reader = Container(postgres_url)
+    command.start_date = "2028-02-29"
+    command.end_date = date(2028, 2, 29)
+    replay = reader.get_create_contract_handler().handle(command)
+
+    assert replay.created_at == original.created_at
+    assert replay.start_date == replay.end_date == "2028-02-29"
+    pending, = reader.outbox_repository.get_unprocessed()
+    assert pending.payload == {"contract_id": original.id}
+
+
+def test_postgres_reads_existing_row_that_predates_validation(postgres_url):
+    reader = Container(postgres_url)
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO baios_contracts
+                (id, customer_id, title, start_date, end_date, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, now(), now())
+            """,
+            ("C-PG-OLD-INVALID", "CU-PG", "", "2026-02-30", "2025-12-31"),
+        )
+
+    original = reader.contract_repository.get_by_id("C-PG-OLD-INVALID")
+
+    assert original.id == "C-PG-OLD-INVALID"
+    assert original.title == ""
+    assert original.start_date == "2026-02-30"
+    assert original.end_date == "2025-12-31"
+    assert reader.outbox_repository.get_unprocessed() == []
 
 
 @pytest.mark.parametrize("conflicting", [False, True], ids=["same-payload", "conflict"])
