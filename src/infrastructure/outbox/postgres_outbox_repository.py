@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 from psycopg.types.json import Jsonb
 
 from infrastructure.outbox.outbox_message import OutboxMessage
@@ -6,6 +8,22 @@ from infrastructure.outbox.outbox_message import OutboxMessage
 class PostgresOutboxRepository:
     def __init__(self, session):
         self.session = session
+
+    @contextmanager
+    def processing_lock(self, message_id):
+        # A separate connection holds the lock across rollback and retry persistence.
+        # Use the resolved table OID so workers sharing a table use the same lock.
+        with self.session.connection.connect() as connection:
+            lock = connection.execute(
+                """
+                SELECT pg_try_advisory_xact_lock(hashtextextended(
+                    'baios.outbox:' || 'baios_outbox'::regclass::oid::text || ':' || %s,
+                    0
+                )) AS acquired
+                """,
+                (message_id,),
+            ).fetchone()
+            yield lock["acquired"]
 
     def save(self, message):
         with self.session.cursor() as cursor:

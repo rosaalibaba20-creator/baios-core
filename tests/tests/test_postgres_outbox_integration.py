@@ -169,3 +169,179 @@ def test_postgres_workers_skip_a_message_locked_by_another_worker(postgres_url):
     stored = second.outbox_repository.get_by_id(pending.message_id)
     assert stored.is_processed()
     assert stored.attempt_count == 1
+
+
+def test_postgres_sql_handler_failure_rolls_back_and_retries_same_message(postgres_url):
+    worker = Container(postgres_url)
+    worker.create_contract_handler.handle(command_for("C-PG-SQL-RETRY"))
+    pending, = worker.outbox_repository.get_unprocessed()
+    session = worker.database_provider.session
+    with session.cursor() as cursor:
+        cursor.execute("CREATE TABLE handler_writes (event_id text PRIMARY KEY)")
+
+    attempts = []
+
+    def intermittently_failing_handler(event):
+        attempts.append(event.event_id)
+        with session.cursor() as cursor:
+            cursor.execute("INSERT INTO handler_writes VALUES (%s)", (event.event_id,))
+            if len(attempts) == 1:
+                cursor.execute("SELECT 1 / 0")
+
+    worker.bus.subscribe(ContractCreated, intermittently_failing_handler)
+    assert worker.outbox_processor.process_message(pending.message_id) is False
+    assert not worker.unit_of_work.is_active()
+    assert not session.is_active()
+
+    reader = Container(postgres_url)
+    failed, = reader.outbox_repository.get_unprocessed()
+    assert failed.message_id == pending.message_id
+    assert failed.attempt_count == 1
+    assert "division by zero" in failed.last_error
+    assert not reader.processed_event_repository.exists(pending.message_id)
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT event_id FROM handler_writes")
+        assert cursor.fetchall() == []
+
+    assert worker.outbox_processor.process_message(pending.message_id) is True
+    stored = reader.outbox_repository.get_by_id(pending.message_id)
+    assert stored.is_processed()
+    assert stored.attempt_count == 2
+    assert stored.last_error is None
+    assert reader.processed_event_repository.exists(pending.message_id)
+    assert worker.outbox_processor.process_message(pending.message_id) is False
+    assert attempts == [pending.message_id, pending.message_id]
+    with reader.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT event_id FROM handler_writes")
+        assert cursor.fetchall() == [{"event_id": pending.message_id}]
+
+
+def test_postgres_permanent_sql_handler_failure_reaches_dead_letter(postgres_url):
+    writer = Container(postgres_url)
+    writer.create_contract_handler.handle(command_for("C-PG-SQL-DEAD"))
+    pending, = writer.outbox_repository.get_unprocessed()
+    attempts = []
+
+    for attempt in range(1, pending.max_attempts + 1):
+        worker = Container(postgres_url)
+
+        def failing_handler(event):
+            attempts.append(event.event_id)
+            with worker.database_provider.session.cursor() as cursor:
+                cursor.execute("SELECT 1 / 0")
+
+        worker.bus.subscribe(ContractCreated, failing_handler)
+        assert worker.outbox_processor.process_pending() == 0
+        reader = Container(postgres_url)
+        stored = reader.outbox_repository.get_by_id(pending.message_id)
+        assert stored.attempt_count == attempt
+        assert stored.is_dead_letter() is (attempt == pending.max_attempts)
+
+    dead_letter, = reader.dead_letter_repository.get_all()
+    assert dead_letter.message_id == pending.message_id
+    assert reader.outbox_repository.get_pending_ids() == []
+    assert worker.outbox_processor.process_message(pending.message_id) is False
+    assert attempts == [pending.message_id] * pending.max_attempts
+    assert not reader.processed_event_repository.exists(pending.message_id)
+
+
+@pytest.mark.parametrize("deferred", [False, True], ids=["write-failure", "commit-failure"])
+def test_postgres_reports_retry_persistence_failure_without_losing_message(
+    postgres_url, deferred
+):
+    from psycopg import errors, sql
+
+    worker = Container(postgres_url)
+    worker.create_contract_handler.handle(command_for("C-PG-RETRY-STATE"))
+    pending, = worker.outbox_repository.get_unprocessed()
+    session = worker.database_provider.session
+
+    def failing_handler(event):
+        with session.cursor() as cursor:
+            cursor.execute("SELECT 1 / 0")
+
+    worker.bus.subscribe(ContractCreated, failing_handler)
+    mode = (
+        sql.SQL("DEFERRABLE INITIALLY DEFERRED") if deferred else sql.SQL("NOT DEFERRABLE")
+    )
+    with session.cursor() as cursor:
+        cursor.execute("CREATE TABLE allowed_attempt_counts (value integer PRIMARY KEY)")
+        cursor.execute("INSERT INTO allowed_attempt_counts VALUES (0)")
+        cursor.execute(
+            sql.SQL(
+                """
+                ALTER TABLE baios_outbox ADD CONSTRAINT allowed_attempt_count
+                FOREIGN KEY (attempt_count) REFERENCES allowed_attempt_counts (value) {}
+                """
+            ).format(mode)
+        )
+
+    with pytest.raises(errors.ForeignKeyViolation) as exc_info:
+        worker.outbox_processor.process_message(pending.message_id)
+
+    assert any(
+        "retry state" in note and pending.message_id in note
+        for note in exc_info.value.__notes__
+    )
+    assert not worker.unit_of_work.is_active()
+    assert not session.is_active()
+    reader = Container(postgres_url)
+    message, = reader.outbox_repository.get_unprocessed()
+    assert message.message_id == pending.message_id
+    assert message.can_retry()
+    assert message.attempt_count == 0
+    assert not reader.processed_event_repository.exists(pending.message_id)
+
+    with session.cursor() as cursor:
+        cursor.execute("INSERT INTO allowed_attempt_counts VALUES (1)")
+    assert worker.outbox_processor.process_message(pending.message_id) is False
+    assert reader.outbox_repository.get_by_id(pending.message_id).attempt_count == 1
+
+
+def test_postgres_workers_skip_message_between_rollback_and_retry_record(
+    postgres_url, monkeypatch
+):
+    first = Container(postgres_url)
+    first.create_contract_handler.handle(command_for("C-PG-LOCK-RETRY"))
+    pending, = first.outbox_repository.get_unprocessed()
+    session = first.database_provider.session
+    rolled_back = Event()
+    release = Event()
+    run = first.unit_of_work.run
+
+    def failing_handler(event):
+        with session.cursor() as cursor:
+            cursor.execute("SELECT 1 / 0")
+
+    def pause_after_rollback(operation):
+        try:
+            return run(operation)
+        except Exception:
+            assert not session.is_active()
+            rolled_back.set()
+            if not release.wait(10):
+                raise TimeoutError("Timed out waiting for the second worker")
+            raise
+
+    first.bus.subscribe(ContractCreated, failing_handler)
+    monkeypatch.setattr(first.unit_of_work, "run", pause_after_rollback)
+    second = Container(postgres_url)
+    second_events = []
+    second.bus.subscribe(ContractCreated, second_events.append)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        result = executor.submit(first.outbox_processor.process_message, pending.message_id)
+        try:
+            assert rolled_back.wait(10)
+            assert second.outbox_repository.get_by_id(pending.message_id).attempt_count == 0
+            assert second.outbox_processor.process_message(pending.message_id) is False
+        finally:
+            release.set()
+        assert result.result(timeout=10) is False
+
+    assert second_events == []
+    stored = second.outbox_repository.get_by_id(pending.message_id)
+    assert stored.attempt_count == 1
+    assert not stored.is_processed()
+    assert second.outbox_processor.process_message(pending.message_id) is True
+    assert [event.event_id for event in second_events] == [pending.message_id]

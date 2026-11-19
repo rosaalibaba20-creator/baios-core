@@ -3,6 +3,10 @@ from threading import RLock
 from domains.contracts.events.contract_created import ContractCreated
 
 
+class _DispatchFailed(Exception):
+    """Signal that dispatch must be rolled back before saving the retry state."""
+
+
 class OutboxProcessor:
     def __init__(
         self, repository, dispatcher, dead_letter_repository=None, *, unit_of_work=None
@@ -24,13 +28,28 @@ class OutboxProcessor:
         return sum(self.process_message(message_id) for message_id in message_ids)
 
     def process_message(self, message_id):
-        if self.unit_of_work is not None:
-            return self.unit_of_work.run(
-                lambda: self._process(self.repository.get_for_processing(message_id))
-            )
+        if self.unit_of_work is None:
+            with self._lock:
+                return self._process(self.repository.get_by_id(message_id))
 
-        with self._lock:
-            return self._process(self.repository.get_by_id(message_id))
+        with self.repository.processing_lock(message_id) as acquired:
+            if not acquired:
+                return False
+
+            try:
+                return self.unit_of_work.run(
+                    lambda: self._process(self.repository.get_for_processing(message_id))
+                )
+            except _DispatchFailed as failure:
+                # The failed unit of work has already rolled back and closed its connection.
+                try:
+                    self.unit_of_work.run(
+                        lambda: self._record_failed_attempt(message_id, failure.__cause__)
+                    )
+                except Exception as error:
+                    error.add_note(f"Could not save retry state for outbox message {message_id}")
+                    raise
+                return False
 
     def _process(self, message):
         if message is None or not message.can_retry():
@@ -41,15 +60,28 @@ class OutboxProcessor:
             event = self._build_event(message)
             self.dispatcher.dispatch(event)
         except Exception as error:
+            if self.unit_of_work is not None:
+                raise _DispatchFailed from error
             message.record_failure(error)
         else:
             message.mark_as_processed()
 
+        self._save_message(message)
+        return message.is_processed()
+
+    def _record_failed_attempt(self, message_id, error):
+        message = self.repository.get_for_processing(message_id)
+        if message is None:
+            raise RuntimeError("Outbox message is no longer available for retry")
+
+        message.record_attempt()
+        message.record_failure(error)
+        self._save_message(message)
+
+    def _save_message(self, message):
         self.repository.save(message)
         if message.is_dead_letter() and self.dead_letter_repository is not None:
             self.dead_letter_repository.save(message)
-
-        return message.is_processed()
 
     def _build_event(self, message):
         if message.event_type == "ContractCreated":
