@@ -118,6 +118,19 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
         pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN start_date TYPE timestamp",
+            id="insurance-start-date-type",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN end_date TYPE timestamp",
+            id="insurance-end-date-type",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN followed_up_at TYPE timestamp "
+            "USING followed_up_at AT TIME ZONE 'UTC'",
+            id="insurance-follow-up-time-type",
+        ),
+        pytest.param(
             "ALTER TABLE baios_outbox ALTER COLUMN request_id TYPE text USING request_id::text",
             id="outbox-request-type",
         ),

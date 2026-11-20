@@ -108,7 +108,18 @@ def postgres_schema_is_ready(cursor) -> bool:
         LIMIT 0
         """
     )
-    return True
+    # A timestamp without a time zone would reverse the conversion used by the
+    # renewal report. Inspect the column types even on a fresh, empty database.
+    cursor.execute(
+        """
+        SELECT (
+            pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
+            AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype
+            AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
+        ) AS compatible
+        """
+    )
+    return cursor.fetchone()["compatible"]
 
 
 def initialize_postgres_schema(session):

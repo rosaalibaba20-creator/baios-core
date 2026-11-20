@@ -194,4 +194,9 @@
 - آزمون ثبت‌شده پس از تکمیل این PR روی PostgreSQL 16.2 شامل ۱۰۴ تست موفق بود. هر دو job در [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44617658918) موفق شدند. [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1)
 - مبنای پیش از ادغام `c916dd8` بود. ممیزی آن نسخه ۶۶ تست موفق ثبت کرد. مسیر حافظه‌ای و Stubهای پایگاه داده به آن مقطع مربوط بودند.
 
+## ۲۱ نوامبر ۲۰۲۶، سازگاری نوع‌های زمانی بیمه در Readiness
+
+- با دفتر Migration در نسخهٔ ۶، تغییر ساختگی نوع ستون پیگیری به زمان بدون منطقهٔ زمانی قبلاً از Readiness عبور می‌کرد. تغییر فعلی در PostgreSQL 16.2 سه حالت ناسازگاری تاریخ شروع، تاریخ پایان و زمان پیگیری را با پاسخ ۵۰۳ HTTP و کد خروج ۱ CLI رد کرد. Liveness پاسخ ۲۰۰ داد.
+- اجرای محلی ۲۱۸ تست موفق روی PostgreSQL 16.2 و ۱۳۲ تست موفق در مجموعهٔ حافظه‌ای داشت. ادغام آزمون بازیابی، با وجود ثبت موفق هر دو job شاخه، در بازبینی خودکار متوقف شد. گام بعدی، تأیید اصلاح Readiness روی main و بازبینی آزمون بازیابی است. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70)
+
 برای هر اقدام بعدی نتیجهٔ آزمون، شناسهٔ PR و کامیت، معیار پذیرش، وضعیت CI و اولین کار باقی‌مانده را ثبت کنید.
