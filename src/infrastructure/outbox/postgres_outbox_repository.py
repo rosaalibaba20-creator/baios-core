@@ -77,6 +77,26 @@ class PostgresOutboxRepository:
             )
             return [_message_from_row(row) for row in cursor]
 
+    def get_status_counts(self) -> dict[str, int]:
+        counts = dict.fromkeys(("pending", "retry", "processed", "dead_letter", "stalled"), 0)
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT CASE
+                    WHEN processed AND dead_letter THEN 'stalled'
+                    WHEN processed THEN 'processed'
+                    WHEN dead_letter THEN 'dead_letter'
+                    WHEN attempt_count < 0 OR attempt_count >= max_attempts THEN 'stalled'
+                    WHEN attempt_count = 0 THEN 'pending'
+                    ELSE 'retry'
+                END AS status, count(*) AS total
+                FROM baios_outbox
+                GROUP BY status
+                """
+            )
+            counts.update((row["status"], row["total"]) for row in cursor)
+        return counts
+
     def get_pending_ids(self):
         with self.session.cursor() as cursor:
             cursor.execute(
