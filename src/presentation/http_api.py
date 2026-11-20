@@ -32,6 +32,7 @@ from presentation.sandbox_identity import (
 
 
 logger = logging.getLogger(__name__)
+_RECOMMENDATION_PATH = "/v1/contracts/recommendations"
 
 
 class ContractResponse(BaseModel):
@@ -115,9 +116,14 @@ def create_app(
     def record_access(
         request: Request, actor: SandboxIdentity | None, decision: str
     ) -> None:
+        route = request.scope.get("route")
+        if getattr(route, "path", None) == _RECOMMENDATION_PATH:
+            action = "recommend"
+        else:
+            action = "create" if request.method == "POST" else "read"
         record = AccessDecision(
             request_id=request.state.request_id,
-            action="create" if request.method == "POST" else "read",
+            action=action,
             actor_role=actor.role if actor else None,
             actor_id=actor.actor_id if actor else None,
             actor_kind=actor.actor_kind if actor else None,
@@ -205,7 +211,7 @@ def create_app(
         logger.info("Sandbox contract action=read actor=%s", actor.role)
         return _contract_response(contract)
 
-    @app.get("/v1/contracts/recommendations")
+    @app.get(_RECOMMENDATION_PATH)
     def get_contract_recommendation(
         contract_id: str,
         _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
