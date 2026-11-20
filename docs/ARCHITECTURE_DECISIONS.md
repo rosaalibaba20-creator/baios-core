@@ -19,3 +19,5 @@
 - فصل ۵۴ Policy Context را برای دامنهٔ تجاری پیشنهاد می‌کند. کد فعلی Contract Sandbox مبنای تمرین جریان فنی است. انتخاب مشتری پایلوت، فرایند تجاری و قابلیت ارزش روزانه در [فهرست موانع](BLOCKERS.md) پیگیری می‌شود.
 
 - آزمون یکپارچهٔ Sandbox از مسیر عمومی HTTP و Worker موجود عبور می‌کند. تصمیم HTTP با شناسهٔ درخواست و گزارش Outbox با شناسهٔ رویداد ارزیابی می‌شوند. سازگاری قرارداد HTTP، شکل رویداد و رفتار Retry حفظ شد. آزمون اثرهای واقعی بیرونی و دروازهٔ عملیاتی بازند. [PR #16](https://github.com/rosaalibaba20-creator/baios-core/pull/16) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704890753).
+
+- تمرین بازیابی Database از نسخهٔ پشتیبان منطقی در دو دیتابیس موقت با دادهٔ ساختگی اجرا شد. بازیابی جداول و تاریخچهٔ Migration در یک تراکنش و سازگاری با API و Worker موجود بررسی شد. حفظ نشانگر تحویل از تکرار رویداد تحویل‌شده در این سناریو جلوگیری کرد. دروازهٔ بازیابی عملیاتی ADR-072 باز است. [PR #18](https://github.com/rosaalibaba20-creator/baios-core/pull/18) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44708329790).

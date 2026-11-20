@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، تکمیل مرحلهٔ PostgreSQL و Migration
+
+- آزمون PostgreSQL با `pg_dump` و `pg_restore` نسخهٔ پشتیبان ساختگی را در دیتابیس خالی بازیابی کرد. خواندن قرارداد از HTTP، تصمیم و نتیجهٔ Audit، تاریخچهٔ Migration، جزئیات Outbox و نشانگر تحویل حفظ شدند. Worker پس از بازیابی فقط رویداد معلق را تحویل داد.
+- اجرای حافظه‌ای محلی ۹۷ تست موفق داشت. در اجرای کامل محلی ۹۷ تست موفق بود و ۴۴ تست PostgreSQL به‌دلیل منع ساخت سوکت و نبود سرور ایزوله skip شدند. نخستین اجرای CI ناسازگاری نسخهٔ ابزار بازیابی Runner با PostgreSQL 16 را نشان داد. اجرای بعدی از ابزارهای داخل سرویس PostgreSQL 16 استفاده کرد. [CI اولیه](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44707834806). [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44708165119) روی `63476ab` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44708329790) روی [`638624b`](https://github.com/rosaalibaba20-creator/baios-core/commit/638624bfdeea4c4a4b186862f62665b43e6502ff) هر کدام ۹۷ تست حافظه‌ای و ۴۴ تست PostgreSQL 16 موفق بدون skip ثبت کردند. [PR #18](https://github.com/rosaalibaba20-creator/baios-core/pull/18)
+- امتیاز مرحلهٔ ۴ به ۱۰۰ و امتیاز کل به ۳۷٫۵٪ رسید. اقدام بعدی، آزمون قرارداد اثر جانبی مصرف‌کننده در Retry است.
+
 ## ۲۰ نوامبر ۲۰۲۶، آزمون سرتاسری Sandbox و Outbox
 
 - سناریوی PostgreSQL احراز هویت، رد نوشتن برای خواننده، بازپخش ایجاد، ثبت Audit، شکست مصرف‌کننده، Retry پس از راه‌اندازی Worker تازه، تحویل با شناسه و زمان رویداد اولیه و بازیابی قرارداد را در یک مسیر اجرا کرد.
