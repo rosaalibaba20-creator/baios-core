@@ -1,0 +1,164 @@
+import json
+import os
+import shutil
+import subprocess
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from bootstrap.container import Container
+from domains.contracts.events.contract_created import ContractCreated
+from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
+from presentation.http_api import create_app
+
+
+pytestmark = pytest.mark.postgres
+
+
+@pytest.fixture
+def backup_databases():
+    test_url = os.getenv("BAIOS_TEST_POSTGRES_URL")
+    if not test_url:
+        pytest.skip("set BAIOS_TEST_POSTGRES_URL to run the PostgreSQL restore drill")
+    if not os.getenv("BAIOS_TEST_POSTGRES_CONTAINER") and not (
+        shutil.which("pg_dump") and shutil.which("pg_restore")
+    ):
+        pytest.skip("install pg_dump and pg_restore to run the PostgreSQL restore drill")
+
+    created = []
+    with psycopg.connect(test_url, autocommit=True) as admin:
+        try:
+            for role in ("source", "target"):
+                name = f"baios_test_{role}_{uuid4().hex}"
+                admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(
+                    sql.Identifier(name)
+                ))
+                created.append(name)
+
+            yield tuple(make_conninfo(test_url, dbname=name) for name in created)
+        finally:
+            for name in reversed(created):
+                admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+
+
+def run_pg_client(tool, url, *arguments, stdin=None, stdout=None):
+    connection = conninfo_to_dict(url)
+    password = connection.pop("password", None)
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PG")}
+    if password is not None:
+        env["PGPASSWORD"] = password
+    service = os.getenv("BAIOS_TEST_POSTGRES_CONTAINER")
+    if service:
+        # Match the client version to the PostgreSQL service, not the runner image.
+        command = [
+            "docker", "exec", "-i", "--env", "PGPASSWORD", service, tool,
+            "--no-password", "--username", connection["user"], "--dbname", connection["dbname"],
+        ]
+    else:
+        command = [tool, "--no-password", "--dbname", make_conninfo(**connection)]
+    subprocess.run(
+        [*command, *arguments],
+        env=env,
+        stdin=stdin,
+        stdout=stdout,
+        check=True,
+        timeout=60,
+    )
+
+
+def migrate(container):
+    session = container.database_provider.session
+    container.unit_of_work.run(lambda: initialize_postgres_schema(session))
+
+
+def migration_history(container):
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT version, applied_at FROM baios_schema_migrations ORDER BY version")
+        return cursor.fetchall()
+
+
+def test_logical_restore_preserves_contracts_audit_and_delivery(backup_databases, tmp_path, monkeypatch):
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    monkeypatch.setenv(
+        "BAIOS_SANDBOX_IDENTITIES",
+        json.dumps([{
+            "id": "restore-drill", "kind": "service", "role": "writer",
+            "token": "synthetic-restore-token",
+        }]),
+    )
+    headers = {"Authorization": "Bearer synthetic-restore-token"}
+    contracts = {}
+    audit_ids = {}
+    events = {}
+
+    with TestClient(create_app(source)) as client:
+        for label in ("delivered", "pending"):
+            contract = {
+                "contract_id": f"restore-{label}",
+                "customer_id": "synthetic-restore-customer",
+                "title": "PostgreSQL restore drill",
+                "start_date": "2026-11-20",
+                "end_date": "2026-12-20",
+            }
+            response = client.post("/v1/contracts", json=contract, headers=headers)
+            assert response.status_code == 200
+            contracts[label] = response.json()
+            audit_ids[label] = UUID(response.headers["X-Request-ID"])
+            message, = source.outbox_repository.get_unprocessed()
+            events[label] = message.message_id
+            if label == "delivered":
+                assert source.outbox_processor.process_pending() == 1
+
+    with psycopg.connect(target_url) as target:
+        assert target.execute("SELECT to_regclass('baios_outbox')").fetchone() == (None,)
+
+    archive = tmp_path / "baios-restore.dump"
+    with archive.open("wb") as output:
+        run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
+    with archive.open("rb") as input_file:
+        run_pg_client(
+            "pg_restore", target_url, "--exit-on-error", "--single-transaction",
+            "--no-owner", "--no-privileges", stdin=input_file,
+        )
+
+    restored = Container(target_url)
+    baseline = migration_history(source)
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4]
+    assert migration_history(restored) == baseline
+    migrate(restored)
+    assert migration_history(restored) == baseline
+
+    source_audit = source.repository_provider.access_audit_repository
+    restored_audit = restored.repository_provider.access_audit_repository
+    with TestClient(create_app(restored)) as client:
+        for label, contract in contracts.items():
+            read = client.get(
+                "/v1/contracts", params={"contract_id": contract["contract_id"]}, headers=headers
+            )
+            assert read.status_code == 200
+            assert read.json() == contract
+            decision = restored_audit.get_by_request_id(audit_ids[label])
+            assert decision == source_audit.get_by_request_id(audit_ids[label])
+            assert (decision.actor_id, decision.decision, decision.http_status) == (
+                "restore-drill", "allowed", 200,
+            )
+            restored_message = restored.outbox_repository.get_by_id(events[label])
+            assert vars(restored_message) == vars(source.outbox_repository.get_by_id(events[label]))
+
+    counts = restored.outbox_repository.get_status_counts()
+    assert (counts["processed"], counts["pending"]) == (1, 1)
+    assert restored.processed_event_repository.exists(events["delivered"])
+    assert not restored.processed_event_repository.exists(events["pending"])
+
+    received = []
+    restored.bus.subscribe(ContractCreated, received.append)
+    assert restored.outbox_processor.process_pending() == 1
+    assert [event.event_id for event in received] == [events["pending"]]
+    assert Container(target_url).outbox_processor.process_pending() == 0
+    assert restored.processed_event_repository.exists(events["pending"])
