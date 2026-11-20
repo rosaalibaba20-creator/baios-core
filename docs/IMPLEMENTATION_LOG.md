@@ -1,9 +1,13 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، Migration PostgreSQL
+
+- دستور `init-db` نسخهٔ پایهٔ schema را در یک تراکنش و با قفل هم‌زمانی اعمال می‌کند. سناریوهای نصب خالی، ارتقای schema دارای داده، شکست و Rollback و رقابت دو اجرا به CI اضافه شدند.
+- اقدام بعدی، گزارش شمارش وضعیت Outbox برای پیشرفت رصدپذیری EventBus است.
+
 ## ۲۰ نوامبر ۲۰۲۶، خواندن قرارداد
 
-- برای Contract Sandbox، مسیر `Container().get_contract_use_case.execute(contract_id)` از مخزن موجود خواند و برای شناسهٔ ناشناخته `None` برگرداند. آزمون‌های جدید بازیابی قرارداد ثبت‌شده و فقدان اثر رویدادی هنگام خواندن را بررسی می‌کنند. آزمون‌های حافظه‌ای محلی ۸۴ موفق بودند. آزمون PostgreSQL در CI خواندن پس از ساخت Container تازه را بررسی می‌کند.
-- اقدام بعدی، نسخه‌بندی Migration دیتابیس و تست ارتقای schema موجود است.
+- برای Contract Sandbox، مسیر `Container().get_contract_use_case.execute(contract_id)` از مخزن موجود خواند و برای شناسهٔ ناشناخته `None` برگرداند. آزمون‌های جدید بازیابی قرارداد ثبت‌شده و فقدان اثر رویدادی هنگام خواندن را بررسی می‌کنند. آزمون‌های حافظه‌ای محلی ۸۴ موفق بودند. آزمون PostgreSQL خواندن پس از ساخت Container تازه را تأیید کرد. هر دو job در [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44680367936) موفق شدند. تغییر در `c5ca449` ادغام شد. [PR #5](https://github.com/rosaalibaba20-creator/baios-core/pull/5)
 
 ## ۲۰ نوامبر ۲۰۲۶، حافظهٔ اجرایی و DateRange
 

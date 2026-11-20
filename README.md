@@ -12,7 +12,7 @@ pytest -q
 
 ## PostgreSQL و Outbox
 
-متغیر محیطی `BAIOS_DATABASE_URL` را در محیط اجرا تنظیم کنید یا آدرس را از طریق `Container(database_url=...)` بدهید. جدول‌های اولیه را یک‌بار در دیتابیس موردنظر بسازید.
+متغیر محیطی `BAIOS_DATABASE_URL` را در محیط اجرا تنظیم کنید یا آدرس را از طریق `Container(database_url=...)` بدهید. دستور زیر Migrationهای اجرا‌نشده را در یک تراکنش اعمال می‌کند. اجرای دوباره مجاز است و شمارهٔ نسخه‌های اعمال‌شده در جدول `baios_schema_migrations` ثبت می‌شود.
 
 ```sh
 python -m bootstrap.postgres_cli init-db

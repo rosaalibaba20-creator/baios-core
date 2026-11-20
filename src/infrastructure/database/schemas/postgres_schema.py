@@ -37,7 +37,39 @@ STATEMENTS = (
 )
 
 
+_MIGRATIONS = ((1, STATEMENTS),)
+
+
 def initialize_postgres_schema(session):
+    if not session.is_active():
+        raise RuntimeError("PostgreSQL migrations require an active transaction")
+
     with session.cursor() as cursor:
-        for statement in STATEMENTS:
-            cursor.execute(statement)
+        # Serialize migration runners for the same schema until commit or rollback.
+        cursor.execute(
+            """
+            SELECT pg_advisory_xact_lock(
+                hashtextextended('baios.schema-migrations:' || current_schema()::text, 0)
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS baios_schema_migrations (
+                version integer PRIMARY KEY,
+                applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        cursor.execute("SELECT version FROM baios_schema_migrations")
+        applied = {row["version"] for row in cursor}
+
+        for version, statements in _MIGRATIONS:
+            if version in applied:
+                continue
+            for statement in statements:
+                cursor.execute(statement)
+            cursor.execute(
+                "INSERT INTO baios_schema_migrations (version) VALUES (%s)",
+                (version,),
+            )

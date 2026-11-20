@@ -1,10 +1,8 @@
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from queue import Queue
 from threading import Barrier, Event
 from time import monotonic, sleep
-from uuid import uuid4
 
 import pytest
 
@@ -13,35 +11,9 @@ from application.use_cases.create_contract import ContractCreationConflict
 from bootstrap.container import Container
 from domains.contracts.entities.contract import Contract, ContractValidationError
 from domains.contracts.events.contract_created import ContractCreated
-from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 
 
 pytestmark = pytest.mark.postgres
-
-
-@pytest.fixture
-def postgres_url():
-    url = os.getenv("BAIOS_TEST_POSTGRES_URL")
-    if not url:
-        pytest.skip("set BAIOS_TEST_POSTGRES_URL to run PostgreSQL integration tests")
-
-    import psycopg
-    from psycopg import sql
-    from psycopg.conninfo import make_conninfo
-
-    schema = f"baios_test_{uuid4().hex}"
-    with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        try:
-            scoped_url = make_conninfo(url, options=f"-csearch_path={schema}")
-            container = Container(scoped_url)
-            session = container.database_provider.session
-            container.unit_of_work.run(lambda: initialize_postgres_schema(session))
-            yield scoped_url
-        finally:
-            connection.execute(
-                sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema))
-            )
 
 
 def command_for(contract_id):
