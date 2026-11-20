@@ -31,8 +31,8 @@ class PostgresOutboxRepository:
                 """
                 INSERT INTO baios_outbox
                     (message_id, event_type, payload, created_at, processed_at,
-                     processed, attempt_count, max_attempts, last_error, dead_letter)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     processed, attempt_count, max_attempts, last_error, dead_letter, request_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (message_id) DO UPDATE SET
                     processed_at = EXCLUDED.processed_at,
                     processed = EXCLUDED.processed,
@@ -51,6 +51,7 @@ class PostgresOutboxRepository:
                     message.max_attempts,
                     message.last_error,
                     message.dead_letter,
+                    message.request_id,
                 ),
             )
         return message
@@ -204,6 +205,7 @@ def _message_from_row(row):
         event_type=row["event_type"],
         payload=row["payload"],
         max_attempts=row["max_attempts"],
+        request_id=row["request_id"],
     )
     message.created_at = row["created_at"]
     message.processed_at = row["processed_at"]

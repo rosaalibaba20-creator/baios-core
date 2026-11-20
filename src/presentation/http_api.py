@@ -202,10 +202,11 @@ def create_app(
     def create_contract(
         body: CreateContractRequest,
         actor: Annotated[SandboxIdentity, Depends(authorize_write)],
+        request: Request,
     ) -> ContractResponse:
         try:
             contract = container.create_contract_handler.handle(
-                CreateContractCommand(**body.model_dump())
+                CreateContractCommand(**body.model_dump(), request_id=request.state.request_id)
             )
         except ContractValidationError as error:
             raise HTTPException(422, detail=str(error)) from error
