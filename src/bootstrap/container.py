@@ -1,5 +1,6 @@
 from application.handlers.create_contract import CreateContractHandler
 from application.use_cases.create_contract import CreateContractUseCase
+from application.use_cases.get_contract import GetContractUseCase
 from bootstrap.database import DatabaseProvider
 from bootstrap.repositories import RepositoryProvider
 from core.dispatcher.event_dispatcher import EventDispatcher
@@ -51,6 +52,7 @@ class Container:
             process_outbox_message=None if uses_postgres else self.outbox_processor.process_message,
         )
         self.create_contract_handler = CreateContractHandler(self.create_contract_use_case)
+        self.get_contract_use_case = GetContractUseCase(self.contract_repository)
 
     def get_event_bus(self):
         return self.bus
