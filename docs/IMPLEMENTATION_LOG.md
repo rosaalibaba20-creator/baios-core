@@ -1,5 +1,9 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، سازگاری نوع شناسه در Readiness
+
+- در PostgreSQL 16 با دفتر Migration کامل، تبدیل ستون شناسهٔ درخواست Outbox یا Audit به `text` در schema آزمایشی باعث `503` در Readiness HTTP و کد خروج ۱ در CLI شد. Liveness همچنان `200` بود. بررسی با پرس‌وجوی صفرردیفی و مقایسهٔ نوع‌دار انجام می‌شود. آزمون حافظه‌ای محلی ۱۲۸ موفق داشت. CI روی main شامل ۱۲۸ تست حافظه‌ای و ۷۵ تست PostgreSQL 16 موفق بود. [PR #65](https://github.com/rosaalibaba20-creator/baios-core/pull/65) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804613857) · [`1edcf6b`](https://github.com/rosaalibaba20-creator/baios-core/commit/1edcf6b375d3ca20f64b39a5ad523a29494e283a).
+
 ## ۲۰ نوامبر ۲۰۲۶، قرارداد خطای پایگاه داده در خواندن و A1
 
 - در دو مسیر خواندن قرارداد و پیشنهاد A1، نبود جدول قرارداد در schema ایزولهٔ PostgreSQL پاسخ `503` با `database_unavailable` داد. Audit به‌ترتیب عملیات `read` و `recommend` را با تصمیم مجاز و وضعیت `503` ثبت کرد. آزمون حافظه‌ای محلی ۱۲۸ موفق داشت. CI روی main شامل ۱۲۸ تست حافظه‌ای و ۷۳ تست PostgreSQL 16 موفق بود. [PR #64](https://github.com/rosaalibaba20-creator/baios-core/pull/64) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804081796) · [`227bd4a`](https://github.com/rosaalibaba20-creator/baios-core/commit/227bd4a48bb9b3f1d378f9f186e8ec01ef478af0).
@@ -34,7 +38,7 @@
 - CLI خواندنی شناسهٔ رویداد، پرچم‌ها و شمار تلاش همان درخواست را در صف، Retry و تحویل برگرداند. محلی ۱۲۷ موفق و ۶۹ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793347724) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793576739) روی [`a2c5439`](https://github.com/rosaalibaba20-creator/baios-core/commit/a2c5439cd287047bafc2eae40cec4e4e71e5856d) موفق شدند. [PR #52](https://github.com/rosaalibaba20-creator/baios-core/pull/52).
 - ردیابی همان شناسه در Dead Letter، بازصف و تحویل در Container تازه آزموده شد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793643807) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793831885) روی [`b3ce74c`](https://github.com/rosaalibaba20-creator/baios-core/commit/b3ce74cd56bee533e5a035d4e7965bafeac77a28) موفق شدند. [PR #53](https://github.com/rosaalibaba20-creator/baios-core/pull/53).
 - بازیابی منطقی، پیوند درخواست اصلی و رویداد را برای پیام تحویل‌شده و معلق حفظ کرد. در مقصد، Worker فقط پیام معلق را تحویل داد و outbox-trace همان شناسه‌ها و شمار تلاش را نشان داد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793890963) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44794085790) روی [`cdd3df8`](https://github.com/rosaalibaba20-creator/baios-core/commit/cdd3df8f7d5ced80aae915d92c6a3bdad6112575) موفق شدند. [PR #54](https://github.com/rosaalibaba20-creator/baios-core/pull/54).
-- گام فنی مستقل بعدی، بررسی سازگاری نوع ستون‌های شناسهٔ درخواست Audit و Outbox در Readiness است تا ساختار ناسازگار با پرس‌وجوهای UUID به‌اشتباه آماده گزارش نشود. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+- گام فنی مستقل بعدی، آزمون ماندگاری شناسهٔ درخواست برنده در Outbox پس از Rollback و رقابت دو تراکنش ایجاد قرارداد است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## ۲۰ نوامبر ۲۰۲۶، شواهد خطای Audit PostgreSQL برای L4
 

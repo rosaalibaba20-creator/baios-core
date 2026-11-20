@@ -19,6 +19,8 @@
 
 در دو مسیر خواندن قرارداد و پیشنهاد A1، نبود جدول قرارداد در schema ایزولهٔ PostgreSQL پاسخ `503` با `database_unavailable` داد. Audit به‌ترتیب عملیات `read` و `recommend` را با تصمیم مجاز و وضعیت `503` ثبت کرد. [PR #64](https://github.com/rosaalibaba20-creator/baios-core/pull/64) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804081796) · [`227bd4a`](https://github.com/rosaalibaba20-creator/baios-core/commit/227bd4a48bb9b3f1d378f9f186e8ec01ef478af0).
 
-گام فنی مستقل بعدی، بررسی سازگاری نوع ستون‌های شناسهٔ درخواست Audit و Outbox در Readiness است تا ساختار ناسازگار با پرس‌وجوهای UUID به‌اشتباه آماده گزارش نشود. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در PostgreSQL 16 با دفتر Migration کامل، تبدیل ستون شناسهٔ درخواست Outbox یا Audit به `text` در schema آزمایشی باعث `503` در Readiness HTTP و کد خروج ۱ در CLI شد. Liveness همچنان `200` بود. بررسی با پرس‌وجوی صفرردیفی و مقایسهٔ نوع‌دار انجام می‌شود. [PR #65](https://github.com/rosaalibaba20-creator/baios-core/pull/65) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804613857) · [`1edcf6b`](https://github.com/rosaalibaba20-creator/baios-core/commit/1edcf6b375d3ca20f64b39a5ad523a29494e283a).
+
+گام فنی مستقل بعدی، آزمون ماندگاری شناسهٔ درخواست برنده در Outbox پس از Rollback و رقابت دو تراکنش ایجاد قرارداد است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.

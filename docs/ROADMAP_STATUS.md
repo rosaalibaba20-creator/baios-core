@@ -1,6 +1,6 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶، استفاده از مدل مشترک `Result` در خواندن قرارداد است. [PR #63](https://github.com/rosaalibaba20-creator/baios-core/pull/63) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44803528516) · [`29e7442`](https://github.com/rosaalibaba20-creator/baios-core/commit/29e7442845db2b42b504ff49c455072440e224d6).
+آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶، بررسی سازگاری نوع شناسهٔ درخواست در Readiness است. [PR #65](https://github.com/rosaalibaba20-creator/baios-core/pull/65) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804613857) · [`1edcf6b`](https://github.com/rosaalibaba20-creator/baios-core/commit/1edcf6b375d3ca20f64b39a5ad523a29494e283a).
 
 ## MVP رسمی
 
@@ -33,7 +33,9 @@
 
 در دو مسیر خواندن قرارداد و پیشنهاد A1، نبود جدول قرارداد در schema ایزولهٔ PostgreSQL پاسخ `503` با `database_unavailable` داد. Audit به‌ترتیب عملیات `read` و `recommend` را با تصمیم مجاز و وضعیت `503` ثبت کرد. [PR #64](https://github.com/rosaalibaba20-creator/baios-core/pull/64) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804081796) · [`227bd4a`](https://github.com/rosaalibaba20-creator/baios-core/commit/227bd4a48bb9b3f1d378f9f186e8ec01ef478af0).
 
-گام فنی مستقل بعدی، بررسی سازگاری نوع ستون‌های شناسهٔ درخواست Audit و Outbox در Readiness است تا ساختار ناسازگار با پرس‌وجوهای UUID به‌اشتباه آماده گزارش نشود. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+در PostgreSQL 16 با دفتر Migration کامل، تبدیل ستون شناسهٔ درخواست Outbox یا Audit به `text` در schema آزمایشی باعث `503` در Readiness HTTP و کد خروج ۱ در CLI شد. Liveness همچنان `200` بود. بررسی با پرس‌وجوی صفرردیفی و مقایسهٔ نوع‌دار انجام می‌شود. [PR #65](https://github.com/rosaalibaba20-creator/baios-core/pull/65) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804613857) · [`1edcf6b`](https://github.com/rosaalibaba20-creator/baios-core/commit/1edcf6b375d3ca20f64b39a5ad523a29494e283a).
+
+گام فنی مستقل بعدی، آزمون ماندگاری شناسهٔ درخواست برنده در Outbox پس از Rollback و رقابت دو تراکنش ایجاد قرارداد است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
