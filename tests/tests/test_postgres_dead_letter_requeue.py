@@ -1,5 +1,6 @@
 import json
 import sys
+from datetime import UTC, datetime
 
 import pytest
 
@@ -7,6 +8,7 @@ from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from domains.contracts.events.contract_created import ContractCreated
+from infrastructure.outbox.outbox_message import OutboxMessage
 
 
 def test_requeue_requires_an_explicit_message_id(monkeypatch):
@@ -97,3 +99,44 @@ def test_failed_requeue_attempt_returns_to_dead_letter(postgres_url):
     assert failed.is_dead_letter()
     assert failed.attempt_count == failed.max_attempts == original.attempt_count + 1
     assert not worker.processed_event_repository.exists(original.message_id)
+
+
+@pytest.mark.parametrize("options", [["--limit", "0"], ["--offset", "-1"]])
+def test_dead_letter_listing_rejects_invalid_page(monkeypatch, options):
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "outbox-dead-letters", *options])
+    with pytest.raises(SystemExit) as invalid:
+        main()
+    assert invalid.value.code == 2
+
+
+@pytest.mark.postgres
+def test_dead_letter_listing_pages_without_payload_or_error(postgres_url, monkeypatch, capsys):
+    worker = Container(postgres_url)
+    repo = worker.outbox_repository
+    timestamp = datetime(2026, 11, 20, tzinfo=UTC)
+    messages = [
+        OutboxMessage(key, "synthetic", {"private": "payload"}, created_at=timestamp)
+        for key in ("second", "ignored-active", "first")
+    ]
+    for message in messages:
+        if message.message_id != "ignored-active":
+            message.attempt_count = message.max_attempts
+            message.record_failure("private error text")
+        repo.save(message)
+
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    for offset, event_id in ((0, "first"), (1, "second")):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["postgres_cli", "outbox-dead-letters", "--limit", "1", "--offset", str(offset)],
+        )
+        main()
+        assert json.loads(capsys.readouterr().out) == [{
+            "message_id": event_id,
+            "created_at": timestamp.isoformat(),
+            "attempt_count": 3,
+            "max_attempts": 3,
+        }]
+    for message in messages:
+        assert vars(repo.get_by_id(message.message_id)) == vars(message)

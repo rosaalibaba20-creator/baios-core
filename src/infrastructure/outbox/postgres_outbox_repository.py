@@ -181,6 +181,20 @@ class PostgresDeadLetterRepository:
             )
             return [_message_from_row(row) for row in cursor]
 
+    def list_summaries(self, *, limit: int, offset: int):
+        with self.outbox_repository.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT message_id, created_at, attempt_count, max_attempts
+                FROM baios_outbox
+                WHERE dead_letter
+                ORDER BY created_at, message_id
+                LIMIT %s OFFSET %s
+                """,
+                (limit, offset),
+            )
+            return cursor.fetchall()
+
 
 def _message_from_row(row):
     message = OutboxMessage(
