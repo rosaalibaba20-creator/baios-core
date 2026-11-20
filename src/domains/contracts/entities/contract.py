@@ -1,7 +1,7 @@
 from datetime import date
 
-from domains.contracts.value_objects.date_range import DateRange
 from shared.entities.base_entity import BaseEntity
+from shared.value_objects.date_range import DateRange
 
 
 class ContractValidationError(ValueError):
