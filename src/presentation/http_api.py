@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import uuid4
 
@@ -16,6 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
+from application.use_cases.recommend_contract_follow_up import (
+    FollowUp,
+    recommend_contract_follow_up,
+)
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
 from infrastructure.security.access_audit_repository import AccessDecision
@@ -36,6 +40,11 @@ class ContractResponse(BaseModel):
     title: str
     start_date: str
     end_date: str
+
+
+class ContractFollowUpResponse(BaseModel):
+    as_of: date
+    recommendation: FollowUp
 
 
 class CreateContractRequest(ContractResponse):
@@ -195,6 +204,20 @@ def create_app(
             raise HTTPException(404, detail="contract_not_found")
         logger.info("Sandbox contract action=read actor=%s", actor.role)
         return _contract_response(contract)
+
+    @app.get("/v1/contracts/recommendations")
+    def get_contract_recommendation(
+        contract_id: str,
+        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+    ) -> ContractFollowUpResponse:
+        contract = container.get_contract_use_case.execute(contract_id)
+        if contract is None:
+            raise HTTPException(404, detail="contract_not_found")
+        as_of = datetime.now(UTC).date()
+        return ContractFollowUpResponse(
+            as_of=as_of,
+            recommendation=recommend_contract_follow_up(contract, as_of=as_of),
+        )
 
     return app
 
