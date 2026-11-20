@@ -72,7 +72,7 @@ def postgres_schema_is_ready(cursor) -> bool:
     if not all(version in applied for version, _ in _MIGRATIONS):
         return False
 
-    # Resolve the required relations and columns without returning any business rows.
+    # Resolve required columns and UUID comparisons without returning any business rows.
     cursor.execute(
         """
         SELECT c.id, c.customer_id, c.title, c.start_date, c.end_date, c.created_at, c.updated_at,
@@ -84,6 +84,7 @@ def postgres_schema_is_ready(cursor) -> bool:
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
         CROSS JOIN baios_access_audit AS a
+        WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
         LIMIT 0
         """
     )

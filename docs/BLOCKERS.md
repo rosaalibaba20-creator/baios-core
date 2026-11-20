@@ -17,6 +17,8 @@
 
 مدل مشترک `Result` در خواندن قرارداد از CLI و دو مسیر HTTP استفاده شد. پیدا شدن قرارداد با `Success` و نبود آن با `Failure` نمایش داده می‌شود. قرارداد سازگار `execute` همچنان قرارداد یا `None` برمی‌گرداند و خطاهای مخزن به رسیدگی موجود می‌رسند. [PR #63](https://github.com/rosaalibaba20-creator/baios-core/pull/63) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44803528516) · [`29e7442`](https://github.com/rosaalibaba20-creator/baios-core/commit/29e7442845db2b42b504ff49c455072440e224d6).
 
-گام فنی مستقل بعدی، آزمون تفکیک خطای پایگاه داده از نبود قرارداد در مسیر پیشنهاد A1 و ثبت نتیجهٔ ۵۰۳ در Audit است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در دو مسیر خواندن قرارداد و پیشنهاد A1، نبود جدول قرارداد در schema ایزولهٔ PostgreSQL پاسخ `503` با `database_unavailable` داد. Audit به‌ترتیب عملیات `read` و `recommend` را با تصمیم مجاز و وضعیت `503` ثبت کرد. [PR #64](https://github.com/rosaalibaba20-creator/baios-core/pull/64) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804081796) · [`227bd4a`](https://github.com/rosaalibaba20-creator/baios-core/commit/227bd4a48bb9b3f1d378f9f186e8ec01ef478af0).
+
+گام فنی مستقل بعدی، بررسی سازگاری نوع ستون‌های شناسهٔ درخواست Audit و Outbox در Readiness است تا ساختار ناسازگار با پرس‌وجوهای UUID به‌اشتباه آماده گزارش نشود. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.

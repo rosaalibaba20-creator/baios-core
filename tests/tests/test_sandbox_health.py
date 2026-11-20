@@ -112,16 +112,26 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
 
 @pytest.mark.postgres
 @pytest.mark.parametrize(
-    "drop_column",
+    "schema_change",
     [
-        pytest.param("ALTER TABLE baios_access_audit DROP COLUMN http_status", id="audit-outcome"),
-        pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="outbox-request"),
+        pytest.param("ALTER TABLE baios_access_audit DROP COLUMN http_status", id="missing-audit-outcome"),
+        pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN request_id TYPE text USING request_id::text",
+            id="outbox-request-type",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_access_audit ALTER COLUMN request_id TYPE text USING request_id::text",
+            id="audit-request-type",
+        ),
     ],
 )
-def test_readiness_rejects_missing_column_even_with_current_ledger(postgres_url, drop_column):
+def test_readiness_rejects_incompatible_schema_with_current_ledger(
+    postgres_url, schema_change, monkeypatch, capsys
+):
     container = Container(postgres_url)
     with container.database_provider.session.cursor() as cursor:
-        cursor.execute(drop_column)
+        cursor.execute(schema_change)
         cursor.execute("SELECT max(version) AS version FROM baios_schema_migrations")
         assert cursor.fetchone()["version"] == 5
 
@@ -130,6 +140,13 @@ def test_readiness_rejects_missing_column_even_with_current_ledger(postgres_url,
         assert response.status_code == 503
         assert response.json() == {"status": "not_ready"}
         assert client.get("/health/live").status_code == 200
+
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "db-readiness"])
+    with pytest.raises(SystemExit) as unavailable:
+        postgres_cli()
+    assert unavailable.value.code == 1
+    assert json.loads(capsys.readouterr().out) == {"status": "not_ready"}
 
 
 @pytest.mark.postgres
