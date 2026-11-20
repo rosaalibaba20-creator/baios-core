@@ -17,3 +17,5 @@
 - بعد از rollback نشست Handler، شمارندهٔ Retry و Dead Letter با همان شناسهٔ پیام در تراکنش جدا ثبت می‌شوند. قفل PostgreSQL شکاف میان دو تراکنش را می‌پوشاند. مصرف‌کنندهٔ بیرونی باید تکرار تحویل را با `event_id` مدیریت کند. [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1)
 - `DomainEvent` شناسه و زمان رویداد را یک‌بار تولید می‌کند. `ContractCreated` نام و قالب دادهٔ موجود را حفظ می‌کند و Outbox همان شناسه و زمان را ذخیره می‌کند. [PR #2](https://github.com/rosaalibaba20-creator/baios-core/pull/2)
 - فصل ۵۴ Policy Context را برای دامنهٔ تجاری پیشنهاد می‌کند. کد فعلی Contract Sandbox مبنای تمرین جریان فنی است. انتخاب مشتری پایلوت، فرایند تجاری و قابلیت ارزش روزانه در [فهرست موانع](BLOCKERS.md) پیگیری می‌شود.
+
+- آزمون یکپارچهٔ Sandbox از مسیر عمومی HTTP و Worker موجود عبور می‌کند. تصمیم HTTP با شناسهٔ درخواست و گزارش Outbox با شناسهٔ رویداد ارزیابی می‌شوند. سازگاری قرارداد HTTP، شکل رویداد و رفتار Retry حفظ شد. آزمون اثرهای واقعی بیرونی و دروازهٔ عملیاتی بازند. [PR #16](https://github.com/rosaalibaba20-creator/baios-core/pull/16) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704890753).
