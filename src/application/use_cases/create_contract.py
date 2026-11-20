@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from application.commands.create_contract import CreateContractCommand
 from domains.contracts.entities.contract import Contract
+from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.unit_of_work import UnitOfWork
 from infrastructure.outbox.outbox_message import OutboxMessage
 
@@ -46,15 +47,9 @@ class CreateContractUseCase:
                     )
                 return stored, None
 
-            message_id = str(uuid4())
-            self.outbox_repository.save(
-                OutboxMessage(
-                    message_id=message_id,
-                    event_type="ContractCreated",
-                    payload={"contract_id": candidate.id},
-                )
-            )
-            return candidate, message_id
+            event = ContractCreated(candidate.id, event_id=str(uuid4()))
+            self.outbox_repository.save(OutboxMessage.from_event(event))
+            return candidate, event.event_id
 
         contract, message_id = self.unit_of_work.run(operation)
         if message_id is not None and self.process_outbox_message is not None:

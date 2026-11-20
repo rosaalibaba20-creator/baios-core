@@ -1,8 +1,16 @@
-from datetime import UTC, datetime
+from shared.events.domain_event import DomainEvent
 
 
-class ContractCreated:
+class ContractCreated(DomainEvent):
+    event_type = "ContractCreated"
+
     def __init__(self, contract_id, *, event_id=None, occurred_at=None):
+        super().__init__(event_id=event_id, occurred_at=occurred_at)
         self.contract_id = contract_id
-        self.event_id = event_id
-        self.occurred_at = occurred_at if occurred_at is not None else datetime.now(UTC)
+
+    def to_payload(self) -> dict[str, object]:
+        return {"contract_id": self.contract_id}
+
+    @classmethod
+    def from_payload(cls, payload, *, event_id, occurred_at):
+        return cls(payload["contract_id"], event_id=event_id, occurred_at=occurred_at)

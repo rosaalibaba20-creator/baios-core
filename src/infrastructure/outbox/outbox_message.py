@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 # datetime = تاریخ و زمان
 # timezone = مدیریت منطقه زمانی
 
+from shared.events.domain_event import DomainEvent
+
 
 class OutboxMessage:
     # OutboxMessage = پیام ذخیره‌شده در صندوق خروجی
@@ -12,6 +14,8 @@ class OutboxMessage:
         event_type,
         payload,
         max_attempts=3,
+        *,
+        created_at=None,
     ):
         # message_id = شناسه یکتای پیام
         # event_type = نوع رویداد
@@ -27,9 +31,7 @@ class OutboxMessage:
         self.payload = payload
         # ذخیره Payload
 
-        self.created_at = datetime.now(
-            timezone.utc
-        )
+        self.created_at = created_at if created_at is not None else datetime.now(timezone.utc)
         # زمان ایجاد پیام
 
         self.processed_at = None
@@ -49,6 +51,17 @@ class OutboxMessage:
 
         self.dead_letter = False
         # dead_letter = خارج‌شدن پیام از چرخه Retry عادی
+
+    @classmethod
+    def from_event(cls, event: DomainEvent):
+        if event.event_id is None:
+            raise ValueError("An Outbox event requires an event ID")
+        return cls(
+            message_id=event.event_id,
+            event_type=event.event_type,
+            payload=event.to_payload(),
+            created_at=event.occurred_at,
+        )
 
     def mark_as_processed(self):
         # mark_as_processed = علامت‌گذاری پردازش موفق

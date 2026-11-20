@@ -84,9 +84,9 @@ class OutboxProcessor:
             self.dead_letter_repository.save(message)
 
     def _build_event(self, message):
-        if message.event_type == "ContractCreated":
-            return ContractCreated(
-                contract_id=message.payload["contract_id"],
+        if message.event_type == ContractCreated.event_type:
+            return ContractCreated.from_payload(
+                message.payload,
                 event_id=message.message_id,
                 occurred_at=message.created_at,
             )
