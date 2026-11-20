@@ -13,6 +13,8 @@
 
 در هر دو مسیر دیتابیس نسخهٔ ۴ و دیتابیس بدون دفتر نسخه، Readiness پیش از `init-db` پاسخ `503` و پس از Migration ۵ پاسخ `200` داد. قرارداد ساختگی و پیام معلق قبلی با همان فراداده بازیابی شدند. [PR #60](https://github.com/rosaalibaba20-creator/baios-core/pull/60) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44797350790) · [`c361e84`](https://github.com/rosaalibaba20-creator/baios-core/commit/c361e84d30e3cd8fcab0677369de77c5539e260f).
 
-گام فنی مستقل بعدی، بررسی پایداری پیشنهاد خواندنی A1 و Audit آن پس از بازیابی منطقی PostgreSQL با دادهٔ ساختگی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در بازیابی منطقی PostgreSQL 16، پیشنهاد خواندنی A1 با تاریخ ثابت UTC همان نتیجه، علت و فاصلهٔ ۳۰روزه را داد. Audit پیشنهاد مبدأ بازیابی شد و درخواست مقصد Audit جداگانه با شناسهٔ تازه گرفت. آزمون برابری قرارداد و وضعیت Outbox نیز موفق شد. [PR #61](https://github.com/rosaalibaba20-creator/baios-core/pull/61) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44797864992) · [`a441b26`](https://github.com/rosaalibaba20-creator/baios-core/commit/a441b26a876bef328036095d307029d22664a3e5).
+
+گام فنی مستقل بعدی، بررسی قراردادهای خروجی و خطای مسیرهای Core برای تعیین محل استفادهٔ مدل مشترک `Result` با حفظ سازگاری CLI و API است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.
