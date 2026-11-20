@@ -9,6 +9,8 @@
 
 در PostgreSQL 16 آزمایشی با schema خالی، `outbox-trace` با کد خروج ۱ و stdout خالی خاتمه یافت، خطای `database_operation_failed` را در stderr گزارش کرد و جدول نسخه‌های Migration ایجاد نشد. [PR #57](https://github.com/rosaalibaba20-creator/baios-core/pull/57) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795842074) · [`69274b3`](https://github.com/rosaalibaba20-creator/baios-core/commit/69274b3dd513481629d23f79b4aeed20e6ac58a8).
 
-گام فنی مستقل بعدی، آزمون Readiness هنگام نبود ستون `request_id` در Outbox با وجود ثبت Migration ۵ در دفتر نسخه‌هاست. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در PostgreSQL 16 آزمایشی، پس از حذف ستون `request_id` فقط در schema ایزوله و با دفتر Migration در نسخهٔ ۵، `/health/ready` پاسخ `503` و `not_ready` داد و `/health/live` پاسخ `200` داد. [PR #58](https://github.com/rosaalibaba20-creator/baios-core/pull/58) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44796357349) · [`fc34fcd`](https://github.com/rosaalibaba20-creator/baios-core/commit/fc34fcd9ceb214f0604a2567fcfce956e0f687c4).
+
+گام فنی مستقل بعدی، آزمون مسیر ارتقا از دیتابیس آزمایشی نسخهٔ ۴ است. Readiness باید پیش از `init-db` وضعیت `not_ready` بدهد و پس از Migration ۵، آماده بودن و دسترسی به صف قبلی را تأیید کند. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.

@@ -1,5 +1,9 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، Readiness ستون ردیابی Outbox
+
+- در PostgreSQL 16 آزمایشی، پس از حذف ستون `request_id` فقط در schema ایزوله و با دفتر Migration در نسخهٔ ۵، `/health/ready` پاسخ `503` و `not_ready` داد و `/health/live` پاسخ `200` داد. CI روی main شامل ۱۲۸ تست حافظه‌ای و ۷۲ تست PostgreSQL 16 موفق بود. [PR #58](https://github.com/rosaalibaba20-creator/baios-core/pull/58) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44796357349) · [`fc34fcd`](https://github.com/rosaalibaba20-creator/baios-core/commit/fc34fcd9ceb214f0604a2567fcfce956e0f687c4).
+
 ## ۲۰ نوامبر ۲۰۲۶، خطای Schema در ردیابی Outbox
 
 - در PostgreSQL 16 آزمایشی با schema خالی، `outbox-trace` با کد خروج ۱ و stdout خالی خاتمه یافت، خطای `database_operation_failed` را در stderr گزارش کرد و جدول نسخه‌های Migration ایجاد نشد. اجرای حافظه‌ای محلی ۱۲۸ تست موفق داشت. [PR #57](https://github.com/rosaalibaba20-creator/baios-core/pull/57) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795842074) · [`69274b3`](https://github.com/rosaalibaba20-creator/baios-core/commit/69274b3dd513481629d23f79b4aeed20e6ac58a8).
@@ -14,7 +18,7 @@
 - CLI خواندنی شناسهٔ رویداد، پرچم‌ها و شمار تلاش همان درخواست را در صف، Retry و تحویل برگرداند. محلی ۱۲۷ موفق و ۶۹ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793347724) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793576739) روی [`a2c5439`](https://github.com/rosaalibaba20-creator/baios-core/commit/a2c5439cd287047bafc2eae40cec4e4e71e5856d) موفق شدند. [PR #52](https://github.com/rosaalibaba20-creator/baios-core/pull/52).
 - ردیابی همان شناسه در Dead Letter، بازصف و تحویل در Container تازه آزموده شد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793643807) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793831885) روی [`b3ce74c`](https://github.com/rosaalibaba20-creator/baios-core/commit/b3ce74cd56bee533e5a035d4e7965bafeac77a28) موفق شدند. [PR #53](https://github.com/rosaalibaba20-creator/baios-core/pull/53).
 - بازیابی منطقی، پیوند درخواست اصلی و رویداد را برای پیام تحویل‌شده و معلق حفظ کرد. در مقصد، Worker فقط پیام معلق را تحویل داد و outbox-trace همان شناسه‌ها و شمار تلاش را نشان داد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793890963) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44794085790) روی [`cdd3df8`](https://github.com/rosaalibaba20-creator/baios-core/commit/cdd3df8f7d5ced80aae915d92c6a3bdad6112575) موفق شدند. [PR #54](https://github.com/rosaalibaba20-creator/baios-core/pull/54).
-- گام فنی مستقل بعدی، آزمون Readiness هنگام نبود ستون `request_id` در Outbox با وجود ثبت Migration ۵ در دفتر نسخه‌هاست. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+- گام فنی مستقل بعدی، آزمون مسیر ارتقا از دیتابیس آزمایشی نسخهٔ ۴ است. Readiness باید پیش از `init-db` وضعیت `not_ready` بدهد و پس از Migration ۵، آماده بودن و دسترسی به صف قبلی را تأیید کند. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## ۲۰ نوامبر ۲۰۲۶، شواهد خطای Audit PostgreSQL برای L4
 
