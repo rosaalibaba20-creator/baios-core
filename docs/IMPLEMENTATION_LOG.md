@@ -1,5 +1,12 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، انتخاب و بازصف‌کردن Dead Letter در Sandbox
+
+- بازصف‌کردن فقط برای یک شناسهٔ واجد شرایط یک تلاش اضافه می‌دهد. آزمون‌های PostgreSQL حفظ شناسه و زمان، رد بازصف‌کردن تکراری، پیام قفل‌شده یا تحویل‌شده، و بازگشت به Dead Letter در شکست تلاش تازه را پوشش دادند. اجرای محلی ۱۰۷ تست موفق و ۴۹ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745196873) روی `ff10e65` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745418924) روی [`214686e`](https://github.com/rosaalibaba20-creator/baios-core/commit/214686e8422f2787a47af7aae01f8bf6bc74307c) هر کدام ۱۰۷ تست حافظه‌ای و ۴۹ تست PostgreSQL 16 موفق ثبت کردند. [PR #24](https://github.com/rosaalibaba20-creator/baios-core/pull/24).
+- فهرست خواندنی و صفحه‌بندی‌شده فقط شناسه، زمان UTC و شمار و سقف تلاش را برمی‌گرداند. ترتیب و دست‌نخوردن ردیف‌ها آزموده شد. اجرای محلی ۱۰۹ تست موفق و ۵۰ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745520868) روی `b3f5c18` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745717658) روی [`aad5c18`](https://github.com/rosaalibaba20-creator/baios-core/commit/aad5c186b7a81da0eb582586663c17c3b231df02) هر کدام ۱۰۹ تست حافظه‌ای و ۵۰ تست PostgreSQL 16 موفق ثبت کردند. [PR #25](https://github.com/rosaalibaba20-creator/baios-core/pull/25).
+- آزمون یکپارچهٔ بعدی، ثبت یک اثر مستقل، رسیدن به Dead Letter، ماندن در صف متوقف و بازپخش با همان شناسه را بررسی کرد. همهٔ تلاش‌ها همان شناسه را داشتند و تنها یک رسید باقی ماند. اجرای محلی ۱۰۹ تست موفق و ۵۱ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745821802) روی `f6215c3` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44746010038) روی [`5acd1e2`](https://github.com/rosaalibaba20-creator/baios-core/commit/5acd1e2de62845e006afdb7cafc0d2746a376fe1) هر کدام ۱۰۹ تست حافظه‌ای و ۵۱ تست PostgreSQL 16 موفق داشتند. [PR #26](https://github.com/rosaalibaba20-creator/baios-core/pull/26).
+- گام فنی مستقل بعدی، قابل‌توضیح‌کردن پیشنهاد A1 با ثبت علت قاعده و بررسی مرزهای زمانی آن است. انتخاب دامنهٔ تجاری و معیار ارزش روزانه به تصمیم مالک وابسته است.
+
 ## ۲۰ نوامبر ۲۰۲۶، Audit جداگانهٔ پیشنهاد پیگیری
 
 - درخواست موفق، ناشناس و دارای قرارداد ناموجود با عمل `recommend` از خواندن عادی تفکیک شدند. بازیابی رکورد در Container تازه و حفظ قرارداد و Outbox آزموده شد.

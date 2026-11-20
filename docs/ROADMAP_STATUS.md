@@ -1,13 +1,13 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶ مسیر پیشنهاد پیگیری قرارداد در [`4998ec7`](https://github.com/rosaalibaba20-creator/baios-core/commit/4998ec7486b31fc94adc2f04e796b79c3d104a17) است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743674614) شامل ۱۰۶ تست حافظه‌ای و ۴۶ تست PostgreSQL 16 موفق بود. [PR #21](https://github.com/rosaalibaba20-creator/baios-core/pull/21) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743490406).
+آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶ مسیر انتخاب و بازصف‌کردن Dead Letter در Sandbox است. [PR #24](https://github.com/rosaalibaba20-creator/baios-core/pull/24) در [`214686e`](https://github.com/rosaalibaba20-creator/baios-core/commit/214686e8422f2787a47af7aae01f8bf6bc74307c) و [PR #25](https://github.com/rosaalibaba20-creator/baios-core/pull/25) در [`aad5c18`](https://github.com/rosaalibaba20-creator/baios-core/commit/aad5c186b7a81da0eb582586663c17c3b231df02) ادغام شدند. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745717658) شامل ۱۰۹ تست حافظه‌ای و ۵۰ تست PostgreSQL 16 موفق بود.
 
 ## MVP رسمی
 
 | جزء | شواهد فعلی | شرط بعدی |
 | --- | --- | --- |
 | Core | `src/bootstrap`، Unit of Work، مسیر ثبت قرارداد، تست خطا و CI | قراردادهای مشترک، اجرای مسیر اصلی و پوشش خطاها و رصدپذیری در دروازهٔ MVP |
-| EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | قرارداد Retry با اثر ساختگی تأیید شد. اعتبارسنجی اتصال ارائه‌دهندهٔ واقعی منوط به تصمیم پایلوت است. دستور `outbox-status` شمارش وضعیت Worker را ارائه می‌کند. |
+| EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | قرارداد Retry با اثر ساختگی تأیید شد. اعتبارسنجی اتصال ارائه‌دهندهٔ واقعی منوط به تصمیم پایلوت است. فرمان‌های CLI، وضعیت، فهرست محدود و بازگرداندن یک پیام واجد شرایط به صف را ارائه می‌کنند. |
 | Contract Sandbox | `src/domains/contracts` و `src/application`، CLI ایجاد و خواندن، خطاهای کاربردی، جلوگیری از ثبت تکراری، Rollback و Outbox | بررسی چهار محور دروازهٔ MVP و مسیر HTTP در مرحلهٔ API |
 | یک دامنهٔ تجاری | Policy Context پیشنهاد فصل ۵۴ است. دامنهٔ تجاری قابل اجرا در درخت مبنا یافت نشد. | انتخاب فرایند و معیار ارزش پایلوت، سپس مسیر واقعی با دادهٔ آزمایشی |
 | API | FastAPI ایجاد و خواندن Sandbox، هویت مستقل کاربر و سرویس، مجوز نقش و Audit پایدار تصمیم و نتیجهٔ HTTP | شواهد مسیر یکپارچه در CI و ارزیابی همهٔ معیارهای دروازهٔ MVP |
@@ -19,7 +19,7 @@
 
 ## اولین اقدام باز
 
-برای جریان محصول، مالک باید نخستین دامنهٔ تجاری و مسئلهٔ روزانهٔ قابل سنجش را انتخاب کند. در کار فنی مستقل، قرارداد بازپخش پیام Dead Letter در Sandbox بررسی شود.
+گام فنی مستقل بعدی، قابل‌توضیح‌کردن پیشنهاد A1 با ثبت علت قاعده و بررسی مرزهای زمانی آن است. انتخاب دامنهٔ تجاری و معیار ارزش روزانه به تصمیم مالک وابسته است.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
@@ -44,7 +44,7 @@
 | ۲. Shared Kernel | ۷۵ | `DomainEvent` به Outbox متصل است و `DateRange` مسیر واردسازی سازگار دارد. [PR #2](https://github.com/rosaalibaba20-creator/baios-core/pull/2) · [PR #4](https://github.com/rosaalibaba20-creator/baios-core/pull/4). مدل مشترک Result در معماری مستند است و در درخت اجرایی یافت نشد. |
 | ۳. Domain و Application | ۷۵ | ایجاد، خواندن، Replay و خطاها از CLI و HTTP با PostgreSQL آزموده شده‌اند. جریان دامنهٔ تجاری باید انتخاب و اجرا شود. [PR #8](https://github.com/rosaalibaba20-creator/baios-core/pull/8) · [PR #9](https://github.com/rosaalibaba20-creator/baios-core/pull/9). |
 | ۴. PostgreSQL و Migration | ۱۰۰ | نصب خالی، ارتقای رکوردهای موجود، Rollback و رقابت اجراکنندگان آزموده شدند. بازیابی منطقی قرارداد، Audit، Migration و وضعیت تحویل در مقصد خالی تأیید شد. [PR #18](https://github.com/rosaalibaba20-creator/baios-core/pull/18) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44708329790) · [PR #6](https://github.com/rosaalibaba20-creator/baios-core/pull/6) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
-| ۵. Event System | ۷۵ | مسیر قرارداد تا Outbox، Retry، Idempotency و Dead Letter در CI آزموده شد. `outbox-status` شمارش وضعیت دارد. بازیابی وضعیت تحویل تأیید شد. اثر ساختگیِ ثبت‌شده مستقل، در Retry با همان شناسه تکرار نشد. اتصال واقعی باز است. [PR #20](https://github.com/rosaalibaba20-creator/baios-core/pull/20) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743347114). [PR #18](https://github.com/rosaalibaba20-creator/baios-core/pull/18). [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1) · [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7). |
+| ۵. Event System | ۷۵ | مسیر قرارداد تا Outbox، Retry، Idempotency و Dead Letter در CI آزموده شد. `outbox-status` شمارش وضعیت دارد. بازیابی وضعیت تحویل تأیید شد. اثر ساختگیِ ثبت‌شده مستقل، در Retry با همان شناسه تکرار نشد. بازصف‌کردن با شناسهٔ ثابت، فهرست بدون محتوا و خطا و حفظ یک اثر ساختگی بعد از Dead Letter تأیید شدند. [PR #26](https://github.com/rosaalibaba20-creator/baios-core/pull/26) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44746010038). اتصال واقعی باز است. [PR #24](https://github.com/rosaalibaba20-creator/baios-core/pull/24) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745418924) · [PR #25](https://github.com/rosaalibaba20-creator/baios-core/pull/25) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745717658). [PR #20](https://github.com/rosaalibaba20-creator/baios-core/pull/20) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743347114). [PR #18](https://github.com/rosaalibaba20-creator/baios-core/pull/18). [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1) · [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7). |
 | ۶. API و کنترل دسترسی | ۷۵ | ایجاد و خواندن، ۴۰۱/۴۰۳، هویت و لغو، ثبت تصمیم و خطای Audit آزموده شدند. نتیجهٔ HTTP به همان شناسهٔ ردیابی پیوند می‌خورد. مسیر یکپارچهٔ چهار محور در [PR #16](https://github.com/rosaalibaba20-creator/baios-core/pull/16) آزموده شد. معیارهای باز در جدول MVP و دروازه آمده‌اند. [PR #11](https://github.com/rosaalibaba20-creator/baios-core/pull/11) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13) · [PR #15](https://github.com/rosaalibaba20-creator/baios-core/pull/15). |
 | ۷. Workflow و تأیید انسانی | ۰ | مسیر اجرایی Workflow با تایید انسانی در درخت مبنا یافت نشد. |
 | ۸. AI | ۲۵ | مسیر خواندنی A1 برای پیشنهاد پیگیری قرارداد با قواعد تاریخ، احراز هویت و آزمون ادغام شد. مسیر کامل AI و اعتبارسنجی در جریان تجاری بازند. [PR #21](https://github.com/rosaalibaba20-creator/baios-core/pull/21) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743674614). |
@@ -58,5 +58,7 @@
 پس از [PR #21](https://github.com/rosaalibaba20-creator/baios-core/pull/21)، مرحلهٔ ۸ از ۰ به ۲۵ رسید. جمع امتیازها ۵۵۰ از ۱۴۰۰ و میانگین اجرایی **۳۹٫۳٪** است. تغییر نسبت به گزارش قبلی **۱٫۸ واحد درصد** است. [`4998ec7`](https://github.com/rosaalibaba20-creator/baios-core/commit/4998ec7486b31fc94adc2f04e796b79c3d104a17) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743674614).
 
 Audit پیشنهاد در [PR #22](https://github.com/rosaalibaba20-creator/baios-core/pull/22) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44744044044) تأیید شد. امتیاز مرحلهٔ ۸ همچنان ۲۵ است. [`1a7a965`](https://github.com/rosaalibaba20-creator/baios-core/commit/1a7a96563e4d9a84b2788045a88d97c5a6350b94).
+
+پس از [PR #26](https://github.com/rosaalibaba20-creator/baios-core/pull/26) و تأیید [`5acd1e2`](https://github.com/rosaalibaba20-creator/baios-core/commit/5acd1e2de62845e006afdb7cafc0d2746a376fe1) در [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44746010038)(https://github.com/rosaalibaba20-creator/baios-core/pull/25)، مرحلهٔ ۵ همچنان ۷۵ است. میانگین ۱۴ مرحله **۳۹٫۳٪** و تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745717658).
 
 مقیاس ثابت هر مرحله ۰ برای مستندات یا فقدان کد ادغام‌شده، ۲۵ برای بخشی از مسیر، ۵۰ برای مسیر اصلی همراه تست، ۷۵ برای مسیر انتهابه‌انتها و خطاهای اصلی با CI سبز و معیار باز، و ۱۰۰ برای همهٔ معیارهای پذیرش است.
