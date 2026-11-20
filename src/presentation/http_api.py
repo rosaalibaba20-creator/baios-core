@@ -1,0 +1,126 @@
+"""HTTP entry point for the single-organization Contract Sandbox."""
+
+import logging
+import os
+from secrets import compare_digest
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from psycopg import Error
+from pydantic import BaseModel, ConfigDict, Field
+
+from application.commands.create_contract import CreateContractCommand
+from application.use_cases.create_contract import ContractCreationConflict
+from bootstrap.container import Container
+from domains.contracts.entities.contract import ContractValidationError
+
+
+logger = logging.getLogger(__name__)
+
+
+class ContractResponse(BaseModel):
+    contract_id: str
+    customer_id: str
+    title: str
+    start_date: str
+    end_date: str
+
+
+class CreateContractRequest(ContractResponse):
+    model_config = ConfigDict(extra="forbid")
+
+    contract_id: str = Field(min_length=1)
+    customer_id: str = Field(min_length=1)
+
+
+def create_app(
+    container: Container | None = None,
+    *,
+    read_token: str | None = None,
+    write_token: str | None = None,
+) -> FastAPI:
+    read_token = os.getenv("BAIOS_SANDBOX_READ_TOKEN") if read_token is None else read_token
+    write_token = os.getenv("BAIOS_SANDBOX_WRITE_TOKEN") if write_token is None else write_token
+    if not read_token or not write_token:
+        raise RuntimeError("Configure both BAIOS Sandbox role tokens")
+    read_key, write_key = read_token.encode(), write_token.encode()
+    if compare_digest(read_key, write_key):
+        raise RuntimeError("Use distinct BAIOS Sandbox role tokens")
+
+    if container is None:
+        container = Container(backend="postgresql")
+
+    app = FastAPI(title="BAIOS Contract Sandbox")
+    bearer = HTTPBearer(auto_error=False)
+
+    def authenticate(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> str:
+        if credentials is not None:
+            key = credentials.credentials.encode()
+            if compare_digest(key, write_key):
+                return "writer"
+            if compare_digest(key, read_key):
+                return "reader"
+
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            detail="authentication_required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    def authorize_write(actor: Annotated[str, Depends(authenticate)]) -> str:
+        if actor != "writer":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="write_permission_required")
+        return actor
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": "invalid_request"})
+
+    @app.exception_handler(Error)
+    async def database_failure(_request: Request, _error: Error):
+        return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
+
+    @app.post("/v1/contracts")
+    def create_contract(
+        body: CreateContractRequest,
+        actor: Annotated[str, Depends(authorize_write)],
+    ) -> ContractResponse:
+        try:
+            contract = container.create_contract_handler.handle(
+                CreateContractCommand(**body.model_dump())
+            )
+        except ContractValidationError as error:
+            raise HTTPException(422, detail=str(error)) from error
+        except ContractCreationConflict as error:
+            raise HTTPException(409, detail="contract_conflict") from error
+
+        logger.info("Sandbox contract action=create actor=%s", actor)
+        return _contract_response(contract)
+
+    @app.get("/v1/contracts")
+    def get_contract(
+        contract_id: str,
+        actor: Annotated[str, Depends(authenticate)],
+    ) -> ContractResponse:
+        contract = container.get_contract_use_case.execute(contract_id)
+        if contract is None:
+            raise HTTPException(404, detail="contract_not_found")
+        logger.info("Sandbox contract action=read actor=%s", actor)
+        return _contract_response(contract)
+
+    return app
+
+
+def _contract_response(contract) -> ContractResponse:
+    return ContractResponse(
+        contract_id=contract.id,
+        customer_id=contract.customer,
+        title=contract.title,
+        start_date=str(contract.start_date),
+        end_date=str(contract.end_date),
+    )
