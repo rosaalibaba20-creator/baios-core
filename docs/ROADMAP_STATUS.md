@@ -1,6 +1,6 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین مبنای ثبت‌شدهٔ `main` در ۲۰ نوامبر ۲۰۲۶ کامیت `403aac5` است. نسخه‌بندی PostgreSQL در [PR #6](https://github.com/rosaalibaba20-creator/baios-core/pull/6) ادغام شد و هر دو job در [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44680651706) موفق شدند. فهرست کارهای انجام‌شده در [دفتر پیاده‌سازی](IMPLEMENTATION_LOG.md) است.
+آخرین مبنای ثبت‌شدهٔ `main` در ۲۰ نوامبر ۲۰۲۶ کامیت `39c675b` است. گزارش Outbox در [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7) ادغام شد و هر دو job در [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44681087588) موفق شدند. فهرست کارهای انجام‌شده در [دفتر پیاده‌سازی](IMPLEMENTATION_LOG.md) است.
 
 ## MVP رسمی
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Core | `src/bootstrap`، Unit of Work، مسیر ثبت قرارداد، تست خطا و CI | قراردادهای مشترک، اجرای مسیر اصلی و پوشش خطاها و رصدپذیری در دروازهٔ MVP |
 | EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | بازیابی عملیاتی و بررسی قرارداد مصرف‌کنندگان و اثرهای جانبی. دستور `outbox-status` شمارش وضعیت Worker را ارائه می‌کند. |
-| Contract Sandbox | `src/domains/contracts` و `src/application`، ایجاد معتبر، جلوگیری از ثبت تکراری، رول‌بک و انتشار رویداد | سناریوی قابل تکرار از ورودی تا بازیابی و گزارش خطا |
+| Contract Sandbox | `src/domains/contracts` و `src/application`، CLI ایجاد و خواندن، خطاهای کاربردی، جلوگیری از ثبت تکراری، Rollback و Outbox | بررسی چهار محور دروازهٔ MVP و مسیر HTTP در مرحلهٔ API |
 | یک دامنهٔ تجاری | Policy Context پیشنهاد فصل ۵۴ است. دامنهٔ تجاری قابل اجرا در درخت مبنا یافت نشد. | انتخاب فرایند و معیار ارزش پایلوت، سپس مسیر واقعی با دادهٔ آزمایشی |
 | API | مسیر HTTP در درخت مبنا یافت نشد. | API محدود برای MVP و آزمون احراز هویت، مجوز و پیام خطا |
 | Database | PostgreSQL واقعی، مخزن داده و Migration نسخه‌دار از دستور `init-db` | تمرین پشتیبان‌گیری و بازیابی پیش از پایلوت |
@@ -23,10 +23,10 @@
 | --- | --- |
 | ۱. ممیزی و تثبیت Core | نسخهٔ فنی اولیه ادغام و آزموده شد. بررسی آمادگی عملیاتی باقی است. |
 | ۲. Shared Kernel | `DomainEvent` و `DateRange` مشترک هستند. مسیر قبلی واردسازی `DateRange` معتبر است. هر دو job آزمون روی PR شمارهٔ ۴ موفق شدند. |
-| ۳. Domain و Application | ایجاد و خواندن قرارداد از Application پیاده‌سازی شده‌اند. جریان واقعی دامنه باقی است. |
+| ۳. Domain و Application | Sandbox از CLI ایجاد و خوانده می‌شود. انتخاب و پیاده‌سازی جریان واقعی دامنه باقی است. |
 | ۴. PostgreSQL و Migration | Migration نسخه‌دار برای نصب خالی، schema قدیمی و اجرای هم‌زمان اضافه شد. تمرین بازیابی مستقل باقی است. |
-| ۵. Event System | Outbox، Retry، Idempotency و Dead Letter اولیه آزموده شده‌اند. `outbox-status` گزارش شمارش پیام‌ها را ارائه می‌کند. اقدام بعدی، یک مسیر قابل اجرا برای Contract Sandbox با ورودی و دادهٔ آزمایشی است. |
-| ۶. API و کنترل دسترسی | API و امنیت محدود MVP مقدم‌اند. چندمستأجری بعد از دروازهٔ MVP بررسی می‌شود. |
+| ۵. Event System | Outbox، Retry، Idempotency و Dead Letter اولیه آزموده شده‌اند. `outbox-status` شمارش پیام‌ها را ارائه می‌کند. آزمون‌های مستقل بازیابی و اثرهای جانبی باقی‌اند. |
+| ۶. API و کنترل دسترسی | اقدام بعدی، مرز HTTP محدود تک‌سازمانی برای ایجاد و خواندن Sandbox است. معیار پذیرش مسیر آزمایشی، اعتبارسنجی ورودی، نگاشت خطا، جداسازی لایهٔ Application و تست مجوز دسترسی است. چندمستأجری بعد از دروازهٔ MVP بررسی می‌شود. |
 | ۷. Workflow و تأیید انسانی | سازوکار موردنیاز جریان منتخب بعد از تعریف معیار پایلوت تعیین می‌شود. |
 | ۸ و ۹. AI و Agent | فعلاً محدودهٔ اجرایی دستیار A1 و پیش‌نیازهای مستقیم آن است. |
 | ۱۰. Domain Pack | فرایند تجاری منتخب باید در MVP اجرا و آزموده شود. |

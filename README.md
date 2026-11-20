@@ -20,6 +20,20 @@ python -m bootstrap.postgres_cli init-db
 
 ایجاد قرارداد از طریق `Container().get_create_contract_handler().handle(command)` انجام می‌شود. در حالت PostgreSQL، قرارداد و پیام `ContractCreated` در یک تراکنش ثبت می‌شوند. پردازشگر پس از commit پیام‌ها را جداگانه می‌خواند. این فرمان هر بار یک دور پیام‌های آماده را پردازش می‌کند و می‌توان آن را از زمان‌بند محیط اجرا فراخواند.
 
+### اجرای Contract Sandbox
+
+پس از `init-db` روی دیتابیس آزمایشی، می‌توانید با دادهٔ ساختگی قرارداد را ایجاد و از یک اجرای جداگانه بخوانید.
+
+```sh
+python -m bootstrap.contract_cli create --contract-id C-SANDBOX --customer-id CU-DEMO \
+  --title "قرارداد آزمایشی" --start-date 2026-11-01 --end-date 2027-11-01
+python -m bootstrap.contract_cli get --contract-id C-SANDBOX
+python -m bootstrap.postgres_cli process-outbox
+python -m bootstrap.postgres_cli outbox-status
+```
+
+فرمان‌های قرارداد خروجی موفق را به‌صورت JSON می‌دهند. خطاهای دیتابیس (۱)، اعتبارسنجی (۲)، شناسهٔ ناشناخته (۳) و تعارض (۴) کد خروج جداگانه دارند.
+
 برای خواندن یک قرارداد ثبت‌شده، از `container.get_contract_use_case.execute(contract_id)` استفاده کنید. این مسیر در هر دو backend فعال است و برای شناسهٔ ناشناخته `None` برمی‌گرداند.
 
 تا زمانی که قرارداد موجود است، `contract_id` کلید تکرار درخواست ایجاد است. همان شناسه و همان مشتری، عنوان و تاریخ‌ها، قرارداد ثبت‌شده را برمی‌گرداند و پیام جدیدی در Outbox ایجاد نمی‌کند. اگر یکی از این مقادیر متفاوت باشد، درخواست با `ContractCreationConflict` رد می‌شود.
