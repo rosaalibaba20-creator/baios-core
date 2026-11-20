@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import subprocess
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import psycopg
@@ -15,6 +16,7 @@ from bootstrap.container import Container
 from bootstrap.postgres_cli import main as postgres_cli
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
+from presentation import http_api
 from presentation.http_api import create_app
 
 
@@ -86,6 +88,12 @@ def migration_history(container):
 def test_logical_restore_preserves_contracts_audit_and_delivery(
     backup_databases, tmp_path, monkeypatch, capsys
 ):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 20, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(http_api, "datetime", FixedDateTime)
     source_url, target_url = backup_databases
     source = Container(source_url)
     migrate(source)
@@ -118,6 +126,18 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
             events[label] = message.message_id
             if label == "delivered":
                 assert source.outbox_processor.process_pending() == 1
+
+        recommendation_path = "/v1/contracts/recommendations"
+        recommendation_params = {"contract_id": contracts["pending"]["contract_id"]}
+        recommendation = client.get(recommendation_path, params=recommendation_params, headers=headers)
+        assert recommendation.status_code == 200
+        assert recommendation.json() == {
+            "as_of": "2026-11-20",
+            "recommendation": "review_renewal",
+            "reason": "within_renewal_window",
+            "days_until_end": 30,
+        }
+        recommendation_id = UUID(recommendation.headers["X-Request-ID"])
 
     with psycopg.connect(target_url) as target:
         assert target.execute("SELECT to_regclass('baios_outbox')").fetchone() == (None,)
@@ -158,7 +178,20 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
 
     source_audit = source.repository_provider.access_audit_repository
     restored_audit = restored.repository_provider.access_audit_repository
+    recommendation_audit = restored_audit.get_by_request_id(recommendation_id)
+    assert recommendation_audit == source_audit.get_by_request_id(recommendation_id)
+    assert (recommendation_audit.action, recommendation_audit.http_status) == ("recommend", 200)
     with TestClient(create_app(restored)) as client:
+        repeated = client.get(recommendation_path, params=recommendation_params, headers=headers)
+        assert repeated.status_code == 200
+        assert repeated.json() == recommendation.json()
+        repeated_id = UUID(repeated.headers["X-Request-ID"])
+        assert repeated_id != recommendation_id
+        repeated_audit = restored_audit.get_by_request_id(repeated_id)
+        assert (repeated_audit.action, repeated_audit.decision, repeated_audit.http_status) == (
+            "recommend", "allowed", 200,
+        )
+
         for label, contract in contracts.items():
             read = client.get(
                 "/v1/contracts", params={"contract_id": contract["contract_id"]}, headers=headers
