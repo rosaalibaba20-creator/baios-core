@@ -84,6 +84,22 @@ def test_committed_contract_and_outbox_survive_a_new_container(postgres_url, mon
     assert restarted.processed_event_repository.exists(message.message_id)
 
 
+def test_postgres_read_contract_through_application_after_restart(postgres_url):
+    writer = Container(postgres_url)
+    command = command_for("C-PG-READ")
+    original = writer.get_create_contract_handler().handle(command)
+    pending, = writer.outbox_repository.get_unprocessed()
+
+    reader = Container(postgres_url)
+    query = reader.get_contract_use_case
+    assert vars(query.execute(original.id)) == vars(original)
+    assert query.execute("C-PG-UNKNOWN") is None
+
+    remaining, = reader.outbox_repository.get_unprocessed()
+    assert remaining.message_id == pending.message_id
+    assert remaining.attempt_count == 0
+
+
 def test_postgres_create_contract_replay_after_processing_returns_original(postgres_url):
     writer = Container(postgres_url)
     command = command_for("C-PG-CREATE-REPLAY")
