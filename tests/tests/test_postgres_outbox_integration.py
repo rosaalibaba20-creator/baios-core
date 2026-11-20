@@ -455,7 +455,10 @@ def test_postgres_processing_commit_failure_rolls_back_handler_and_delivery_stat
         assert cursor.fetchall() == [{"event_id": pending.message_id}]
 
 
-def test_postgres_retry_reuses_id_after_independent_effect_commits(postgres_url, monkeypatch):
+@pytest.mark.parametrize("requeue", [False, True], ids=["automatic-retry", "dead-letter-requeue"])
+def test_postgres_retry_reuses_id_after_independent_effect_commits(
+    postgres_url, monkeypatch, requeue
+):
     worker = Container(postgres_url)
     contract = worker.create_contract_handler.handle(command_for("C-PG-INDEPENDENT-EFFECT"))
     pending, = worker.outbox_repository.get_unprocessed()
@@ -491,23 +494,30 @@ def test_postgres_retry_reuses_id_after_independent_effect_commits(postgres_url,
 
     monkeypatch.setattr(worker.processed_event_repository, "mark_processed", fail_to_record_delivery)
     worker.bus.subscribe(ContractCreated, perform_effect)
-    assert worker.outbox_processor.process_pending() == 0
+    failed_attempts = pending.max_attempts if requeue else 1
+    for _ in range(failed_attempts):
+        assert worker.outbox_processor.process_pending() == 0
 
     restarted = Container(postgres_url)
     retry = restarted.outbox_repository.get_by_id(pending.message_id)
-    assert retry.attempt_count == 1
+    assert retry.attempt_count == failed_attempts
     assert retry.processed_at is None
     assert not restarted.processed_event_repository.exists(pending.message_id)
-    assert attempted == applied == [pending.message_id]
+    assert attempted == [pending.message_id] * failed_attempts
+    assert applied == [pending.message_id]
 
     restarted.bus.subscribe(ContractCreated, perform_effect)
+    if requeue:
+        assert retry.is_dead_letter()
+        assert restarted.outbox_processor.process_pending() == 0
+        assert restarted.outbox_repository.requeue_dead_letter(pending.message_id)
     assert restarted.outbox_processor.process_pending() == 1
     assert restarted.outbox_processor.process_pending() == 0
     delivered = restarted.outbox_repository.get_by_id(pending.message_id)
-    assert delivered.attempt_count == 2
+    assert delivered.attempt_count == failed_attempts + 1
     assert delivered.is_processed()
     assert restarted.processed_event_repository.exists(pending.message_id)
-    assert attempted == [pending.message_id, pending.message_id]
+    assert attempted == [pending.message_id] * (failed_attempts + 1)
     assert applied == [pending.message_id]
     with provider_connection.connect() as provider:
         assert provider.execute("SELECT * FROM synthetic_effect_receipts").fetchall() == [
