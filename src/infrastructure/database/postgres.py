@@ -1,20 +1,32 @@
 from contextlib import contextmanager
 from threading import local
 
-from psycopg import connect
+from psycopg import Error, connect
 from psycopg.rows import dict_row
+
+from infrastructure.database.schemas.postgres_schema import postgres_schema_is_ready
 
 
 class PostgresConnection:
     def __init__(self, config):
         self.config = config
 
-    def connect(self, *, autocommit=False):
+    def connect(self, *, autocommit=False, **options):
         return connect(
             self.config.database_url,
             autocommit=autocommit,
             row_factory=dict_row,
+            **options,
         )
+
+    def is_ready(self) -> bool:
+        try:
+            with self.connect(connect_timeout=2) as connection, connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION READ ONLY")
+                cursor.execute("SET LOCAL statement_timeout = '2s'")
+                return postgres_schema_is_ready(cursor)
+        except Error:
+            return False
 
 
 class PostgresSession:
