@@ -187,3 +187,36 @@ def test_worker_json_distinguishes_selection_from_delivery(postgres_url, monkeyp
         "selected": 2, "delivered": 2, "not_delivered": 0,
     }
     assert outbox.get_pending_ids() == []
+
+    main()
+    assert json.loads(capsys.readouterr().out) == {
+        "selected": 0, "delivered": 0, "not_delivered": 0,
+    }
+
+
+@pytest.mark.postgres
+def test_worker_json_counts_a_retry_without_printing_its_error(postgres_url, monkeypatch, capsys):
+    worker = Container(postgres_url)
+    create_batch(worker)
+    outbox = worker.outbox_repository
+    first, second, third = outbox.get_pending_ids()
+
+    def fail_first(event):
+        if event.event_id == first:
+            raise RuntimeError("synthetic private consumer detail")
+
+    worker.bus.subscribe(ContractCreated, fail_first)
+    monkeypatch.setattr("bootstrap.postgres_cli.Container", lambda **_options: worker)
+    monkeypatch.setattr(
+        sys, "argv", ["postgres_cli", "process-outbox", "--batch-size", "2", "--json"]
+    )
+    main()
+    output = capsys.readouterr()
+    assert json.loads(output.out) == {"selected": 2, "delivered": 1, "not_delivered": 1}
+    assert "synthetic private consumer detail" not in output.err
+    assert outbox.get_pending_ids() == [first, third]
+    failed = outbox.get_by_id(first)
+    assert failed.attempt_count == 1
+    assert failed.last_error == "synthetic private consumer detail"
+    assert outbox.get_by_id(third).attempt_count == 0
+    assert worker.processed_event_repository.get_all() == {second}
