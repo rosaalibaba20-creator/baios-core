@@ -1,0 +1,96 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from psycopg.errors import DivisionByZero
+
+from application.commands.create_contract import CreateContractCommand
+from bootstrap.container import Container
+from infrastructure.database.schemas import postgres_schema
+
+
+pytestmark = pytest.mark.postgres
+
+
+def migrate(url):
+    container = Container(url)
+    session = container.database_provider.session
+    container.unit_of_work.run(lambda: postgres_schema.initialize_postgres_schema(session))
+
+
+def applied_migrations(container):
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT version, applied_at FROM baios_schema_migrations ORDER BY version")
+        return cursor.fetchall()
+
+
+def test_empty_schema_is_versioned_and_can_be_migrated_twice(empty_postgres_url):
+    migrate(empty_postgres_url)
+    container = Container(empty_postgres_url)
+    first, = applied_migrations(container)
+
+    assert first["version"] == 1
+    assert first["applied_at"] is not None
+    assert container.contract_repository.get_by_id("MISSING") is None
+
+    migrate(empty_postgres_url)
+
+    assert applied_migrations(container) == [first]
+
+
+def test_migration_adopts_unversioned_schema_with_existing_data(empty_postgres_url):
+    before = Container(empty_postgres_url)
+    with before.database_provider.session.cursor() as cursor:
+        for statement in postgres_schema.STATEMENTS:
+            cursor.execute(statement)
+    command = CreateContractCommand(
+        "C-EXISTING", "CU-TEST", "قرارداد آزمایشی", "2026-01-01", "2027-01-01"
+    )
+    contract = before.get_create_contract_handler().handle(command)
+    pending, = before.outbox_repository.get_unprocessed()
+
+    migrate(empty_postgres_url)
+
+    after = Container(empty_postgres_url)
+    assert [row["version"] for row in applied_migrations(after)] == [1]
+    assert vars(after.contract_repository.get_by_id(contract.id)) == vars(contract)
+    still_pending, = after.outbox_repository.get_unprocessed()
+    assert vars(still_pending) == vars(pending)
+
+
+def test_failed_migration_rolls_back_ddl_and_version_history(empty_postgres_url, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            postgres_schema,
+            "_MIGRATIONS",
+            postgres_schema._MIGRATIONS + ((2, ("SELECT 1 / 0",)),),
+        )
+        with pytest.raises(DivisionByZero):
+            migrate(empty_postgres_url)
+
+    container = Container(empty_postgres_url)
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute(
+            "SELECT to_regclass('baios_contracts') AS contracts, "
+            "to_regclass('baios_schema_migrations') AS migrations"
+        )
+        assert cursor.fetchone() == {"contracts": None, "migrations": None}
+
+    migrate(empty_postgres_url)
+    assert [row["version"] for row in applied_migrations(container)] == [1]
+
+
+def test_two_migration_runners_record_one_version(empty_postgres_url):
+    ready = Barrier(2)
+
+    def migrate_together():
+        ready.wait(timeout=5)
+        migrate(empty_postgres_url)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(migrate_together) for _ in range(2)]
+        for result in pending:
+            result.result(timeout=10)
+
+    container = Container(empty_postgres_url)
+    assert [row["version"] for row in applied_migrations(container)] == [1]
