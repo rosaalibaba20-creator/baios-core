@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from itertools import islice
 from threading import RLock
 
@@ -6,6 +7,16 @@ from domains.contracts.events.contract_created import ContractCreated
 
 class _DispatchFailed(Exception):
     """Signal that dispatch must be rolled back before saving the retry state."""
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    selected: int
+    delivered: int
+
+    @property
+    def not_delivered(self) -> int:
+        return self.selected - self.delivered
 
 
 class OutboxProcessor:
@@ -19,6 +30,9 @@ class OutboxProcessor:
         self._lock = RLock()
 
     def process_pending(self, *, limit: int | None = None):
+        return self.process_batch(limit=limit).delivered
+
+    def process_batch(self, *, limit: int | None = None) -> BatchResult:
         if limit is not None and limit <= 0:
             raise ValueError("Outbox batch size must be positive")
         if self.unit_of_work is None:
@@ -27,7 +41,11 @@ class OutboxProcessor:
         else:
             message_ids = self.repository.get_pending_ids(limit=limit)
 
-        return sum(self.process_message(message_id) for message_id in message_ids)
+        selected = delivered = 0
+        for message_id in message_ids:
+            selected += 1
+            delivered += self.process_message(message_id)
+        return BatchResult(selected=selected, delivered=delivered)
 
     def process_message(self, message_id):
         if self.unit_of_work is None:
