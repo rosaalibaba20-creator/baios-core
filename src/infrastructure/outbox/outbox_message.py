@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID
 # datetime = تاریخ و زمان
 # timezone = مدیریت منطقه زمانی
 
@@ -16,6 +17,7 @@ class OutboxMessage:
         max_attempts=3,
         *,
         created_at=None,
+        request_id: UUID | None = None,
     ):
         # message_id = شناسه یکتای پیام
         # event_type = نوع رویداد
@@ -32,6 +34,7 @@ class OutboxMessage:
         # ذخیره Payload
 
         self.created_at = created_at if created_at is not None else datetime.now(timezone.utc)
+        self.request_id = request_id
         # زمان ایجاد پیام
 
         self.processed_at = None
@@ -53,7 +56,7 @@ class OutboxMessage:
         # dead_letter = خارج‌شدن پیام از چرخه Retry عادی
 
     @classmethod
-    def from_event(cls, event: DomainEvent):
+    def from_event(cls, event: DomainEvent, *, request_id: UUID | None = None):
         if event.event_id is None:
             raise ValueError("An Outbox event requires an event ID")
         return cls(
@@ -61,6 +64,7 @@ class OutboxMessage:
             event_type=event.event_type,
             payload=event.to_payload(),
             created_at=event.occurred_at,
+            request_id=request_id,
         )
 
     def mark_as_processed(self):

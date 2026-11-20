@@ -48,7 +48,7 @@ class CreateContractUseCase:
                 return stored, None
 
             event = ContractCreated(candidate.id, event_id=str(uuid4()))
-            self.outbox_repository.save(OutboxMessage.from_event(event))
+            self.outbox_repository.save(OutboxMessage.from_event(event, request_id=command.request_id))
             return candidate, event.event_id
 
         contract, message_id = self.unit_of_work.run(operation)

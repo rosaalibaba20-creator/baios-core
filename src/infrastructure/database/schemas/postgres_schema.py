@@ -62,6 +62,7 @@ _MIGRATIONS = (
     (2, _ACCESS_AUDIT_SCHEMA),
     (3, _AUDIT_IDENTITIES),
     (4, _AUDIT_OUTCOMES),
+    (5, ("ALTER TABLE baios_outbox ADD COLUMN request_id uuid",)),
 )
 
 
@@ -76,7 +77,7 @@ def postgres_schema_is_ready(cursor) -> bool:
         """
         SELECT c.id, c.customer_id, c.title, c.start_date, c.end_date, c.created_at, c.updated_at,
                o.message_id, o.event_type, o.payload, o.created_at, o.processed_at,
-               o.processed, o.attempt_count, o.max_attempts, o.last_error, o.dead_letter,
+               o.processed, o.attempt_count, o.max_attempts, o.last_error, o.dead_letter, o.request_id,
                p.event_id, a.request_id, a.action, a.actor_role, a.decision, a.occurred_at,
                a.actor_id, a.actor_kind, a.http_status
         FROM baios_contracts AS c

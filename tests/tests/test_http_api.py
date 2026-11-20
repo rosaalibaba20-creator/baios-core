@@ -206,7 +206,10 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
         rejected = client.post("/v1/contracts", json=CONTRACT, headers=user_headers)
         assert rejected.status_code == 403
         assert Container(postgres_url).outbox_repository.get_status_counts()["pending"] == 0
-        created = client.post("/v1/contracts", json=CONTRACT, headers=service_headers)
+        created = client.post(
+            "/v1/contracts", json=CONTRACT,
+            headers={**service_headers, "X-Request-ID": "not-a-trusted-id"},
+        )
         repeated = client.post("/v1/contracts", json=CONTRACT, headers=service_headers)
         for response in (created, repeated):
             assert response.status_code == 200
@@ -215,6 +218,9 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
     worker = Container(postgres_url)
     pending, = worker.outbox_repository.get_unprocessed()
     assert pending.payload == {"contract_id": CONTRACT["contract_id"]}
+    originating_request = UUID(created.headers["X-Request-ID"])
+    assert pending.request_id == originating_request
+    assert pending.request_id != UUID(repeated.headers["X-Request-ID"])
     assert worker.outbox_repository.get_status_counts()["pending"] == 1
 
     def temporarily_unavailable(_event):
@@ -224,6 +230,7 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
     assert worker.outbox_processor.process_pending() == 0
     restarted = Container(postgres_url)
     assert restarted.outbox_repository.get_status_counts()["retry"] == 1
+    assert restarted.outbox_repository.get_by_id(pending.message_id).request_id == originating_request
     observed = []
     restarted.bus.subscribe(ContractCreated, observed.append)
     assert restarted.outbox_processor.process_pending() == 1
@@ -245,7 +252,9 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
         "stalled": 0,
     }
     assert fresh.processed_event_repository.exists(pending.message_id)
-    assert fresh.outbox_repository.get_by_id(pending.message_id).attempt_count == 2
+    delivered = fresh.outbox_repository.get_by_id(pending.message_id)
+    assert delivered.attempt_count == 2
+    assert delivered.request_id == originating_request
     audit = fresh.repository_provider.access_audit_repository
     expected = (
         (rejected, USER, "forbidden", None),
