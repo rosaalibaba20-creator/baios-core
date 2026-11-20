@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
@@ -77,6 +78,19 @@ class PostgresOutboxRepository:
                 """
             )
             return [_message_from_row(row) for row in cursor]
+
+    def trace_request(self, request_id: UUID) -> list[dict]:
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT message_id, processed, dead_letter, attempt_count
+                FROM baios_outbox
+                WHERE request_id = %s
+                ORDER BY created_at, message_id
+                """,
+                (request_id,),
+            )
+            return cursor.fetchall()
 
     def get_status_counts(self) -> dict[str, int]:
         counts = dict.fromkeys(("pending", "retry", "processed", "dead_letter", "stalled"), 0)

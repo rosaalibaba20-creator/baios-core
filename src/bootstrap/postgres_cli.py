@@ -1,6 +1,7 @@
 import argparse
 import json
 from datetime import UTC
+from uuid import UUID
 
 from psycopg import Error, OperationalError
 
@@ -15,10 +16,11 @@ def main():
         "command",
         choices=(
             "init-db", "db-readiness", "process-outbox",
-            "outbox-status", "outbox-requeue", "outbox-dead-letters",
+            "outbox-status", "outbox-requeue", "outbox-dead-letters", "outbox-trace",
         ),
     )
     parser.add_argument("--message-id")
+    parser.add_argument("--request-id", type=UUID)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--offset", type=int)
     parser.add_argument("--batch-size", type=int)
@@ -29,6 +31,12 @@ def main():
             parser.error("outbox-requeue requires a non-empty --message-id")
     elif args.message_id is not None:
         parser.error("--message-id is only accepted by outbox-requeue")
+
+    if args.command == "outbox-trace":
+        if args.request_id is None:
+            parser.error("outbox-trace requires --request-id")
+    elif args.request_id is not None:
+        parser.error("--request-id is only accepted by outbox-trace")
 
     if args.command == "outbox-dead-letters":
         args.limit = 20 if args.limit is None else args.limit
@@ -75,6 +83,8 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
         print("BAIOS tables are ready.")
     elif args.command == "outbox-status":
         print(json.dumps(container.outbox_repository.get_status_counts()))
+    elif args.command == "outbox-trace":
+        print(json.dumps(container.outbox_repository.trace_request(args.request_id)))
     elif args.command == "outbox-requeue":
         requeued = container.outbox_repository.requeue_dead_letter(args.message_id)
         print(json.dumps({"requeued": requeued}))
