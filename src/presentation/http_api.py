@@ -88,6 +88,18 @@ def create_app(
     app = FastAPI(title="BAIOS Contract Sandbox")
     bearer = HTTPBearer(auto_error=False)
 
+    @app.get("/health/live")
+    async def liveness() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @app.get("/health/ready")
+    def readiness() -> JSONResponse:
+        ready = container.database_provider.is_ready()
+        return JSONResponse(
+            status_code=200 if ready else 503,
+            content={"status": "ready" if ready else "not_ready"},
+        )
+
     async def record_outcome(request: Request, http_status: int) -> None:
         if not getattr(request.state, "sandbox_access_recorded", False):
             return

@@ -33,3 +33,8 @@ class DatabaseProvider:
 
     def get_unit_of_work(self):
         return self.unit_of_work
+
+    def is_ready(self) -> bool:
+        if self.backend == "postgresql":
+            return self.connection.is_ready()
+        return self.connection.is_connected()

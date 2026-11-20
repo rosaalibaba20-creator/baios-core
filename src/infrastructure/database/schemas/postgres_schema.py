@@ -65,6 +65,23 @@ _MIGRATIONS = (
 )
 
 
+def postgres_schema_is_ready(cursor) -> bool:
+    cursor.execute("SELECT version FROM baios_schema_migrations")
+    applied = {row["version"] for row in cursor}
+    if not all(version in applied for version, _ in _MIGRATIONS):
+        return False
+
+    cursor.execute(
+        """
+        SELECT to_regclass('baios_contracts') IS NOT NULL
+            AND to_regclass('baios_outbox') IS NOT NULL
+            AND to_regclass('baios_processed_events') IS NOT NULL
+            AND to_regclass('baios_access_audit') IS NOT NULL AS ready
+        """
+    )
+    return cursor.fetchone()["ready"]
+
+
 def initialize_postgres_schema(session):
     if not session.is_active():
         raise RuntimeError("PostgreSQL migrations require an active transaction")
