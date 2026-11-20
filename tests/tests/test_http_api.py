@@ -1,7 +1,9 @@
 import logging
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import Error
 
 from bootstrap.container import Container
 from presentation.http_api import create_app
@@ -105,8 +107,67 @@ def test_http_replay_and_read_through_postgres(postgres_url):
 
 
 @pytest.mark.postgres
-def test_http_database_failure_has_no_private_details(empty_postgres_url):
-    with client_for(Container(empty_postgres_url)) as client:
+def test_http_database_failure_has_no_private_details(postgres_url):
+    container = Container(postgres_url)
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute("DROP TABLE baios_contracts")
+    with client_for(container) as client:
         response = client.get("/v1/contracts", params=LOOKUP, headers=READER)
     assert response.status_code == 503
     assert response.json() == {"detail": "database_unavailable"}
+
+
+def test_http_audit_failure_denies_new_business_actions(monkeypatch, caplog):
+    container = Container(backend="memory")
+
+    def unavailable(_decision):
+        raise Error("private database detail")
+
+    monkeypatch.setattr(
+        container.repository_provider.access_audit_repository, "record", unavailable
+    )
+    with client_for(container) as client:
+        writer = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert writer.status_code == 503
+        assert writer.json() == {"detail": "audit_unavailable"}
+        assert client.post("/v1/contracts", json=CONTRACT, headers=READER).status_code == 403
+        assert client.get("/v1/contracts", params=LOOKUP).status_code == 401
+
+    assert container.get_contract_use_case.execute(CONTRACT["contract_id"]) is None
+    assert "Sandbox audit write failed" in caplog.text
+    assert writer.headers["X-Request-ID"] in caplog.text
+    assert "private database detail" not in caplog.text
+
+
+@pytest.mark.postgres
+def test_http_access_decisions_are_retrievable_from_a_fresh_container(postgres_url):
+    with client_for(Container(postgres_url)) as client:
+        rejected = client.get(
+            "/v1/contracts", params=LOOKUP, headers={"X-Request-ID": "client-chosen"}
+        )
+        forbidden = client.post("/v1/contracts", json=CONTRACT, headers=READER)
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        read = client.get("/v1/contracts", params=LOOKUP, headers=READER)
+
+    expected = (
+        (rejected, 401, "read", None, "unauthenticated"),
+        (forbidden, 403, "create", "reader", "forbidden"),
+        (created, 200, "create", "writer", "allowed"),
+        (read, 200, "read", "reader", "allowed"),
+    )
+    repository = Container(postgres_url).repository_provider.access_audit_repository
+    request_ids = set()
+    for response, code, action, actor, decision in expected:
+        assert response.status_code == code
+        request_id = UUID(response.headers["X-Request-ID"])
+        request_ids.add(request_id)
+        record = repository.get_by_request_id(request_id)
+        assert vars(record) == {
+            "request_id": request_id,
+            "action": action,
+            "actor_role": actor,
+            "decision": decision,
+            "occurred_at": record.occurred_at,
+        }
+        assert record.occurred_at.utcoffset() is not None
+    assert len(request_ids) == len(expected)
