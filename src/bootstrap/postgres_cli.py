@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--limit", type=int)
     parser.add_argument("--offset", type=int)
     parser.add_argument("--batch-size", type=int)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
@@ -42,6 +43,8 @@ def main():
             parser.error("--batch-size is only accepted by process-outbox")
         if not 1 <= args.batch_size <= 1000:
             parser.error("--batch-size must be between 1 and 1000")
+    if args.json and args.command != "process-outbox":
+        parser.error("--json is only accepted by process-outbox")
 
     if args.command == "db-readiness":
         database = DatabaseProvider()
@@ -84,6 +87,13 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
         for summary in summaries:
             summary["created_at"] = summary["created_at"].astimezone(UTC).isoformat()
         print(json.dumps(summaries))
+    elif args.json:
+        batch = container.outbox_processor.process_batch(limit=args.batch_size)
+        print(json.dumps({
+            "selected": batch.selected,
+            "delivered": batch.delivered,
+            "not_delivered": batch.not_delivered,
+        }))
     else:
         count = container.outbox_processor.process_pending(limit=args.batch_size)
         print(f"Processed outbox messages: {count}")

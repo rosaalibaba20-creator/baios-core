@@ -1,3 +1,4 @@
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -11,7 +12,12 @@ from domains.contracts.events.contract_created import ContractCreated
 
 
 @pytest.mark.parametrize(
-    "arguments", [["process-outbox", "--batch-size", "0"], ["outbox-status", "--batch-size", "1"]]
+    "arguments",
+    [
+        ["process-outbox", "--batch-size", "0"],
+        ["outbox-status", "--batch-size", "1"],
+        ["outbox-status", "--json"],
+    ],
 )
 def test_worker_cli_rejects_invalid_batch_arguments(arguments, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["postgres_cli", *arguments])
@@ -155,3 +161,29 @@ def test_limited_worker_retries_failed_event_only_in_a_later_batch(postgres_url)
     assert outbox.get_pending_ids() == []
     assert outbox.get_by_id(first).attempt_count == 2
     assert worker.processed_event_repository.get_all() == {first, second, third}
+
+
+@pytest.mark.postgres
+def test_worker_json_distinguishes_selection_from_delivery(postgres_url, monkeypatch, capsys):
+    worker = Container(postgres_url)
+    create_batch(worker)
+    outbox = worker.outbox_repository
+    first, second, third = outbox.get_pending_ids()
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(
+        sys, "argv", ["postgres_cli", "process-outbox", "--batch-size", "2", "--json"]
+    )
+    with outbox.processing_lock(first) as acquired:
+        assert acquired
+        main()
+        assert json.loads(capsys.readouterr().out) == {
+            "selected": 2, "delivered": 1, "not_delivered": 1,
+        }
+    assert worker.processed_event_repository.get_all() == {second}
+    assert outbox.get_pending_ids() == [first, third]
+
+    main()
+    assert json.loads(capsys.readouterr().out) == {
+        "selected": 2, "delivered": 2, "not_delivered": 0,
+    }
+    assert outbox.get_pending_ids() == []

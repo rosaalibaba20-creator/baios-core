@@ -58,6 +58,8 @@ python -m bootstrap.postgres_cli process-outbox
 `python -m bootstrap.postgres_cli process-outbox --batch-size 100`
 استفاده کنید. پیام‌های خارج از دسته برای دور بعد می‌مانند. فرمان بدون این گزینه رفتار قبلی را دارد.
 
+افزودن `--json` به `process-outbox` شمار `selected`، `delivered` و `not_delivered` همان دور را گزارش می‌کند. شمار تحویل‌نشده می‌تواند شامل پیام قفل‌شده یا نیازمند Retry باشد. خروجی پیش‌فرض Worker همان متن پیشین است.
+
 برای بررسی تعداد پیام‌های هر وضعیت در PostgreSQL، دستور زیر یک خروجی JSON فقط‌خواندنی می‌دهد. وضعیت `stalled` شامل پیام‌هایی است که Worker نمی‌تواند دوباره پردازش کند و وضعیت نهایی معتبری ندارند.
 
 ```sh
