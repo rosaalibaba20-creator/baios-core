@@ -501,3 +501,41 @@ def test_failed_audit_outcome_keeps_business_result(monkeypatch, caplog):
     assert "private database detail" not in caplog.text
     assert WRITE_TOKEN not in caplog.text
     assert CONTRACT["contract_id"] not in caplog.text
+
+
+@pytest.mark.postgres
+def test_postgres_audit_outcome_failure_keeps_commit_and_replay_safe(postgres_url, caplog):
+    container = Container(postgres_url)
+    session = container.database_provider.session
+    with session.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE baios_access_audit ADD CONSTRAINT synthetic_outcome_outage "
+            "CHECK (http_status IS NULL)"
+        )
+
+    with client_for(container) as client:
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert created.status_code == 200
+        assert created.json() == CONTRACT
+        request_id = UUID(created.headers["X-Request-ID"])
+        assert f"Sandbox audit outcome write failed request_id={request_id} status=200" in caplog.text
+        assert "synthetic_outcome_outage" not in caplog.text
+
+        fresh = Container(postgres_url)
+        audit = fresh.repository_provider.access_audit_repository
+        entry = audit.get_by_request_id(request_id)
+        assert (entry.action, entry.decision, entry.http_status) == ("create", "allowed", None)
+        assert fresh.get_contract_use_case.execute(CONTRACT["contract_id"]).id == CONTRACT["contract_id"]
+        pending, = fresh.outbox_repository.get_unprocessed()
+        assert pending.payload == {"contract_id": CONTRACT["contract_id"]}
+
+        with session.cursor() as cursor:
+            cursor.execute("ALTER TABLE baios_access_audit DROP CONSTRAINT synthetic_outcome_outage")
+        repeated = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+
+    assert repeated.status_code == 200
+    assert repeated.json() == CONTRACT
+    event, = fresh.outbox_repository.get_unprocessed()
+    assert event.message_id == pending.message_id
+    entry = audit.get_by_request_id(UUID(repeated.headers["X-Request-ID"]))
+    assert (entry.action, entry.decision, entry.http_status) == ("create", "allowed", 200)
