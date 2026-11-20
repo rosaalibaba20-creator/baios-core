@@ -15,6 +15,7 @@ from infrastructure.database.postgres import PostgresConnection
         ["init-db"],
         ["outbox-status"],
         ["outbox-dead-letters"],
+        ["outbox-trace", "--request-id", "00000000-0000-0000-0000-000000000001"],
         ["outbox-requeue", "--message-id", "synthetic-event"],
     ],
 )
