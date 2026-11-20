@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، آزمون سرتاسری Sandbox و Outbox
+
+- سناریوی PostgreSQL احراز هویت، رد نوشتن برای خواننده، بازپخش ایجاد، ثبت Audit، شکست مصرف‌کننده، Retry پس از راه‌اندازی Worker تازه، تحویل با شناسه و زمان رویداد اولیه و بازیابی قرارداد را در یک مسیر اجرا کرد.
+- آزمون حافظه‌ای محلی ۹۷ موفق بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704747629) روی `b6bf874` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704890753) روی [`6255665`](https://github.com/rosaalibaba20-creator/baios-core/commit/6255665f03800bf8f0cd83cafc8dcb5561836a57) هر کدام ۹۷ تست حافظه‌ای و ۴۳ تست PostgreSQL 16 موفق داشتند. [PR #16](https://github.com/rosaalibaba20-creator/baios-core/pull/16)
+- خط مبنا و امتیاز جاری ۳۵٫۷٪ است. اقدام بعدی، آزمون بازیابی نسخهٔ پشتیبان یک دیتابیس کاملاً آزمایشی است.
+
 ## ۲۰ نوامبر ۲۰۲۶، نتیجهٔ عملیات در Audit
 
 - Migration ۴ کد HTTP نتیجه را با همان شناسهٔ ردیابی روی نخستین نتیجهٔ درخواست مجاز ثبت می‌کند. مسیرهای ۲۰۰، ۴۰۴، ۴۰۹، ۴۲۲ و ۵۰۳ و حفظ تصمیم ردشده آزموده شدند. در شکست ثبت نتیجه، رکورد تصمیم باقی می‌ماند، نتیجه خالی می‌ماند و شناسهٔ ردیابی در لاگ محدود ثبت می‌شود.
@@ -9,7 +15,7 @@
 ## ۲۰ نوامبر ۲۰۲۶، هویت مستقل Sandbox
 
 - هویت‌های هم‌نقش کاربر و سرویس در Audit با شناسه‌های جدا ثبت شدند. خواندن، نوشتن، رد نقش نادرست، رد شناسهٔ اعلام‌شده در درخواست و لغو یک هویت پس از راه‌اندازی دوباره با دادهٔ ساختگی آزموده شدند. Migration ۳ سوابق نسخهٔ ۲ را نگه داشت. توکن در Audit، لاگ و پاسخ ثبت نمی‌شود.
-- آزمون محلی شامل ۹۵ تست موفق بود. ۴۲ تست PostgreSQL به‌دلیل منع بازکردن سوکت محلی skip شدند. بازبینی نتیجهٔ مرجع در GitHub بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404) روی رأس `b89cf04` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) پس از ادغام در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) هر کدام ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق و بدون skip داشتند. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13)
+- آزمون محلی ۹۵ تست موفق داشت. ۴۲ تست PostgreSQL بدون سرور محلی skip شدند و تلاش برای راه‌اندازی سرور ایزوله با منع بازکردن سوکت روبه‌رو شد. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404) روی رأس `b89cf04` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) پس از ادغام در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) هر کدام ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق و بدون skip داشتند. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13)
 - خط مبنای ۱۴ مرحله در [نقشهٔ راه](ROADMAP_STATUS.md) ثبت شد. اقدام بعدی، ثبت نتیجهٔ عملیات به‌ازای شناسهٔ ردیابی است.
 
 ## ۲۰ نوامبر ۲۰۲۶، ثبت تصمیم دسترسی Sandbox
