@@ -1,5 +1,22 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، Audit جداگانهٔ پیشنهاد پیگیری
+
+- درخواست موفق، ناشناس و دارای قرارداد ناموجود با عمل `recommend` از خواندن عادی تفکیک شدند. بازیابی رکورد در Container تازه و حفظ قرارداد و Outbox آزموده شد.
+- اجرای محلی ۱۰۶ موفق و ۴۶ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743852063) روی `01fe838` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44744044044) روی [`1a7a965`](https://github.com/rosaalibaba20-creator/baios-core/commit/1a7a96563e4d9a84b2788045a88d97c5a6350b94) هر کدام ۱۰۶ تست حافظه‌ای و ۴۶ تست PostgreSQL 16 موفق داشتند. [PR #22](https://github.com/rosaalibaba20-creator/baios-core/pull/22).
+- برای جریان محصول، مالک باید نخستین دامنهٔ تجاری و مسئلهٔ روزانهٔ قابل سنجش را انتخاب کند. در کار فنی مستقل، قرارداد بازپخش پیام Dead Letter در Sandbox بررسی شود.
+
+## ۲۰ نوامبر ۲۰۲۶، پیشنهاد پیگیری قرارداد در Sandbox
+
+- مسیر خواندنی پیشنهاد، تاریخ UTC و کد توصیه را از تاریخ‌های قرارداد برمی‌گرداند. قواعد آغاز آتی، پایان گذشته، بازهٔ ۳۰ روزه و دادهٔ قدیمی ناسالم آزموده شدند. رد درخواست بدون احراز هویت، Audit و حفظ قرارداد و Outbox در حافظه و PostgreSQL بررسی شدند.
+- اجرای محلی ۱۰۶ تست موفق داشت و ۴۶ تست PostgreSQL به‌دلیل محدودیت سوکت skip شدند. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743490406) روی `cf88e1d` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743674614) روی [`4998ec7`](https://github.com/rosaalibaba20-creator/baios-core/commit/4998ec7486b31fc94adc2f04e796b79c3d104a17) هر کدام ۱۰۶ تست حافظه‌ای و ۴۶ تست PostgreSQL 16 موفق داشتند. [PR #21](https://github.com/rosaalibaba20-creator/baios-core/pull/21).
+- پیشرفت ۳۹٫۳٪ شد. تفکیک Audit در گام بعدی بررسی شد.
+
+## ۲۰ نوامبر ۲۰۲۶، تکرارناپذیری اثر ساختگی مصرف‌کننده
+
+- اثر ساختگی در اتصال مستقل ثبت شد و ثبت تحویل Worker با خطای PostgreSQL شکست خورد. Worker تازه همان `event_id` را تکرار کرد. تنها یک رسید باقی ماند و تحویل در تلاش دوم ثبت شد.
+- تست محلی ۹۷ موفق و ۴۵ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743067562) روی `8555ead` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743347114) روی `3eb9e6c` هر کدام ۹۷ تست حافظه‌ای و ۴۵ تست PostgreSQL 16 موفق داشتند. [PR #20](https://github.com/rosaalibaba20-creator/baios-core/pull/20). اجرای جداگانهٔ خط مبنای تاریخی `c916dd8` نیز ۶۶ تست موفق داشت.
+
 ## ۲۰ نوامبر ۲۰۲۶، تکمیل مرحلهٔ PostgreSQL و Migration
 
 - آزمون PostgreSQL با `pg_dump` و `pg_restore` نسخهٔ پشتیبان ساختگی را در دیتابیس خالی بازیابی کرد. خواندن قرارداد از HTTP، تصمیم و نتیجهٔ Audit، تاریخچهٔ Migration، جزئیات Outbox و نشانگر تحویل حفظ شدند. Worker پس از بازیابی فقط رویداد معلق را تحویل داد.
