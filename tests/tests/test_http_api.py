@@ -302,6 +302,43 @@ def test_http_audit_failure_denies_new_business_actions(monkeypatch, caplog):
 
 
 @pytest.mark.postgres
+def test_postgres_audit_failure_blocks_create_until_recovery(postgres_url, caplog):
+    container = Container(postgres_url)
+    session = container.database_provider.session
+    with session.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE baios_access_audit ADD CONSTRAINT synthetic_audit_outage "
+            "CHECK (action <> 'create')"
+        )
+
+    with client_for(container) as client:
+        blocked = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert blocked.status_code == 503
+        assert blocked.json() == {"detail": "audit_unavailable"}
+        assert blocked.headers["X-Request-ID"] in caplog.text
+        assert "synthetic_audit_outage" not in caplog.text
+        assert container.get_contract_use_case.execute(CONTRACT["contract_id"]) is None
+        assert container.outbox_repository.get_unprocessed() == []
+        audit = container.repository_provider.access_audit_repository
+        assert audit.get_by_request_id(UUID(blocked.headers["X-Request-ID"])) is None
+
+        with session.cursor() as cursor:
+            cursor.execute("ALTER TABLE baios_access_audit DROP CONSTRAINT synthetic_audit_outage")
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        repeated = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert created.status_code == repeated.status_code == 200
+        assert created.json() == repeated.json() == CONTRACT
+
+    fresh = Container(postgres_url)
+    event, = fresh.outbox_repository.get_unprocessed()
+    assert event.payload == {"contract_id": CONTRACT["contract_id"]}
+    audit = fresh.repository_provider.access_audit_repository
+    for response in (created, repeated):
+        entry = audit.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (entry.action, entry.decision, entry.http_status) == ("create", "allowed", 200)
+
+
+@pytest.mark.postgres
 def test_http_access_decisions_are_retrievable_from_a_fresh_container(postgres_url):
     with client_for(Container(postgres_url)) as client:
         rejected = client.get(
