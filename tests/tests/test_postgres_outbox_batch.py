@@ -94,3 +94,33 @@ def test_concurrent_limited_workers_resume_queue_after_locked_event(postgres_url
     assert outbox.get_pending_ids() == []
     assert second_worker.processed_event_repository.get_all() == {first, second, third}
     assert all(outbox.get_by_id(event_id).attempt_count == 1 for event_id in delivered)
+
+
+@pytest.mark.postgres
+def test_limited_worker_skips_a_row_locked_outside_worker(postgres_url):
+    worker = Container(postgres_url)
+    create_batch(worker)
+    outbox = worker.outbox_repository
+    first, second, third = outbox.get_pending_ids()
+    emitted = []
+    worker.bus.subscribe(ContractCreated, lambda event: emitted.append(event.event_id))
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with worker.database_provider.session.connection.connect() as external:
+            row = external.execute(
+                "SELECT message_id FROM baios_outbox WHERE message_id = %s FOR UPDATE",
+                (first,),
+            ).fetchone()
+            assert row == {"message_id": first}
+
+            batch = executor.submit(worker.outbox_processor.process_pending, limit=2)
+            assert batch.result(timeout=10) == 1
+            assert emitted == [second]
+            assert outbox.get_pending_ids() == [first, third]
+            assert outbox.get_by_id(first).attempt_count == 0
+
+    assert worker.outbox_processor.process_pending(limit=2) == 2
+    assert emitted == [second, first, third]
+    assert outbox.get_pending_ids() == []
+    assert worker.processed_event_repository.get_all() == {first, second, third}
+    assert all(outbox.get_by_id(event_id).attempt_count == 1 for event_id in emitted)
