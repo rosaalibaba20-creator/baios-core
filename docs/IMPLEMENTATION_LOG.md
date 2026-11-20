@@ -1,9 +1,15 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، نتیجهٔ عملیات در Audit
+
+- Migration ۴ کد HTTP نتیجه را با همان شناسهٔ ردیابی روی نخستین نتیجهٔ درخواست مجاز ثبت می‌کند. مسیرهای ۲۰۰، ۴۰۴، ۴۰۹، ۴۲۲ و ۵۰۳ و حفظ تصمیم ردشده آزموده شدند. در شکست ثبت نتیجه، رکورد تصمیم باقی می‌ماند، نتیجه خالی می‌ماند و شناسهٔ ردیابی در لاگ محدود ثبت می‌شود.
+- آزمون حافظه‌ای محلی ۹۷ موفق بود. در اجرای کامل محلی ۴۳ تست به‌علت محدودیت سوکت ایزوله skip شدند. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704337391) روی `3e41de6` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44704515345) پس از ادغام در [`ce31f9b`](https://github.com/rosaalibaba20-creator/baios-core/commit/ce31f9bd2a70d7efe2fce14f80568abf939030ca) هر کدام ۹۷ تست حافظه‌ای و ۴۳ تست PostgreSQL 16 موفق داشتند. [PR #15](https://github.com/rosaalibaba20-creator/baios-core/pull/15)
+- امتیاز کل ۳۵٫۷٪ ماند. اقدام بعدی، ارزیابی مسیر یکپارچهٔ چهار محور L4 از هویت API تا Audit و Outbox است.
+
 ## ۲۰ نوامبر ۲۰۲۶، هویت مستقل Sandbox
 
 - هویت‌های هم‌نقش کاربر و سرویس در Audit با شناسه‌های جدا ثبت شدند. خواندن، نوشتن، رد نقش نادرست، رد شناسهٔ اعلام‌شده در درخواست و لغو یک هویت پس از راه‌اندازی دوباره با دادهٔ ساختگی آزموده شدند. Migration ۳ سوابق نسخهٔ ۲ را نگه داشت. توکن در Audit، لاگ و پاسخ ثبت نمی‌شود.
-- آزمون محلی ۹۵ تست موفق داشت. ۴۲ تست PostgreSQL بدون سرور محلی skip شدند و تلاش برای راه‌اندازی سرور ایزوله با منع بازکردن سوکت روبه‌رو شد. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404) روی رأس `b89cf04` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) پس از ادغام در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) هر کدام ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق و بدون skip داشتند. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13)
+- آزمون محلی شامل ۹۵ تست موفق بود. ۴۲ تست PostgreSQL به‌دلیل منع بازکردن سوکت محلی skip شدند. بازبینی نتیجهٔ مرجع در GitHub بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404) روی رأس `b89cf04` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) پس از ادغام در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) هر کدام ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق و بدون skip داشتند. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13)
 - خط مبنای ۱۴ مرحله در [نقشهٔ راه](ROADMAP_STATUS.md) ثبت شد. اقدام بعدی، ثبت نتیجهٔ عملیات به‌ازای شناسهٔ ردیابی است.
 
 ## ۲۰ نوامبر ۲۰۲۶، ثبت تصمیم دسترسی Sandbox
