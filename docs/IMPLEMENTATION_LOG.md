@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، هویت مستقل Sandbox
+
+- هویت‌های هم‌نقش کاربر و سرویس در Audit با شناسه‌های جدا ثبت شدند. خواندن، نوشتن، رد نقش نادرست، رد شناسهٔ اعلام‌شده در درخواست و لغو یک هویت پس از راه‌اندازی دوباره با دادهٔ ساختگی آزموده شدند. Migration ۳ سوابق نسخهٔ ۲ را نگه داشت. توکن در Audit، لاگ و پاسخ ثبت نمی‌شود.
+- آزمون محلی ۹۵ تست موفق داشت. ۴۲ تست PostgreSQL بدون سرور محلی skip شدند و تلاش برای راه‌اندازی سرور ایزوله با منع بازکردن سوکت روبه‌رو شد. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404) روی رأس `b89cf04` و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) پس از ادغام در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) هر کدام ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق و بدون skip داشتند. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13)
+- خط مبنای ۱۴ مرحله در [نقشهٔ راه](ROADMAP_STATUS.md) ثبت شد. اقدام بعدی، ثبت نتیجهٔ عملیات به‌ازای شناسهٔ ردیابی است.
+
 ## ۲۰ نوامبر ۲۰۲۶، ثبت تصمیم دسترسی Sandbox
 
 - Migration ۲ و ثبت تصمیم دسترسی، عدم احراز هویت، عدم مجوز و مجازبودن را با شناسهٔ ردیابی مستقل و بدون دادهٔ قرارداد یا اعتبارنامه در PostgreSQL ذخیره می‌کنند. در خطای ثبت، اقدام مجاز شروع نمی‌شود و دلیل در لاگ محدود ثبت می‌شود. ۸۹ تست حافظه‌ای محلی موفق شدند. [CI روی رأس `73492ed`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44682397618) شامل ۸۹ تست حافظه‌ای و ۴۰ تست PostgreSQL 16 موفق و بدون skip بود. ارتقا از نسخهٔ ۱، بازیابی سوابق با Container جدید و رفتار خطای Audit تأیید شد. تغییر در `3ab9322` ادغام شد. [PR #11](https://github.com/rosaalibaba20-creator/baios-core/pull/11)
