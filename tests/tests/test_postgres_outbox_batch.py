@@ -124,3 +124,34 @@ def test_limited_worker_skips_a_row_locked_outside_worker(postgres_url):
     assert outbox.get_pending_ids() == []
     assert worker.processed_event_repository.get_all() == {first, second, third}
     assert all(outbox.get_by_id(event_id).attempt_count == 1 for event_id in emitted)
+
+
+@pytest.mark.postgres
+def test_limited_worker_retries_failed_event_only_in_a_later_batch(postgres_url):
+    worker = Container(postgres_url)
+    create_batch(worker)
+    outbox = worker.outbox_repository
+    first, second, third = outbox.get_pending_ids()
+    attempted = []
+
+    def fail_on_first_delivery(event):
+        attempted.append(event.event_id)
+        if attempted == [first]:
+            raise RuntimeError("synthetic batch consumer failure")
+
+    worker.bus.subscribe(ContractCreated, fail_on_first_delivery)
+    assert worker.outbox_processor.process_pending(limit=2) == 1
+    assert attempted == [first, second]
+    assert outbox.get_pending_ids() == [first, third]
+    failed = outbox.get_by_id(first)
+    assert failed.attempt_count == 1
+    assert failed.processed_at is None
+    assert failed.last_error == "synthetic batch consumer failure"
+    assert outbox.get_by_id(third).attempt_count == 0
+    assert worker.processed_event_repository.get_all() == {second}
+
+    assert worker.outbox_processor.process_pending(limit=2) == 2
+    assert attempted == [first, second, first, third]
+    assert outbox.get_pending_ids() == []
+    assert outbox.get_by_id(first).attempt_count == 2
+    assert worker.processed_event_repository.get_all() == {first, second, third}
