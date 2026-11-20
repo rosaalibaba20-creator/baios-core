@@ -171,7 +171,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
 
     baseline = migration_history(source)
-    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5]
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6]
     assert migration_history(restored) == baseline
     migrate(restored)
     assert migration_history(restored) == baseline

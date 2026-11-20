@@ -106,7 +106,7 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
     with session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5]
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6]
     assert container.outbox_repository.get_unprocessed() == []
 
 
@@ -116,6 +116,7 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
     [
         pytest.param("ALTER TABLE baios_access_audit DROP COLUMN http_status", id="missing-audit-outcome"),
         pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
+        pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param(
             "ALTER TABLE baios_outbox ALTER COLUMN request_id TYPE text USING request_id::text",
             id="outbox-request-type",
@@ -133,7 +134,7 @@ def test_readiness_rejects_incompatible_schema_with_current_ledger(
     with container.database_provider.session.cursor() as cursor:
         cursor.execute(schema_change)
         cursor.execute("SELECT max(version) AS version FROM baios_schema_migrations")
-        assert cursor.fetchone()["version"] == 5
+        assert cursor.fetchone()["version"] == 6
 
     with sandbox_client(container) as client:
         response = client.get("/health/ready")

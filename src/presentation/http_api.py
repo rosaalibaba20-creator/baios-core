@@ -6,16 +6,17 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import Error
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
+from application.use_cases.insurance_renewals import PolicyConflict
 from application.use_cases.recommend_contract_follow_up import (
     FollowUp,
     FollowUpReason,
@@ -23,6 +24,7 @@ from application.use_cases.recommend_contract_follow_up import (
 )
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
+from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.sandbox_identity import (
     SandboxIdentity,
@@ -35,6 +37,16 @@ from shared.result import Failure
 
 logger = logging.getLogger(__name__)
 _RECOMMENDATION_PATH = "/v1/contracts/recommendations"
+_POLICIES_PATH = "/v1/insurance/policies"
+_RENEWALS_PATH = "/v1/insurance/renewals"
+_CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
+_ROUTE_ACTIONS = {
+    _RECOMMENDATION_PATH: "recommend",
+    _POLICIES_PATH: "policy_register",
+    _RENEWALS_PATH: "renewals_list",
+    _CONFIRM_PATH: "renewal_confirm",
+}
+_POLICY_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 
 
 class ContractResponse(BaseModel):
@@ -57,6 +69,47 @@ class CreateContractRequest(ContractResponse):
 
     contract_id: str = Field(min_length=1)
     customer_id: str = Field(min_length=1)
+
+
+class RegisterPolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    policy_id: str = Field(pattern=_POLICY_ID_PATTERN)
+    start_date: date
+    end_date: date
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def iso_date(cls, value):
+        if isinstance(value, str):
+            parsed = date.fromisoformat(value)
+            if parsed.isoformat() == value:
+                return parsed
+        raise ValueError("Use YYYY-MM-DD")
+
+
+class PolicyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    policy_id: str
+    start_date: date
+    end_date: date
+    followed_up_at: datetime | None
+    followed_up_by: str | None
+
+
+class RenewalResponse(PolicyResponse):
+    days_until_expiry: int
+    recommendation: FollowUp | None
+    reason: FollowUpReason | None
+
+
+class DailyRenewalsResponse(BaseModel):
+    as_of: date
+    due_count: int
+    followed_up_count: int
+    followed_up_percentage: float | None
+    policies: list[RenewalResponse]
 
 
 def create_app(
@@ -133,10 +186,8 @@ def create_app(
         request: Request, actor: SandboxIdentity | None, decision: str
     ) -> None:
         route = request.scope.get("route")
-        if getattr(route, "path", None) == _RECOMMENDATION_PATH:
-            action = "recommend"
-        else:
-            action = "create" if request.method == "POST" else "read"
+        default_action = "create" if request.method == "POST" else "read"
+        action = _ROUTE_ACTIONS.get(getattr(route, "path", None), default_action)
         record = AccessDecision(
             request_id=request.state.request_id,
             action=action,
@@ -188,6 +239,15 @@ def create_app(
         if actor.role != "writer":
             record_access(request, actor, "forbidden")
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="write_permission_required")
+        record_access(request, actor, "allowed")
+        return actor
+
+    def authorize_confirmation(
+        request: Request, actor: Annotated[SandboxIdentity, Depends(authenticate)]
+    ) -> SandboxIdentity:
+        if actor.role != "writer" or actor.actor_kind != "user" or actor.actor_id is None:
+            record_access(request, actor, "forbidden")
+            raise HTTPException(403, detail="human_writer_required")
         record_access(request, actor, "allowed")
         return actor
 
@@ -246,6 +306,60 @@ def create_app(
             reason=decision.reason,
             days_until_end=decision.days_until_end,
         )
+
+    @app.post(_POLICIES_PATH)
+    def register_policy(
+        body: RegisterPolicyRequest,
+        _actor: Annotated[SandboxIdentity, Depends(authorize_write)],
+    ) -> PolicyResponse:
+        try:
+            policy = Policy(**body.model_dump())
+        except ValueError as error:
+            raise HTTPException(422, detail="invalid_policy_dates") from error
+        try:
+            stored = container.insurance_renewals.register(policy)
+        except PolicyConflict as error:
+            raise HTTPException(409, detail="policy_conflict") from error
+        return PolicyResponse.model_validate(stored)
+
+    @app.get(_RENEWALS_PATH)
+    def list_renewals(
+        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+    ) -> DailyRenewalsResponse:
+        today, due = container.insurance_renewals.daily()
+        policies = [
+            RenewalResponse(
+                **PolicyResponse.model_validate(policy).model_dump(),
+                days_until_expiry=(policy.end_date - today).days,
+                recommendation="review_renewal" if policy.followed_up_at is None else None,
+                reason="within_renewal_window" if policy.followed_up_at is None else None,
+            )
+            for policy in due
+        ]
+        followed_up = sum(policy.followed_up_at is not None for policy in due)
+        return DailyRenewalsResponse(
+            as_of=today,
+            due_count=len(due),
+            followed_up_count=followed_up,
+            followed_up_percentage=round(100 * followed_up / len(due), 2) if due else None,
+            policies=policies,
+        )
+
+    @app.post(_CONFIRM_PATH)
+    def confirm_renewal(
+        policy_id: Annotated[str, Path(pattern=_POLICY_ID_PATTERN)],
+        actor: Annotated[SandboxIdentity, Depends(authorize_confirmation)],
+        request: Request,
+    ) -> PolicyResponse:
+        try:
+            policy = container.insurance_renewals.confirm(
+                policy_id, actor_id=actor.actor_id, request_id=request.state.request_id,
+            )
+        except RenewalNotEligible as error:
+            raise HTTPException(409, detail="renewal_not_due") from error
+        if policy is None:
+            raise HTTPException(404, detail="policy_not_found")
+        return PolicyResponse.model_validate(policy)
 
     return app
 

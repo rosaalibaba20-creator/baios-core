@@ -7,6 +7,10 @@ from infrastructure.outbox.outbox_repository import InMemoryOutboxRepository
 from infrastructure.repositories.in_memory_contract_repository import (
     InMemoryContractRepository,
 )
+from infrastructure.repositories.insurance_policy_repository import (
+    InMemoryPolicyRepository,
+    PostgresPolicyRepository,
+)
 from infrastructure.repositories.postgres_contract_repository import (
     PostgresContractRepository,
 )
@@ -22,6 +26,7 @@ class RepositoryProvider:
         if postgres_session is None:
             self.access_audit_repository = InMemoryAccessAuditRepository(store)
             self.contract_repository = InMemoryContractRepository(store)
+            self.insurance_policy_repository = InMemoryPolicyRepository(store)
             self.outbox_repository = InMemoryOutboxRepository(store)
             self.processed_event_repository = InMemoryProcessedEventRepository()
             self.dead_letter_repository = InMemoryDeadLetterRepository()
@@ -33,6 +38,7 @@ class RepositoryProvider:
 
             self.access_audit_repository = PostgresAccessAuditRepository(postgres_session)
             self.contract_repository = PostgresContractRepository(postgres_session)
+            self.insurance_policy_repository = PostgresPolicyRepository(postgres_session)
             self.outbox_repository = PostgresOutboxRepository(postgres_session)
             self.processed_event_repository = PostgresProcessedEventRepository(
                 postgres_session
