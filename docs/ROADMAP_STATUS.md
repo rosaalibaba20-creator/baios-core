@@ -1,6 +1,6 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶ علت ساختاریافتهٔ پیشنهاد A1 و فاصله تا پایان در [`732c634`](https://github.com/rosaalibaba20-creator/baios-core/commit/732c634a68932000e0beb45deb816eb4ae6d96d2) است. [PR #28](https://github.com/rosaalibaba20-creator/baios-core/pull/28) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44759973934). شواهد سازگاری سوابق و توقف هنگام خطای Audit در [`9cb894d`](https://github.com/rosaalibaba20-creator/baios-core/commit/9cb894d51bcf035cb33ac8b26ef28ecddaa09550) با ۱۱۳ تست حافظه‌ای و ۵۲ تست PostgreSQL 16 موفق ثبت شد. [PR #29](https://github.com/rosaalibaba20-creator/baios-core/pull/29) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44760287919).
+آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶ پایش مستقل Sandbox و آمادگی PostgreSQL در HTTP و CLI است. [`bbfda6f`](https://github.com/rosaalibaba20-creator/baios-core/commit/bbfda6fd4106730560969e21377ef8597c4f1b82) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44766614744) شامل ۱۱۶ تست حافظه‌ای و ۵۵ تست PostgreSQL 16 موفق بود.
 
 ## MVP رسمی
 
@@ -19,7 +19,7 @@
 
 ## اولین اقدام باز
 
-گام فنی مستقل بعدی، بررسی Health و Readiness داخلی Sandbox برای تشخیص زنده‌بودن فرایند و آماده‌بودن PostgreSQL بدون افشای جزئیات اتصال است. انتخاب دامنهٔ تجاری و معیار ارزش روزانه به تصمیم مالک وابسته است.
+گام فنی مستقل بعدی، بررسی گزارش خطای فرمان‌های عملیاتی Sandbox هنگام اتصال ناموفق و محدودکردن خروجی به وضعیت قابل اقدام است. مسیر تجاری به انتخاب دامنه و معیار ارزش روزانه از سوی مالک وابسته است.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
@@ -52,7 +52,7 @@
 | ۱۰. Domain Pack | ۰ | اجرای دامنهٔ تجاری منتخب در درخت مبنا یافت نشد. |
 | ۱۱. Automation | ۰ | اجرای خودکار قابلیت ارزش روزانه در درخت مبنا یافت نشد. |
 | ۱۲. داشبورد | ۰ | رابط داشبورد در درخت مبنا یافت نشد. |
-| ۱۳. امنیت و عملیات | ۲۵ | کنترل دسترسی، Audit و شمارش Outbox ادغام شده‌اند. بازیابی آزمایشگاهی تأیید شد. معیارهای بازیابی عملیاتی و دروازهٔ ADR-072 بازند. [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
+| ۱۳. امنیت و عملیات | ۲۵ | کنترل دسترسی، Audit و شمارش Outbox ادغام شده‌اند. بازیابی آزمایشگاهی تأیید شد. معیارهای بازیابی عملیاتی و دروازهٔ ADR-072 بازند. Health و Readiness آزمایشگاهی در HTTP و CLI تأیید شدند. [PR #31](https://github.com/rosaalibaba20-creator/baios-core/pull/31) · [PR #32](https://github.com/rosaalibaba20-creator/baios-core/pull/32) · [PR #33](https://github.com/rosaalibaba20-creator/baios-core/pull/33) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44766614744). [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
 | ۱۴. تست جامع، پایلوت و عرضه | ۲۵ | CI حافظه و PostgreSQL برای اجزای موجود اجرا می‌شود. آزمون جامع هشت جزء، پایلوت و عرضه بازند. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671). |
 
 پس از [PR #21](https://github.com/rosaalibaba20-creator/baios-core/pull/21)، مرحلهٔ ۸ از ۰ به ۲۵ رسید. جمع امتیازها ۵۵۰ از ۱۴۰۰ و میانگین اجرایی **۳۹٫۳٪** است. تغییر نسبت به گزارش قبلی **۱٫۸ واحد درصد** است. [`4998ec7`](https://github.com/rosaalibaba20-creator/baios-core/commit/4998ec7486b31fc94adc2f04e796b79c3d104a17) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44743674614).
@@ -62,5 +62,11 @@ Audit پیشنهاد در [PR #22](https://github.com/rosaalibaba20-creator/baio
 پس از [PR #26](https://github.com/rosaalibaba20-creator/baios-core/pull/26) و تأیید [`5acd1e2`](https://github.com/rosaalibaba20-creator/baios-core/commit/5acd1e2de62845e006afdb7cafc0d2746a376fe1) در [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44746010038)، مرحلهٔ ۵ همچنان ۷۵ است. میانگین ۱۴ مرحله **۳۹٫۳٪** و تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44745717658).
 
 پس از [PR #29](https://github.com/rosaalibaba20-creator/baios-core/pull/29)، مرحلهٔ ۸ در ۲۵ باقی است. میانگین ۱۴ مرحله **۳۹٫۳٪** و تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44760287919).
+
+پس از [PR #33](https://github.com/rosaalibaba20-creator/baios-core/pull/33)، مرحلهٔ ۱۳ همچنان ۲۵ است. میانگین ۱۴ مرحله **۳۹٫۳٪** و تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44766614744).
+
+Readiness قبل و پس از بازیابی با HTTP و CLI تأیید شد. [PR #34](https://github.com/rosaalibaba20-creator/baios-core/pull/34) · [`ecdc3a3`](https://github.com/rosaalibaba20-creator/baios-core/commit/ecdc3a373031e73076c1032e4bdfb2cd8b477187) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44766909475).
+
+در [PR #35](https://github.com/rosaalibaba20-creator/baios-core/pull/35) توقف Worker هنگام قطع اتصال و تحویل یک‌باره پس از بازگشت تأیید شد. [`d64b16d`](https://github.com/rosaalibaba20-creator/baios-core/commit/d64b16dc58f55d3da8f8c8f35b576734305a064b) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44767355669).
 
 مقیاس ثابت هر مرحله ۰ برای مستندات یا فقدان کد ادغام‌شده، ۲۵ برای بخشی از مسیر، ۵۰ برای مسیر اصلی همراه تست، ۷۵ برای مسیر انتهابه‌انتها و خطاهای اصلی با CI سبز و معیار باز، و ۱۰۰ برای همهٔ معیارهای پذیرش است.
