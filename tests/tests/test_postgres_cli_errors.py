@@ -49,11 +49,18 @@ def test_operational_cli_reports_missing_configuration(monkeypatch, capsys):
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["outbox-status"],
+        ["outbox-trace", "--request-id", "00000000-0000-0000-0000-000000000001"],
+    ],
+)
 def test_operational_cli_reports_schema_errors_without_raw_details(
-    empty_postgres_url, monkeypatch, capsys
+    arguments, empty_postgres_url, monkeypatch, capsys
 ):
     monkeypatch.setenv("BAIOS_DATABASE_URL", empty_postgres_url)
-    monkeypatch.setattr(sys, "argv", ["postgres_cli", "outbox-status"])
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", *arguments])
     with pytest.raises(SystemExit) as failure:
         main()
     assert failure.value.code == 1

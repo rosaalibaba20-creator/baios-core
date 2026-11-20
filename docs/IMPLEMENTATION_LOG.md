@@ -1,12 +1,16 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، خطای اتصال در ردیابی Outbox
+
+- در آزمون قطع ساختگی اتصال PostgreSQL، فرمان `outbox-trace` با کد خروج ۱، stdout خالی و خطای `database_unavailable` در stderr خاتمه یافت. اجرای حافظه‌ای محلی ۱۲۸ تست موفق داشت. CI روی main شامل ۱۲۸ تست حافظه‌ای و ۷۰ تست PostgreSQL 16 موفق بود. [PR #56](https://github.com/rosaalibaba20-creator/baios-core/pull/56) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795276711) · [`0d96064`](https://github.com/rosaalibaba20-creator/baios-core/commit/0d960642a7f82e55c169f315b510913cccb9fdb9).
+
 ## ۲۰ نوامبر ۲۰۲۶، ردیابی HTTP تا Outbox
 
 - Migration ۵ شناسهٔ سروری درخواست را هم‌زمان با پیام Outbox ثبت می‌کند. بازپخش و Retry شناسهٔ آغازین را حفظ کردند و سوابق نسخهٔ ۴ و بدون دفتر Migration بعد از ارتقا خوانده شدند. آزمون محلی ۱۲۴ موفق و ۶۸ مورد PostgreSQL skip داشت. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793045644) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793268367) روی [`1707b44`](https://github.com/rosaalibaba20-creator/baios-core/commit/1707b442598589a5e4149f37ae02c2df685a2faf) موفق شدند. [PR #51](https://github.com/rosaalibaba20-creator/baios-core/pull/51).
 - CLI خواندنی شناسهٔ رویداد، پرچم‌ها و شمار تلاش همان درخواست را در صف، Retry و تحویل برگرداند. محلی ۱۲۷ موفق و ۶۹ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793347724) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793576739) روی [`a2c5439`](https://github.com/rosaalibaba20-creator/baios-core/commit/a2c5439cd287047bafc2eae40cec4e4e71e5856d) موفق شدند. [PR #52](https://github.com/rosaalibaba20-creator/baios-core/pull/52).
 - ردیابی همان شناسه در Dead Letter، بازصف و تحویل در Container تازه آزموده شد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793643807) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793831885) روی [`b3ce74c`](https://github.com/rosaalibaba20-creator/baios-core/commit/b3ce74cd56bee533e5a035d4e7965bafeac77a28) موفق شدند. [PR #53](https://github.com/rosaalibaba20-creator/baios-core/pull/53).
 - بازیابی منطقی، پیوند درخواست اصلی و رویداد را برای پیام تحویل‌شده و معلق حفظ کرد. در مقصد، Worker فقط پیام معلق را تحویل داد و outbox-trace همان شناسه‌ها و شمار تلاش را نشان داد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793890963) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44794085790) روی [`cdd3df8`](https://github.com/rosaalibaba20-creator/baios-core/commit/cdd3df8f7d5ced80aae915d92c6a3bdad6112575) موفق شدند. [PR #54](https://github.com/rosaalibaba20-creator/baios-core/pull/54).
-- گام فنی مستقل بعدی، بازبینی شواهد ردیابی در چهار محور L4 و تأیید رفتار خروجی محدود هنگام عدم دسترسی پایگاه داده است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+- گام فنی مستقل بعدی، آزمون خروجی محدود ردیابی هنگام خطای واقعی schema در PostgreSQL آزمایشی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## ۲۰ نوامبر ۲۰۲۶، شواهد خطای Audit PostgreSQL برای L4
 
