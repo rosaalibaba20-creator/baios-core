@@ -30,6 +30,7 @@ from presentation.sandbox_identity import (
     configured_identities,
     credential_digest,
 )
+from shared.result import Failure
 
 
 logger = logging.getLogger(__name__)
@@ -221,9 +222,10 @@ def create_app(
         contract_id: str,
         actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> ContractResponse:
-        contract = container.get_contract_use_case.execute(contract_id)
-        if contract is None:
-            raise HTTPException(404, detail="contract_not_found")
+        result = container.get_contract_use_case.lookup(contract_id)
+        if isinstance(result, Failure):
+            raise HTTPException(404, detail=result.error)
+        contract = result.value
         logger.info("Sandbox contract action=read actor=%s", actor.role)
         return _contract_response(contract)
 
@@ -232,9 +234,10 @@ def create_app(
         contract_id: str,
         _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> ContractFollowUpResponse:
-        contract = container.get_contract_use_case.execute(contract_id)
-        if contract is None:
-            raise HTTPException(404, detail="contract_not_found")
+        result = container.get_contract_use_case.lookup(contract_id)
+        if isinstance(result, Failure):
+            raise HTTPException(404, detail=result.error)
+        contract = result.value
         as_of = datetime.now(UTC).date()
         decision = assess_contract_follow_up(contract, as_of=as_of)
         return ContractFollowUpResponse(

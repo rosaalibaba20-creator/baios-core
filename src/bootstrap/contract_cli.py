@@ -10,6 +10,7 @@ from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
+from shared.result import Failure
 
 
 def main(argv=None):
@@ -42,7 +43,10 @@ def main(argv=None):
                 )
             )
         else:
-            contract = container.get_contract_use_case.execute(args.contract_id)
+            result = container.get_contract_use_case.lookup(args.contract_id)
+            if isinstance(result, Failure):
+                return _report_error(3, result.error)
+            contract = result.value
     except ContractValidationError as error:
         return _report_error(2, "invalid_contract", detail=str(error))
     except ContractCreationConflict:
