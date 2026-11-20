@@ -3,6 +3,7 @@ import json
 from datetime import UTC
 
 from bootstrap.container import Container
+from bootstrap.database import DatabaseProvider
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 
 
@@ -10,7 +11,10 @@ def main():
     parser = argparse.ArgumentParser(description="Manage BAIOS PostgreSQL storage")
     parser.add_argument(
         "command",
-        choices=("init-db", "process-outbox", "outbox-status", "outbox-requeue", "outbox-dead-letters"),
+        choices=(
+            "init-db", "db-readiness", "process-outbox",
+            "outbox-status", "outbox-requeue", "outbox-dead-letters",
+        ),
     )
     parser.add_argument("--message-id")
     parser.add_argument("--limit", type=int)
@@ -29,6 +33,14 @@ def main():
             parser.error("use --limit between 1 and 100 and --offset between 0 and 2147483647")
     elif args.limit is not None or args.offset is not None:
         parser.error("--limit and --offset are only accepted by outbox-dead-letters")
+
+    if args.command == "db-readiness":
+        database = DatabaseProvider()
+        ready = database.backend == "postgresql" and database.is_ready()
+        print(json.dumps({"status": "ready" if ready else "not_ready"}))
+        if not ready:
+            raise SystemExit(1)
+        return
 
     container = Container(backend="postgresql")
 
