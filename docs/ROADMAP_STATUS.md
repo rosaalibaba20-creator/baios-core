@@ -37,7 +37,9 @@
 
 در رقابت دو تراکنش ایجاد قرارداد، پیام تراکنش اول قبل از commit فقط در همان نشست دیده شد. پس از Rollback، یک پیام با شناسهٔ درخواست تراکنش موفق باقی ماند. بازپخش با شناسهٔ تازه پیوند را عوض نکرد و برای دو شناسهٔ دیگر نتیجهٔ ردیابی خالی بود. [PR #66](https://github.com/rosaalibaba20-creator/baios-core/pull/66) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44805198060) · [`6eb1d5b`](https://github.com/rosaalibaba20-creator/baios-core/commit/6eb1d5bb7bb40b38e59c83c90e45fdb66e2ed054).
 
-گام فنی مستقل بعدی، آزمون محدودیت زمانی Readiness هنگام قفل جدول و بازگشت آمادگی پس از آزادشدن قفل در PostgreSQL آزمایشی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+در PostgreSQL 16 آزمایشی، با قفل انحصاری جدول قرارداد، Liveness پاسخ `200` داد و Readiness با پایان مهلت پرس‌وجو پاسخ `503` داد. پس از آزادشدن قفل، Readiness به `200` برگشت. [PR #67](https://github.com/rosaalibaba20-creator/baios-core/pull/67) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44805703990) · [`d2eed98`](https://github.com/rosaalibaba20-creator/baios-core/commit/d2eed98e338ee1e2fc961a3ecd1f71a5336a1b8d).
+
+گام بعدی برای مرحلهٔ ۳ Domain و Application، قطعی‌شدن فرایند تجاری پایلوت و معیار قابل‌اندازه‌گیری ارزش روزانه از سوی مالک است. پس از آن، معیار پذیرش مسیر تجاری، مصرف‌کنندهٔ رویداد و دستیار A1 در همان جریان با دادهٔ ساختگی مشخص می‌شود. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
