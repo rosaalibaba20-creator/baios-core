@@ -2,8 +2,10 @@
 
 import logging
 import os
+from datetime import UTC, datetime
 from secrets import compare_digest
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +18,7 @@ from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
+from infrastructure.security.access_audit_repository import AccessDecision
 
 
 logger = logging.getLogger(__name__)
@@ -56,7 +59,35 @@ def create_app(
     app = FastAPI(title="BAIOS Contract Sandbox")
     bearer = HTTPBearer(auto_error=False)
 
+    @app.middleware("http")
+    async def correlate_request(request: Request, call_next):
+        request.state.request_id = uuid4()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = str(request.state.request_id)
+        return response
+
+    def record_access(request: Request, actor: str | None, decision: str) -> None:
+        record = AccessDecision(
+            request_id=request.state.request_id,
+            action="create" if request.method == "POST" else "read",
+            actor_role=actor,
+            decision=decision,
+            occurred_at=datetime.now(UTC),
+        )
+        try:
+            container.repository_provider.access_audit_repository.record(record)
+        except Error as error:
+            logger.error(
+                "Sandbox audit write failed request_id=%s action=%s decision=%s",
+                record.request_id,
+                record.action,
+                record.decision,
+            )
+            if decision == "allowed":
+                raise HTTPException(503, detail="audit_unavailable") from error
+
     def authenticate(
+        request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> str:
         if credentials is not None:
@@ -66,15 +97,22 @@ def create_app(
             if compare_digest(key, read_key):
                 return "reader"
 
+        record_access(request, None, "unauthenticated")
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             detail="authentication_required",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    def authorize_write(actor: Annotated[str, Depends(authenticate)]) -> str:
+    def authorize_read(request: Request, actor: Annotated[str, Depends(authenticate)]) -> str:
+        record_access(request, actor, "allowed")
+        return actor
+
+    def authorize_write(request: Request, actor: Annotated[str, Depends(authenticate)]) -> str:
         if actor != "writer":
+            record_access(request, actor, "forbidden")
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="write_permission_required")
+        record_access(request, actor, "allowed")
         return actor
 
     @app.exception_handler(RequestValidationError)
@@ -105,7 +143,7 @@ def create_app(
     @app.get("/v1/contracts")
     def get_contract(
         contract_id: str,
-        actor: Annotated[str, Depends(authenticate)],
+        actor: Annotated[str, Depends(authorize_read)],
     ) -> ContractResponse:
         contract = container.get_contract_use_case.execute(contract_id)
         if contract is None:

@@ -11,10 +11,16 @@ from infrastructure.repositories.postgres_contract_repository import (
     PostgresContractRepository,
 )
 
+from infrastructure.security.access_audit_repository import (
+    InMemoryAccessAuditRepository,
+    PostgresAccessAuditRepository,
+)
+
 
 class RepositoryProvider:
     def __init__(self, store=None, *, postgres_session=None):
         if postgres_session is None:
+            self.access_audit_repository = InMemoryAccessAuditRepository(store)
             self.contract_repository = InMemoryContractRepository(store)
             self.outbox_repository = InMemoryOutboxRepository(store)
             self.processed_event_repository = InMemoryProcessedEventRepository()
@@ -25,6 +31,7 @@ class RepositoryProvider:
                 PostgresOutboxRepository,
             )
 
+            self.access_audit_repository = PostgresAccessAuditRepository(postgres_session)
             self.contract_repository = PostgresContractRepository(postgres_session)
             self.outbox_repository = PostgresOutboxRepository(postgres_session)
             self.processed_event_repository = PostgresProcessedEventRepository(

@@ -37,7 +37,19 @@ STATEMENTS = (
 )
 
 
-_MIGRATIONS = ((1, STATEMENTS),)
+_ACCESS_AUDIT_SCHEMA = (
+    """
+    CREATE TABLE baios_access_audit (
+        request_id uuid PRIMARY KEY,
+        action text NOT NULL,
+        actor_role text,
+        decision text NOT NULL,
+        occurred_at timestamptz NOT NULL
+    )
+    """,
+)
+
+_MIGRATIONS = ((1, STATEMENTS), (2, _ACCESS_AUDIT_SCHEMA))
 
 
 def initialize_postgres_schema(session):
