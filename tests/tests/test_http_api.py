@@ -44,11 +44,15 @@ def test_a1_recommendation_uses_read_access_and_does_not_mutate_contract(backend
         assert client.post("/v1/contracts", json=contract, headers=WRITER).status_code == 200
         before = vars(container.get_contract_use_case.execute(contract["contract_id"])).copy()
         events = [vars(event).copy() for event in container.outbox_repository.get_unprocessed()]
-        assert client.get(path, params=LOOKUP).status_code == 401
-        assert client.get(path, params={"contract_id": "missing"}, headers=READER).status_code == 404
+        rejected = client.get(path, params=LOOKUP)
+        missing = client.get(path, params={"contract_id": "missing"}, headers=READER)
         result = client.get(path, params=LOOKUP, headers=READER)
+        read = client.get("/v1/contracts", params=LOOKUP, headers=READER)
 
+    assert rejected.status_code == 401
+    assert missing.status_code == 404
     assert result.status_code == 200
+    assert read.status_code == 200
     body = result.json()
     assert set(body) == {"as_of", "recommendation"}
     assert today <= date.fromisoformat(body["as_of"]) <= datetime.now(UTC).date()
@@ -56,11 +60,19 @@ def test_a1_recommendation_uses_read_access_and_does_not_mutate_contract(backend
     after = container.get_contract_use_case.execute(contract["contract_id"])
     assert vars(after) == before
     assert [vars(event) for event in container.outbox_repository.get_unprocessed()] == events
-    audit = container.repository_provider.access_audit_repository
-    entry = audit.get_by_request_id(UUID(result.headers["X-Request-ID"]))
-    assert (entry.action, entry.actor_role, entry.decision, entry.http_status) == (
-        "read", "reader", "allowed", 200,
+    fresh = Container(url) if url else container
+    audit = fresh.repository_provider.access_audit_repository
+    expected = (
+        (rejected, "recommend", None, "unauthenticated", None),
+        (missing, "recommend", "reader", "allowed", 404),
+        (result, "recommend", "reader", "allowed", 200),
+        (read, "read", "reader", "allowed", 200),
     )
+    for response, action, role, decision, code in expected:
+        entry = audit.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (entry.action, entry.actor_role, entry.decision, entry.http_status) == (
+            action, role, decision, code,
+        )
 
 
 def client_for(container):
