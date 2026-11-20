@@ -108,6 +108,30 @@ class PostgresOutboxRepository:
             )
             return [row["message_id"] for row in cursor]
 
+    def requeue_dead_letter(self, message_id: str) -> bool:
+        """Allow one further attempt while keeping the identity and failure history."""
+        if self.session.is_active():
+            raise RuntimeError("Dead-letter requeue requires an independent transaction")
+        with self.processing_lock(message_id) as acquired:
+            if not acquired:
+                return False
+            with self.session.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE baios_outbox AS message
+                    SET dead_letter = false, max_attempts = attempt_count + 1
+                    WHERE message_id = %s AND dead_letter AND NOT processed
+                        AND processed_at IS NULL AND attempt_count >= max_attempts
+                        AND attempt_count BETWEEN 0 AND 2147483646
+                        AND NOT EXISTS (
+                            SELECT 1 FROM baios_processed_events
+                            WHERE event_id = message.message_id
+                        )
+                    """,
+                    (message_id,),
+                )
+                return cursor.rowcount == 1
+
     def get_for_processing(self, message_id):
         if not self.session.is_active():
             raise RuntimeError("Processing an outbox message requires a transaction")
