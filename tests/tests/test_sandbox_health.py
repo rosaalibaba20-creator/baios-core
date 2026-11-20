@@ -5,8 +5,10 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import OperationalError
 
+from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main as postgres_cli
+from infrastructure.database.postgres import PostgresConnection
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 from presentation.http_api import create_app
 
@@ -121,3 +123,45 @@ def test_readiness_rejects_missing_audit_column_even_with_current_ledger(postgre
         assert response.status_code == 503
         assert response.json() == {"status": "not_ready"}
         assert client.get("/health/live").status_code == 200
+
+
+@pytest.mark.postgres
+def test_worker_cli_preserves_pending_event_when_postgres_is_unavailable(
+    postgres_url, monkeypatch, capsys
+):
+    worker = Container(postgres_url)
+    worker.create_contract_handler.handle(
+        CreateContractCommand(
+            contract_id="synthetic-worker-recovery",
+            customer_id="synthetic-customer",
+            title="Worker recovery",
+            start_date="2026-11-20",
+            end_date="2026-12-20",
+        )
+    )
+    pending, = worker.outbox_repository.get_unprocessed()
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "process-outbox"])
+
+    def offline(_connection, **_options):
+        raise OperationalError("synthetic private connection detail")
+
+    with monkeypatch.context() as outage:
+        outage.setattr(PostgresConnection, "connect", offline)
+        with pytest.raises(SystemExit) as unavailable:
+            postgres_cli()
+
+    assert unavailable.value.code == 1
+    failure = capsys.readouterr()
+    assert failure.out == ""
+    assert failure.err.startswith("Outbox processing failed:")
+    assert "synthetic private connection detail" not in failure.err
+    assert vars(worker.outbox_repository.get_by_id(pending.message_id)) == vars(pending)
+    assert not worker.processed_event_repository.exists(pending.message_id)
+
+    postgres_cli()
+    assert "Processed outbox messages: 1" in capsys.readouterr().out
+    delivered = worker.outbox_repository.get_by_id(pending.message_id)
+    assert delivered.is_processed()
+    assert delivered.attempt_count == 1
+    assert worker.processed_event_repository.exists(pending.message_id)
