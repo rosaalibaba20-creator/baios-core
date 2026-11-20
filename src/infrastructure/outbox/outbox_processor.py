@@ -3,6 +3,12 @@ from itertools import islice
 from threading import RLock
 
 from domains.contracts.events.contract_created import ContractCreated
+from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
+
+
+_EVENT_TYPES = {
+    event.event_type: event for event in (ContractCreated, RenewalFollowUpRecorded)
+}
 
 
 class _DispatchFailed(Exception):
@@ -104,11 +110,11 @@ class OutboxProcessor:
             self.dead_letter_repository.save(message)
 
     def _build_event(self, message):
-        if message.event_type == ContractCreated.event_type:
-            return ContractCreated.from_payload(
-                message.payload,
-                event_id=message.message_id,
-                occurred_at=message.created_at,
-            )
-
-        raise ValueError(f"Unknown event type: {message.event_type}")
+        event_type = _EVENT_TYPES.get(message.event_type)
+        if event_type is None:
+            raise ValueError(f"Unknown event type: {message.event_type}")
+        return event_type.from_payload(
+            message.payload,
+            event_id=message.message_id,
+            occurred_at=message.created_at,
+        )

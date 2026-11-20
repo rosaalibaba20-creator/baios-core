@@ -57,12 +57,30 @@ _AUDIT_OUTCOMES = (
     "ALTER TABLE baios_access_audit ADD COLUMN http_status smallint",
 )
 
+_INSURANCE_POLICIES = (
+    """
+    CREATE TABLE baios_insurance_policies (
+        policy_id text PRIMARY KEY,
+        start_date date NOT NULL,
+        end_date date NOT NULL CHECK (end_date >= start_date),
+        followed_up_at timestamptz,
+        followed_up_by text,
+        CHECK ((followed_up_at IS NULL) = (followed_up_by IS NULL))
+    )
+    """,
+    """
+    CREATE INDEX baios_insurance_due_idx ON baios_insurance_policies (end_date, policy_id)
+    """,
+)
+
+
 _MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
     (3, _AUDIT_IDENTITIES),
     (4, _AUDIT_OUTCOMES),
     (5, ("ALTER TABLE baios_outbox ADD COLUMN request_id uuid",)),
+    (6, _INSURANCE_POLICIES),
 )
 
 
@@ -79,11 +97,13 @@ def postgres_schema_is_ready(cursor) -> bool:
                o.message_id, o.event_type, o.payload, o.created_at, o.processed_at,
                o.processed, o.attempt_count, o.max_attempts, o.last_error, o.dead_letter, o.request_id,
                p.event_id, a.request_id, a.action, a.actor_role, a.decision, a.occurred_at,
-               a.actor_id, a.actor_kind, a.http_status
+               a.actor_id, a.actor_kind, a.http_status,
+               i.policy_id, i.start_date, i.end_date, i.followed_up_at, i.followed_up_by
         FROM baios_contracts AS c
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
         CROSS JOIN baios_access_audit AS a
+        CROSS JOIN baios_insurance_policies AS i
         WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
         LIMIT 0
         """

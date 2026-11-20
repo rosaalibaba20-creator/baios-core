@@ -1,0 +1,166 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from threading import Barrier
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import OperationalError
+
+from application.use_cases import insurance_renewals
+from bootstrap.container import Container
+from domains.insurance.policy import Policy
+from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
+from presentation.http_api import create_app
+
+
+REGISTER = "/v1/insurance/policies"
+DAILY = "/v1/insurance/renewals"
+TODAY = date(2026, 11, 21)
+NOW = datetime(2026, 11, 20, 21, 0, tzinfo=UTC)
+USER = {"Authorization": "Bearer synthetic-user"}
+SERVICE = {"Authorization": "Bearer synthetic-service"}
+READER = {"Authorization": "Bearer synthetic-reader"}
+
+
+@pytest.fixture(autouse=True)
+def fixed_pilot_clock(monkeypatch):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(insurance_renewals, "datetime", FixedDateTime)
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "operator", "kind": "user", "role": "writer", "token": "synthetic-user"},
+        {"id": "importer", "kind": "service", "role": "writer", "token": "synthetic-service"},
+        {"id": "reader", "kind": "user", "role": "reader", "token": "synthetic-reader"},
+    ]))
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def backend(request):
+    if request.param == "postgres":
+        url = request.getfixturevalue("postgres_url")
+        return lambda: Container(url)
+    container = Container(backend="memory")
+    return lambda: container
+
+
+def policy_body(policy_id, *, starts=-10, ends=1):
+    return {
+        "policy_id": policy_id,
+        "start_date": (TODAY + timedelta(days=starts)).isoformat(),
+        "end_date": (TODAY + timedelta(days=ends)).isoformat(),
+    }
+
+
+def test_daily_renewals_requires_human_confirmation_and_records_one_event(backend):
+    first = backend()
+    with TestClient(create_app(first)) as client:
+        assert client.get(DAILY).status_code == 401
+        assert client.get(DAILY, headers=READER).json()["followed_up_percentage"] is None
+        for policy in (
+            policy_body("THIRTY", ends=30),
+            policy_body("TODAY", ends=0),
+            policy_body("LATER", ends=31),
+            policy_body("EXPIRED", ends=-1),
+            policy_body("FUTURE", starts=1, ends=10),
+        ):
+            assert client.post(REGISTER, json=policy, headers=SERVICE).status_code == 200
+        assert client.post(REGISTER, json=policy_body("TODAY"), headers=SERVICE).status_code == 409
+        assert client.post(
+            REGISTER, json=policy_body("INVALID", starts=2, ends=1), headers=SERVICE,
+        ).status_code == 422
+        due = client.get(DAILY, headers=READER).json()
+        assert due["as_of"] == TODAY.isoformat()
+        assert due["due_count"] == 2
+        assert due["followed_up_count"] == 0
+        assert due["followed_up_percentage"] == 0
+        assert [(p["policy_id"], p["days_until_expiry"]) for p in due["policies"]] == [
+            ("TODAY", 0), ("THIRTY", 30),
+        ]
+        assert due["policies"][0]["recommendation"] == "review_renewal"
+        assert due["policies"][0]["reason"] == "within_renewal_window"
+        assert first.outbox_repository.get_unprocessed() == []
+
+        confirmation = DAILY + "/TODAY/follow-up"
+        for headers in (READER, SERVICE):
+            assert client.post(confirmation, headers=headers).status_code == 403
+        assert client.post(DAILY + "/MISSING/follow-up", headers=USER).status_code == 404
+        not_due = client.post(DAILY + "/LATER/follow-up", headers=USER)
+        assert not_due.status_code == 409
+        assert not_due.json() == {"detail": "renewal_not_due"}
+        response = client.post(confirmation, headers=USER)
+        assert response.status_code == 200
+        assert datetime.fromisoformat(response.json()["followed_up_at"]) == NOW
+        assert response.json()["followed_up_by"] == "operator"
+
+    fresh = backend()
+    with TestClient(create_app(fresh)) as client:
+        replay = client.post(confirmation, headers=USER)
+        assert replay.json() == response.json()
+        assert client.post(
+            REGISTER, json=policy_body("TODAY", ends=0), headers=SERVICE,
+        ).json() == response.json()
+        due = client.get(DAILY, headers=READER).json()
+        assert due["followed_up_count"] == 1
+        assert due["followed_up_percentage"] == 50
+        assert due["policies"][0]["recommendation"] is None
+
+    request_id = UUID(response.headers["X-Request-ID"])
+    audit = fresh.repository_provider.access_audit_repository.get_by_request_id(request_id)
+    assert (audit.action, audit.actor_id, audit.actor_kind, audit.http_status) == (
+        "renewal_confirm", "operator", "user", 200,
+    )
+    message, = fresh.outbox_repository.get_unprocessed()
+    assert message.request_id == request_id
+    assert message.event_type == RenewalFollowUpRecorded.event_type
+    received = []
+    fresh.event_bus.subscribe(RenewalFollowUpRecorded, received.append)
+    assert fresh.outbox_processor.process_pending() == 1
+    assert fresh.outbox_processor.process_pending() == 0
+    delivered, = received
+    assert (delivered.policy_id, delivered.event_id) == ("TODAY", message.message_id)
+
+
+def test_failed_outbox_rolls_back_confirmation_and_allows_retry(backend, monkeypatch):
+    container = backend()
+    container.insurance_renewals.register(Policy("ROLLBACK", TODAY, TODAY))
+
+    def fail(_message):
+        raise OperationalError("synthetic failure")
+
+    with TestClient(create_app(container)) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(container.outbox_repository, "save", fail)
+            response = client.post(DAILY + "/ROLLBACK/follow-up", headers=USER)
+        assert response.status_code == 503
+        assert backend().insurance_renewals.daily()[1][0].followed_up_at is None
+        assert backend().outbox_repository.get_unprocessed() == []
+        assert client.post(DAILY + "/ROLLBACK/follow-up", headers=USER).status_code == 200
+
+    message, = backend().outbox_repository.get_unprocessed()
+    assert message.payload == {"policy_id": "ROLLBACK"}
+
+
+@pytest.mark.postgres
+def test_concurrent_human_confirmations_keep_first_actor_and_one_outbox_message(postgres_url):
+    container = Container(postgres_url)
+    container.insurance_renewals.register(Policy("RACE", TODAY, TODAY))
+    start = Barrier(2)
+
+    def confirm(actor_id, request_id):
+        start.wait(timeout=5)
+        return Container(postgres_url).insurance_renewals.confirm(
+            "RACE", actor_id=actor_id, request_id=request_id,
+        )
+
+    request_ids = {"operator-a": uuid4(), "operator-b": uuid4()}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(confirm, actor, request_id) for actor, request_id in request_ids.items()]
+        first, second = [job.result(timeout=10) for job in jobs]
+    assert first == second
+    message, = container.outbox_repository.get_unprocessed()
+    assert message.request_id == request_ids[first.followed_up_by]
