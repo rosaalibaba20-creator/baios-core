@@ -74,7 +74,7 @@ python -m uvicorn presentation.http_api:create_app --factory --host 127.0.0.1 --
 | `GET /v1/contracts?contract_id=…` | توکن خواندن یا نوشتن |
 | `GET /v1/contracts/recommendations?contract_id=…` | توکن خواندن یا نوشتن، پیشنهاد پیگیری بر اساس تاریخ UTC و تاریخ‌های قرارداد |
 
-پایش داخلی Sandbox از `GET /health/live` برای زنده‌بودن فرایند و `GET /health/ready` برای آمادگی استفاده می‌کند. مسیر دوم در حالت PostgreSQL وجود نسخه‌های لازم Migration و جداول اصلی را می‌سنجد و در خطا وضعیت `503` و `not_ready` می‌دهد. پاسخ دو مسیر فقط وضعیت را دارد و به توکن قرارداد نیاز ندارد.
+پایش داخلی Sandbox از `GET /health/live` برای زنده‌بودن فرایند و `GET /health/ready` برای آمادگی استفاده می‌کند. مسیر دوم در حالت PostgreSQL نسخه‌های Migration، جداول و ستون‌های لازم را می‌سنجد و در خطا وضعیت `503` و `not_ready` می‌دهد. پاسخ دو مسیر فقط وضعیت را دارد و به توکن قرارداد نیاز ندارد.
 
 پیش از اجرای Worker در Sandbox، `python -m bootstrap.postgres_cli db-readiness` همان بررسی PostgreSQL را از خط فرمان انجام می‌دهد. خروجی JSON فقط `ready` یا `not_ready` است. کد خروج ۱ یعنی اتصال پیکربندی نشده، دسترسی به PostgreSQL ممکن نیست یا schema هنوز آماده نشده است. فرمان بررسی فقط‌خواندنی است.
 
