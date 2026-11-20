@@ -1,6 +1,6 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر کد ثبت‌شدهٔ `main` در ۲۰ نوامبر ۲۰۲۶ کامیت `3ab9322` است. Audit تصمیم دسترسی در [PR #11](https://github.com/rosaalibaba20-creator/baios-core/pull/11) ادغام شد و [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44682397618) شامل ۸۹ تست حافظه‌ای و ۴۰ تست PostgreSQL 16 موفق بود. فهرست کارهای انجام‌شده در [دفتر پیاده‌سازی](IMPLEMENTATION_LOG.md) است.
+آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶ هویت مستقل Sandbox در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) شامل ۹۵ تست حافظه‌ای و ۴۲ تست PostgreSQL 16 موفق بود. [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703557404)
 
 ## MVP رسمی
 
@@ -10,8 +10,8 @@
 | EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | بازیابی عملیاتی و بررسی قرارداد مصرف‌کنندگان و اثرهای جانبی. دستور `outbox-status` شمارش وضعیت Worker را ارائه می‌کند. |
 | Contract Sandbox | `src/domains/contracts` و `src/application`، CLI ایجاد و خواندن، خطاهای کاربردی، جلوگیری از ثبت تکراری، Rollback و Outbox | بررسی چهار محور دروازهٔ MVP و مسیر HTTP در مرحلهٔ API |
 | یک دامنهٔ تجاری | Policy Context پیشنهاد فصل ۵۴ است. دامنهٔ تجاری قابل اجرا در درخت مبنا یافت نشد. | انتخاب فرایند و معیار ارزش پایلوت، سپس مسیر واقعی با دادهٔ آزمایشی |
-| API | FastAPI ایجاد و خواندن Sandbox با دو نقش، اعتبارسنجی، نگاشت خطا و ثبت پایدار تصمیم دسترسی | هویت مستقل کاربر و سرویس، Audit نتیجهٔ عملیات و معیار امنیت دروازهٔ MVP |
-| Database | PostgreSQL واقعی، مخزن داده و Migration نسخه‌دار از دستور `init-db` | تمرین پشتیبان‌گیری و بازیابی پیش از پایلوت |
+| API | FastAPI ایجاد و خواندن Sandbox، هویت مستقل کاربر و سرویس، مجوز نقش و Audit پایدار تصمیم دسترسی | Audit نتیجهٔ عملیات و بررسی چهار محور دروازهٔ MVP |
+| Database | PostgreSQL واقعی، مخزن داده و Migrationهای نسخهٔ ۱ تا ۳ از دستور `init-db` | تمرین پشتیبان‌گیری و بازیابی پیش از پایلوت |
 | یک AI Assistant ساده | مسیر اجرایی دستیار یافت نشد. | یک دستیار پیشنهاددهندهٔ A1 با سناریوی آزمون و کنترل دسترسی |
 | یک Daily Value Feature | مسیر اجرایی یافت نشد. | انتخاب یک قابلیت در جریان پایلوت، اندازه‌گیری ارزش و آزمون انتهابه‌انتها |
 
@@ -19,21 +19,27 @@
 
 ## اولین اقدام باز
 
-تعریف هویت مستقل کاربر و سرویس در Sandbox و اتصال آن به مجوزها و Audit. معیار پذیرش، ثبت شناسهٔ هویت تأییدشده برای دو هویت مجاز هم‌نقش و رد دسترسی هویت لغوشده بدون ثبت اعتبارنامه است. ذخیره و بازیابی تصمیم دسترسی نقش‌محور و ارتقا از نسخهٔ ۱ به ۲ در CI تأیید شدند.
+ثبت نتیجهٔ عملیات Contract Sandbox با همان شناسهٔ ردیابی تصمیم دسترسی. معیار پذیرش، بازیابی نتیجهٔ عملیات موفق و ناموفق در Container تازه و آزمون رفتار در شکست ثبت نتیجه، بدون ثبت توکن یا دادهٔ قرارداد است. مسیر هویت مستقل در [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) تأیید شد.
 
-## ترتیب اجرا
+## ترتیب اجرا و خط مبنای پیشرفت
 
-| مرحله | وضعیت |
-| --- | --- |
-| ۱. ممیزی و تثبیت Core | نسخهٔ فنی اولیه ادغام و آزموده شد. بررسی آمادگی عملیاتی باقی است. |
-| ۲. Shared Kernel | `DomainEvent` و `DateRange` مشترک هستند. مسیر قبلی واردسازی `DateRange` معتبر است. هر دو job آزمون روی PR شمارهٔ ۴ موفق شدند. |
-| ۳. Domain و Application | Sandbox از CLI ایجاد و خوانده می‌شود. انتخاب و پیاده‌سازی جریان واقعی دامنه باقی است. |
-| ۴. PostgreSQL و Migration | Migration نسخه‌دار برای نصب خالی، schema قدیمی و اجرای هم‌زمان اضافه شد. تمرین بازیابی مستقل باقی است. |
-| ۵. Event System | Outbox، Retry، Idempotency و Dead Letter اولیه آزموده شده‌اند. `outbox-status` شمارش پیام‌ها را ارائه می‌کند. آزمون‌های مستقل بازیابی و اثرهای جانبی باقی‌اند. |
-| ۶. API و کنترل دسترسی | مرز HTTP تک‌سازمانی برای ایجاد و خواندن Sandbox اضافه شد. ثبت پایدار تصمیم دسترسی و بازیابی ردپا از PostgreSQL اضافه شد. اقدام بعدی، هویت مستقل و مجوز مبتنی بر هویت است. چندمستأجری بعد از دروازهٔ MVP بررسی می‌شود. |
-| ۷. Workflow و تأیید انسانی | سازوکار موردنیاز جریان منتخب بعد از تعریف معیار پایلوت تعیین می‌شود. |
-| ۸ و ۹. AI و Agent | فعلاً محدودهٔ اجرایی دستیار A1 و پیش‌نیازهای مستقیم آن است. |
-| ۱۰. Domain Pack | فرایند تجاری منتخب باید در MVP اجرا و آزموده شود. |
-| ۱۱ و ۱۲. Automation و داشبورد | یک Daily Value Feature در MVP اولویت دارد. توسعهٔ گسترده بعد از دروازه است. |
-| ۱۳. امنیت و عملیات | امنیت و رصدپذیری جزء معیار MVP‌اند. دروازهٔ تولید و بازیابی جداگانه بررسی می‌شوند. |
-| ۱۴. تست جامع، پایلوت و عرضه | پس از اثبات هشت جزء و تأیید مالک برای پایلوت واقعی. |
+خط مبنای ۲۰ نوامبر ۲۰۲۶ بر پایهٔ کد ادغام‌شده در [`a5a76b2`](https://github.com/rosaalibaba20-creator/baios-core/commit/a5a76b28a446681629e26c4d0676bb5735f0b6bc) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671) است. جمع امتیازها ۵۰۰ از ۱۴۰۰ و میانگین سادهٔ ۱۴ مرحله **۳۵٫۷٪** است. این نخستین خط مبنای مستند است. وضعیت هشت جزء و دروازهٔ L4 در جدول MVP آمده است.
+
+| مرحله | امتیاز | شواهد و کار باقی‌مانده |
+| --- | ---: | --- |
+| ۱. ممیزی و تثبیت Core | ۷۵ | ثبت قرارداد و Outbox در یک تراکنش، Rollback و Retry در [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1) و CI. بررسی آمادگی عملیاتی باز است. |
+| ۲. Shared Kernel | ۷۵ | `DomainEvent` به Outbox متصل است و `DateRange` مسیر واردسازی سازگار دارد. [PR #2](https://github.com/rosaalibaba20-creator/baios-core/pull/2) · [PR #4](https://github.com/rosaalibaba20-creator/baios-core/pull/4). مدل مشترک Result در معماری مستند است و در درخت اجرایی یافت نشد. |
+| ۳. Domain و Application | ۷۵ | ایجاد، خواندن، Replay و خطاها از CLI و HTTP با PostgreSQL آزموده شده‌اند. جریان دامنهٔ تجاری باید انتخاب و اجرا شود. [PR #8](https://github.com/rosaalibaba20-creator/baios-core/pull/8) · [PR #9](https://github.com/rosaalibaba20-creator/baios-core/pull/9). |
+| ۴. PostgreSQL و Migration | ۷۵ | نصب خالی، ارتقای رکوردهای موجود، Rollback و رقابت اجراکنندگان آزموده شدند. تمرین بازیابی باز است. [PR #6](https://github.com/rosaalibaba20-creator/baios-core/pull/6) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
+| ۵. Event System | ۷۵ | مسیر قرارداد تا Outbox، Retry، Idempotency و Dead Letter در CI آزموده شد. `outbox-status` شمارش وضعیت دارد. قرارداد اثرهای جانبی و تمرین بازیابی بازند. [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1) · [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7). |
+| ۶. API و کنترل دسترسی | ۷۵ | ایجاد و خواندن، ۴۰۱/۴۰۳، هویت و لغو، ثبت تصمیم و خطای Audit آزموده شدند. ثبت نتیجهٔ عملیات باز است. [PR #11](https://github.com/rosaalibaba20-creator/baios-core/pull/11) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
+| ۷. Workflow و تأیید انسانی | ۰ | مسیر اجرایی Workflow با تایید انسانی در درخت مبنا یافت نشد. |
+| ۸. AI | ۰ | مسیر اجرایی دستیار A1 در درخت مبنا یافت نشد. |
+| ۹. Agent | ۰ | اجرای Agent در درخت مبنا یافت نشد. |
+| ۱۰. Domain Pack | ۰ | اجرای دامنهٔ تجاری منتخب در درخت مبنا یافت نشد. |
+| ۱۱. Automation | ۰ | اجرای خودکار قابلیت ارزش روزانه در درخت مبنا یافت نشد. |
+| ۱۲. داشبورد | ۰ | رابط داشبورد در درخت مبنا یافت نشد. |
+| ۱۳. امنیت و عملیات | ۲۵ | کنترل دسترسی، Audit و شمارش Outbox ادغام شده‌اند. مسیر عملیاتی، بازیابی و دروازهٔ ADR-072 بازند. [PR #7](https://github.com/rosaalibaba20-creator/baios-core/pull/7) · [PR #13](https://github.com/rosaalibaba20-creator/baios-core/pull/13). |
+| ۱۴. تست جامع، پایلوت و عرضه | ۲۵ | CI حافظه و PostgreSQL برای اجزای موجود اجرا می‌شود. آزمون جامع هشت جزء، پایلوت و عرضه بازند. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44703803671). |
+
+مقیاس ثابت هر مرحله ۰ برای مستندات یا فقدان کد ادغام‌شده، ۲۵ برای بخشی از مسیر، ۵۰ برای مسیر اصلی همراه تست، ۷۵ برای مسیر انتهابه‌انتها و خطاهای اصلی با CI سبز و معیار باز، و ۱۰۰ برای همهٔ معیارهای پذیرش است.
