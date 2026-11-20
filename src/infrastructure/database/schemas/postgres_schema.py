@@ -71,15 +71,22 @@ def postgres_schema_is_ready(cursor) -> bool:
     if not all(version in applied for version, _ in _MIGRATIONS):
         return False
 
+    # Resolve the required relations and columns without returning any business rows.
     cursor.execute(
         """
-        SELECT to_regclass('baios_contracts') IS NOT NULL
-            AND to_regclass('baios_outbox') IS NOT NULL
-            AND to_regclass('baios_processed_events') IS NOT NULL
-            AND to_regclass('baios_access_audit') IS NOT NULL AS ready
+        SELECT c.id, c.customer_id, c.title, c.start_date, c.end_date, c.created_at, c.updated_at,
+               o.message_id, o.event_type, o.payload, o.created_at, o.processed_at,
+               o.processed, o.attempt_count, o.max_attempts, o.last_error, o.dead_letter,
+               p.event_id, a.request_id, a.action, a.actor_role, a.decision, a.occurred_at,
+               a.actor_id, a.actor_kind, a.http_status
+        FROM baios_contracts AS c
+        CROSS JOIN baios_outbox AS o
+        CROSS JOIN baios_processed_events AS p
+        CROSS JOIN baios_access_audit AS a
+        LIMIT 0
         """
     )
-    return cursor.fetchone()["ready"]
+    return True
 
 
 def initialize_postgres_schema(session):
