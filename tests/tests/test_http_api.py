@@ -539,3 +539,37 @@ def test_postgres_audit_outcome_failure_keeps_commit_and_replay_safe(postgres_ur
     assert event.message_id == pending.message_id
     entry = audit.get_by_request_id(UUID(repeated.headers["X-Request-ID"]))
     assert (entry.action, entry.decision, entry.http_status) == ("create", "allowed", 200)
+
+
+@pytest.mark.postgres
+def test_postgres_http_rolls_back_contract_when_outbox_insert_fails(postgres_url, caplog):
+    container = Container(postgres_url)
+    session = container.database_provider.session
+    with session.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE baios_outbox ADD CONSTRAINT synthetic_outbox_outage CHECK (false)"
+        )
+
+    with client_for(container) as client:
+        failed = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert failed.status_code == 503
+        assert failed.json() == {"detail": "database_unavailable"}
+        assert "synthetic_outbox_outage" not in caplog.text
+
+        fresh = Container(postgres_url)
+        assert fresh.get_contract_use_case.execute(CONTRACT["contract_id"]) is None
+        assert fresh.outbox_repository.get_unprocessed() == []
+        audit = fresh.repository_provider.access_audit_repository
+        record = audit.get_by_request_id(UUID(failed.headers["X-Request-ID"]))
+        assert (record.action, record.decision, record.http_status) == ("create", "allowed", 503)
+
+        with session.cursor() as cursor:
+            cursor.execute("ALTER TABLE baios_outbox DROP CONSTRAINT synthetic_outbox_outage")
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+
+    assert created.status_code == 200
+    assert created.json() == CONTRACT
+    event, = fresh.outbox_repository.get_unprocessed()
+    assert event.payload == {"contract_id": CONTRACT["contract_id"]}
+    result = audit.get_by_request_id(UUID(created.headers["X-Request-ID"]))
+    assert (result.action, result.decision, result.http_status) == ("create", "allowed", 200)
