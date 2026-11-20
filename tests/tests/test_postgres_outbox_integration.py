@@ -3,6 +3,7 @@ from datetime import date
 from queue import Queue
 from threading import Barrier, Event
 from time import monotonic, sleep
+from uuid import uuid4
 
 import pytest
 
@@ -346,8 +347,10 @@ def test_postgres_waiting_create_writes_one_contract_and_event_after_first_commi
         )
 
     valid = command_for("C-PG-FAILED-RACE")
+    valid.request_id = uuid4()
     rejected = command_for(valid.contract_id)
     rejected.customer_id = "CU-REJECTED"
+    rejected.request_id = uuid4()
     ready_to_commit = Event()
     release_commit = Event()
     waiting_pid = Queue()
@@ -356,7 +359,8 @@ def test_postgres_waiting_create_writes_one_contract_and_event_after_first_commi
 
     def pause_before_commit():
         assert first.contract_repository.get_by_id(rejected.contract_id) is not None
-        assert len(first.outbox_repository.get_unprocessed()) == 1
+        uncommitted, = first.outbox_repository.get_unprocessed()
+        assert uncommitted.request_id == rejected.request_id
         ready_to_commit.set()
         assert release_commit.wait(timeout=10)
         commit()
@@ -398,9 +402,14 @@ def test_postgres_waiting_create_writes_one_contract_and_event_after_first_commi
 
     assert created.customer == valid.customer_id
     assert vars(reader.contract_repository.get_by_id(valid.contract_id)) == vars(created)
-    assert vars(reader.create_contract_handler.handle(valid)) == vars(created)
+    replay = command_for(valid.contract_id)
+    replay.request_id = uuid4()
+    assert vars(reader.create_contract_handler.handle(replay)) == vars(created)
     message, = reader.outbox_repository.get_unprocessed()
     assert message.payload == {"contract_id": created.id}
+    assert message.request_id == valid.request_id
+    assert reader.outbox_repository.trace_request(rejected.request_id) == []
+    assert reader.outbox_repository.trace_request(replay.request_id) == []
 
 
 def test_postgres_processing_commit_failure_rolls_back_handler_and_delivery_state(postgres_url):
