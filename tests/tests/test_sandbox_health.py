@@ -111,10 +111,17 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
 
 
 @pytest.mark.postgres
-def test_readiness_rejects_missing_audit_column_even_with_current_ledger(postgres_url):
+@pytest.mark.parametrize(
+    "drop_column",
+    [
+        pytest.param("ALTER TABLE baios_access_audit DROP COLUMN http_status", id="audit-outcome"),
+        pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="outbox-request"),
+    ],
+)
+def test_readiness_rejects_missing_column_even_with_current_ledger(postgres_url, drop_column):
     container = Container(postgres_url)
     with container.database_provider.session.cursor() as cursor:
-        cursor.execute("ALTER TABLE baios_access_audit DROP COLUMN http_status")
+        cursor.execute(drop_column)
         cursor.execute("SELECT max(version) AS version FROM baios_schema_migrations")
         assert cursor.fetchone()["version"] == 5
 

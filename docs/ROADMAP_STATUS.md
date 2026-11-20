@@ -21,7 +21,9 @@
 
 در آزمون قطع ساختگی اتصال PostgreSQL، فرمان `outbox-trace` با کد خروج ۱، stdout خالی و خطای `database_unavailable` در stderr خاتمه یافت. [PR #56](https://github.com/rosaalibaba20-creator/baios-core/pull/56) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795276711) · [`0d96064`](https://github.com/rosaalibaba20-creator/baios-core/commit/0d960642a7f82e55c169f315b510913cccb9fdb9).
 
-گام فنی مستقل بعدی، آزمون خروجی محدود ردیابی هنگام خطای واقعی schema در PostgreSQL آزمایشی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+در PostgreSQL 16 آزمایشی با schema خالی، `outbox-trace` با کد خروج ۱ و stdout خالی خاتمه یافت، خطای `database_operation_failed` را در stderr گزارش کرد و جدول نسخه‌های Migration ایجاد نشد. [PR #57](https://github.com/rosaalibaba20-creator/baios-core/pull/57) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795842074) · [`69274b3`](https://github.com/rosaalibaba20-creator/baios-core/commit/69274b3dd513481629d23f79b4aeed20e6ac58a8).
+
+گام فنی مستقل بعدی، آزمون Readiness هنگام نبود ستون `request_id` در Outbox با وجود ثبت Migration ۵ در دفتر نسخه‌هاست. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
