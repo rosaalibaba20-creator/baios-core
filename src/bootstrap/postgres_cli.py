@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--message-id")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--offset", type=int)
+    parser.add_argument("--batch-size", type=int)
     args = parser.parse_args()
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
@@ -35,6 +36,12 @@ def main():
             parser.error("use --limit between 1 and 100 and --offset between 0 and 2147483647")
     elif args.limit is not None or args.offset is not None:
         parser.error("--limit and --offset are only accepted by outbox-dead-letters")
+
+    if args.batch_size is not None:
+        if args.command != "process-outbox":
+            parser.error("--batch-size is only accepted by process-outbox")
+        if not 1 <= args.batch_size <= 1000:
+            parser.error("--batch-size must be between 1 and 1000")
 
     if args.command == "db-readiness":
         database = DatabaseProvider()
@@ -78,7 +85,7 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
             summary["created_at"] = summary["created_at"].astimezone(UTC).isoformat()
         print(json.dumps(summaries))
     else:
-        count = container.outbox_processor.process_pending()
+        count = container.outbox_processor.process_pending(limit=args.batch_size)
         print(f"Processed outbox messages: {count}")
 
 

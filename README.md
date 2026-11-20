@@ -54,6 +54,10 @@ python -m bootstrap.postgres_cli outbox-status
 python -m bootstrap.postgres_cli process-outbox
 ```
 
+برای سقف گذاشتن روی تعداد پیام‌های انتخاب‌شده در یک دور Sandbox، از
+`python -m bootstrap.postgres_cli process-outbox --batch-size 100`
+استفاده کنید. پیام‌های خارج از دسته برای دور بعد می‌مانند. فرمان بدون این گزینه رفتار قبلی را دارد.
+
 برای بررسی تعداد پیام‌های هر وضعیت در PostgreSQL، دستور زیر یک خروجی JSON فقط‌خواندنی می‌دهد. وضعیت `stalled` شامل پیام‌هایی است که Worker نمی‌تواند دوباره پردازش کند و وضعیت نهایی معتبری ندارند.
 
 ```sh
