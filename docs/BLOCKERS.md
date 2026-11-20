@@ -11,6 +11,8 @@
 
 در PostgreSQL 16 آزمایشی، پس از حذف ستون `request_id` فقط در schema ایزوله و با دفتر Migration در نسخهٔ ۵، `/health/ready` پاسخ `503` و `not_ready` داد و `/health/live` پاسخ `200` داد. [PR #58](https://github.com/rosaalibaba20-creator/baios-core/pull/58) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44796357349) · [`fc34fcd`](https://github.com/rosaalibaba20-creator/baios-core/commit/fc34fcd9ceb214f0604a2567fcfce956e0f687c4).
 
-گام فنی مستقل بعدی، آزمون مسیر ارتقا از دیتابیس آزمایشی نسخهٔ ۴ است. Readiness باید پیش از `init-db` وضعیت `not_ready` بدهد و پس از Migration ۵، آماده بودن و دسترسی به صف قبلی را تأیید کند. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در هر دو مسیر دیتابیس نسخهٔ ۴ و دیتابیس بدون دفتر نسخه، Readiness پیش از `init-db` پاسخ `503` و پس از Migration ۵ پاسخ `200` داد. قرارداد ساختگی و پیام معلق قبلی با همان فراداده بازیابی شدند. [PR #60](https://github.com/rosaalibaba20-creator/baios-core/pull/60) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44797350790) · [`c361e84`](https://github.com/rosaalibaba20-creator/baios-core/commit/c361e84d30e3cd8fcab0677369de77c5539e260f).
+
+گام فنی مستقل بعدی، بررسی پایداری پیشنهاد خواندنی A1 و Audit آن پس از بازیابی منطقی PostgreSQL با دادهٔ ساختگی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.
