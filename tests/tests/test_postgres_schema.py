@@ -1,18 +1,22 @@
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from psycopg.errors import DivisionByZero
 from psycopg.types.json import Jsonb
 
 from bootstrap.container import Container
+from bootstrap.postgres_cli import main as postgres_cli
 from domains.contracts.entities.contract import Contract
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas import postgres_schema
 from infrastructure.outbox.outbox_message import OutboxMessage
 from infrastructure.security.access_audit_repository import AccessDecision
+from presentation.http_api import create_app
 
 
 pytestmark = pytest.mark.postgres
@@ -73,7 +77,20 @@ def test_migration_adopts_legacy_schema_with_existing_data(empty_postgres_url, m
             ),
         )
 
-    migrate(empty_postgres_url)
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(before, read_token="synthetic-reader", write_token="synthetic-writer")
+    with TestClient(app) as client:
+        response = client.get("/health/ready")
+        assert response.status_code == 503
+        assert response.json() == {"status": "not_ready"}
+
+        monkeypatch.setenv("BAIOS_DATABASE_URL", empty_postgres_url)
+        monkeypatch.setattr(sys, "argv", ["postgres_cli", "init-db"])
+        postgres_cli()
+
+        response = client.get("/health/ready")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready"}
 
     after = Container(empty_postgres_url)
     assert [row["version"] for row in applied_migrations(after)] == [1, 2, 3, 4, 5]
