@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from application.use_cases import insurance_renewals
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main as postgres_cli
 from domains.contracts.events.contract_created import ContractCreated
+from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 from presentation import http_api
 from presentation.http_api import create_app
@@ -83,6 +85,16 @@ def migration_history(container):
     with container.database_provider.session.cursor() as cursor:
         cursor.execute("SELECT version, applied_at FROM baios_schema_migrations ORDER BY version")
         return cursor.fetchall()
+
+
+def restore_database(source_url, target_url, archive):
+    with archive.open("wb") as output:
+        run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
+    with archive.open("rb") as input_file:
+        run_pg_client(
+            "pg_restore", target_url, "--exit-on-error", "--single-transaction",
+            "--no-owner", "--no-privileges", stdin=input_file,
+        )
 
 
 def test_logical_restore_preserves_contracts_audit_and_delivery(
@@ -154,14 +166,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert unavailable.value.code == 1
     assert json.loads(capsys.readouterr().out) == {"status": "not_ready"}
 
-    archive = tmp_path / "baios-restore.dump"
-    with archive.open("wb") as output:
-        run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
-    with archive.open("rb") as input_file:
-        run_pg_client(
-            "pg_restore", target_url, "--exit-on-error", "--single-transaction",
-            "--no-owner", "--no-privileges", stdin=input_file,
-        )
+    restore_database(source_url, target_url, tmp_path / "baios-restore.dump")
 
     with TestClient(create_app(restored)) as client:
         ready = client.get("/health/ready")
@@ -237,3 +242,75 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert restored.processed_event_repository.exists(events["pending"])
     check_trace("delivered", processed=True, attempts=1)
     check_trace("pending", processed=True, attempts=1)
+
+
+def test_logical_restore_preserves_renewal_metrics_and_pending_event(
+    backup_databases, tmp_path, monkeypatch,
+):
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([{
+        "id": "restore-operator", "kind": "user", "role": "writer", "token": "synthetic-operator",
+    }]))
+    headers = {"Authorization": "Bearer synthetic-operator"}
+    current = datetime(2026, 11, 21, 18, tzinfo=UTC)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current.astimezone(tz)
+
+    monkeypatch.setattr(insurance_renewals, "datetime", FixedDateTime)
+    expiry = "2026-11-21"
+    metrics_path = "/v1/insurance/renewals/metrics"
+    period = {"from_date": expiry, "to_date": expiry}
+    with TestClient(create_app(source)) as client:
+        for policy_id in ("RESTORE-FOLLOWED", "RESTORE-MISSED"):
+            response = client.post("/v1/insurance/policies", headers=headers, json={
+                "policy_id": policy_id, "start_date": "2026-11-01", "end_date": expiry,
+            })
+            assert response.status_code == 200
+
+        confirmation = client.post(
+            "/v1/insurance/renewals/RESTORE-FOLLOWED/follow-up", headers=headers,
+        )
+        assert confirmation.status_code == 200
+        confirmation_id = UUID(confirmation.headers["X-Request-ID"])
+        current = datetime(2026, 11, 21, 20, 30, tzinfo=UTC)
+        baseline = client.get(metrics_path, params=period, headers=headers)
+        assert baseline.status_code == 200
+        assert baseline.json() == {
+            **period, "expired_count": 2, "followed_up_on_time_count": 1,
+            "followed_up_percentage": 50,
+        }
+    pending, = source.outbox_repository.get_unprocessed()
+    assert pending.request_id == confirmation_id
+
+    restore_database(source_url, target_url, tmp_path / "insurance-restore.dump")
+    restored = Container(target_url)
+    with TestClient(create_app(restored)) as client:
+        assert client.get("/health/ready").status_code == 200
+        report = client.get(metrics_path, params=period, headers=headers)
+        assert report.status_code == 200
+        assert report.json() == baseline.json()
+
+    origin_audit = source.repository_provider.access_audit_repository
+    restored_audit = restored.repository_provider.access_audit_repository
+    baseline_id = UUID(baseline.headers["X-Request-ID"])
+    for request_id in (confirmation_id, baseline_id):
+        assert restored_audit.get_by_request_id(request_id) == origin_audit.get_by_request_id(request_id)
+    report_id = UUID(report.headers["X-Request-ID"])
+    assert report_id != baseline_id
+    report_audit = restored_audit.get_by_request_id(report_id)
+    assert (report_audit.action, report_audit.http_status) == ("renewals_metrics", 200)
+
+    restored_message, = restored.outbox_repository.get_unprocessed()
+    assert restored_message.message_id == pending.message_id
+    assert restored_message.request_id == confirmation_id
+    delivered = []
+    restored.event_bus.subscribe(RenewalFollowUpRecorded, delivered.append)
+    assert restored.outbox_processor.process_pending() == 1
+    assert Container(target_url).outbox_processor.process_pending() == 0
+    event, = delivered
+    assert (event.event_id, event.policy_id) == (pending.message_id, "RESTORE-FOLLOWED")
