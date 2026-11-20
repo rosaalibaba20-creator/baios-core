@@ -24,7 +24,9 @@ def backup_databases():
     test_url = os.getenv("BAIOS_TEST_POSTGRES_URL")
     if not test_url:
         pytest.skip("set BAIOS_TEST_POSTGRES_URL to run the PostgreSQL restore drill")
-    if not (shutil.which("pg_dump") and shutil.which("pg_restore")):
+    if not os.getenv("BAIOS_TEST_POSTGRES_CONTAINER") and not (
+        shutil.which("pg_dump") and shutil.which("pg_restore")
+    ):
         pytest.skip("install pg_dump and pg_restore to run the PostgreSQL restore drill")
 
     created = []
@@ -43,15 +45,26 @@ def backup_databases():
                 admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
-def run_pg_client(tool, url, *arguments):
+def run_pg_client(tool, url, *arguments, stdin=None, stdout=None):
     connection = conninfo_to_dict(url)
     password = connection.pop("password", None)
     env = {name: value for name, value in os.environ.items() if not name.startswith("PG")}
     if password is not None:
         env["PGPASSWORD"] = password
+    service = os.getenv("BAIOS_TEST_POSTGRES_CONTAINER")
+    if service:
+        # Match the client version to the PostgreSQL service, not the runner image.
+        command = [
+            "docker", "exec", "-i", "--env", "PGPASSWORD", service, tool,
+            "--no-password", "--username", connection["user"], "--dbname", connection["dbname"],
+        ]
+    else:
+        command = [tool, "--no-password", "--dbname", make_conninfo(**connection)]
     subprocess.run(
-        [tool, "--no-password", "--dbname", make_conninfo(**connection), *arguments],
+        [*command, *arguments],
         env=env,
+        stdin=stdin,
+        stdout=stdout,
         check=True,
         timeout=60,
     )
@@ -105,12 +118,14 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(backup_databases
     with psycopg.connect(target_url) as target:
         assert target.execute("SELECT to_regclass('baios_outbox')").fetchone() == (None,)
 
-    archive = str(tmp_path / "baios-restore.dump")
-    run_pg_client("pg_dump", source_url, "--format=custom", "--file", archive)
-    run_pg_client(
-        "pg_restore", target_url, "--exit-on-error", "--single-transaction",
-        "--no-owner", "--no-privileges", archive,
-    )
+    archive = tmp_path / "baios-restore.dump"
+    with archive.open("wb") as output:
+        run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
+    with archive.open("rb") as input_file:
+        run_pg_client(
+            "pg_restore", target_url, "--exit-on-error", "--single-transaction",
+            "--no-owner", "--no-privileges", stdin=input_file,
+        )
 
     restored = Container(target_url)
     baseline = migration_history(source)

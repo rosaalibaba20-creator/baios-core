@@ -60,6 +60,7 @@ jobs:
       - name: Run PostgreSQL tests without skips
         env:
           BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+          BAIOS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           : "${BAIOS_TEST_POSTGRES_URL:?PostgreSQL test connection URL is required}"
           python -m pytest -q -m postgres --junitxml=postgres-results.xml
