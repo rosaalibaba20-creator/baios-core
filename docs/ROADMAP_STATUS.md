@@ -1,13 +1,13 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶، انتخاب اختیاری دستهٔ محدود برای Worker Sandbox در [`5c9d6f1`](https://github.com/rosaalibaba20-creator/baios-core/commit/5c9d6f118e49d9074a194253ebf86c3dfc46b309) است. [PR #39](https://github.com/rosaalibaba20-creator/baios-core/pull/39) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44770713995) شامل ۱۲۳ تست حافظه‌ای و ۵۹ تست PostgreSQL 16 موفق بود.
+آخرین تغییر اجرایی تأییدشده در ۲۰ نوامبر ۲۰۲۶، گزارش اختیاری JSON برای دور Worker در [`f2a6da6`](https://github.com/rosaalibaba20-creator/baios-core/commit/f2a6da6ebb42937796143cc001c05673b70e84e6) است. [PR #44](https://github.com/rosaalibaba20-creator/baios-core/pull/44) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774877951) شامل ۱۲۴ تست حافظه‌ای و ۶۳ تست PostgreSQL 16 موفق بود.
 
 ## MVP رسمی
 
 | جزء | شواهد فعلی | شرط بعدی |
 | --- | --- | --- |
 | Core | `src/bootstrap`، Unit of Work، مسیر ثبت قرارداد، تست خطا و CI | قراردادهای مشترک، اجرای مسیر اصلی و پوشش خطاها و رصدپذیری در دروازهٔ MVP |
-| EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | قرارداد Retry با اثر ساختگی تأیید شد. اعتبارسنجی اتصال ارائه‌دهندهٔ واقعی منوط به تصمیم پایلوت است. فرمان‌های CLI، وضعیت، فهرست محدود و بازگرداندن یک پیام واجد شرایط به صف را ارائه می‌کنند. |
+| EventBus | `src/core/event_bus`، Dispatcher، Outbox، Retry و Dead Letter، شناسهٔ مشترک رویداد | دستهٔ محدود در حضور قفل Worker، قفل ردیف و شکست مصرف‌کننده آزموده شد. [PR #41](https://github.com/rosaalibaba20-creator/baios-core/pull/41) · [PR #42](https://github.com/rosaalibaba20-creator/baios-core/pull/42) · [PR #43](https://github.com/rosaalibaba20-creator/baios-core/pull/43) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774597754). قرارداد Retry با اثر ساختگی تأیید شد. اعتبارسنجی اتصال ارائه‌دهندهٔ واقعی منوط به تصمیم پایلوت است. فرمان‌های CLI، وضعیت، فهرست محدود و بازگرداندن یک پیام واجد شرایط به صف را ارائه می‌کنند. |
 | Contract Sandbox | `src/domains/contracts` و `src/application`، CLI ایجاد و خواندن، خطاهای کاربردی، جلوگیری از ثبت تکراری، Rollback و Outbox | بررسی چهار محور دروازهٔ MVP و مسیر HTTP در مرحلهٔ API |
 | یک دامنهٔ تجاری | Policy Context پیشنهاد فصل ۵۴ است. دامنهٔ تجاری قابل اجرا در درخت مبنا یافت نشد. | انتخاب فرایند و معیار ارزش پایلوت، سپس مسیر واقعی با دادهٔ آزمایشی |
 | API | FastAPI ایجاد و خواندن Sandbox، هویت مستقل کاربر و سرویس، مجوز نقش و Audit پایدار تصمیم و نتیجهٔ HTTP | شواهد مسیر یکپارچه در CI و ارزیابی همهٔ معیارهای دروازهٔ MVP |
@@ -19,7 +19,7 @@
 
 ## اولین اقدام باز
 
-گام فنی مستقل بعدی، آزمون هم‌زمانی دسته‌های محدود Worker با پیام قفل‌شده و بررسی پیشروی صف پس از آزادشدن قفل است. مسیر تجاری همچنان به انتخاب دامنه و معیار ارزش روزانه از سوی مالک وابسته است.
+گام فنی مستقل بعدی، تطبیق شواهد موجود Core، EventBus و API با چهار محور L4 و شناسایی معیارهای مشخص باقی‌مانده است. مسیر تجاری همچنان به انتخاب دامنه و معیار ارزش روزانه از سوی مالک وابسته است.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
@@ -72,5 +72,11 @@ Readiness قبل و پس از بازیابی با HTTP و CLI تأیید شد. [
 پس از [PR #38](https://github.com/rosaalibaba20-creator/baios-core/pull/38)، مرحلهٔ ۱۳ همچنان ۲۵ است. میانگین ۱۴ مرحله **۳۹٫۳٪** و تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44770440790).
 
 انتخاب دستهٔ محدود در [PR #39](https://github.com/rosaalibaba20-creator/baios-core/pull/39) آزموده شد. امتیاز مرحلهٔ ۵ همچنان ۷۵ است و پیشرفت کل ۳۹٫۳٪ باقی ماند. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44770713995).
+
+پس از [PR #43](https://github.com/rosaalibaba20-creator/baios-core/pull/43)، مرحلهٔ ۵ در ۷۵ باقی است. جمع امتیازها ۵۵۰ از ۱۴۰۰ و میانگین **۳۹٫۳٪** است. تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. [`cde0547`](https://github.com/rosaalibaba20-creator/baios-core/commit/cde05474a51f34240fa847315b6c34917b1d6037) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774597754).
+
+گزارش اختیاری شمار پیام‌های منتخب و نتیجهٔ تحویل در [PR #44](https://github.com/rosaalibaba20-creator/baios-core/pull/44) تأیید شد. امتیاز مرحلهٔ ۵ در ۷۵ باقی است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774877951).
+
+آزمون گزارش JSON در شکست مصرف‌کننده و صف خالی نیز در [PR #45](https://github.com/rosaalibaba20-creator/baios-core/pull/45) تأیید شد. [`4530297`](https://github.com/rosaalibaba20-creator/baios-core/commit/4530297840e115485350c4ca5ba7167c329a498e) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44775343862) شامل ۱۲۴ تست حافظه‌ای و ۶۴ تست PostgreSQL 16 موفق بود.
 
 مقیاس ثابت هر مرحله ۰ برای مستندات یا فقدان کد ادغام‌شده، ۲۵ برای بخشی از مسیر، ۵۰ برای مسیر اصلی همراه تست، ۷۵ برای مسیر انتهابه‌انتها و خطاهای اصلی با CI سبز و معیار باز، و ۱۰۰ برای همهٔ معیارهای پذیرش است.
