@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from psycopg import Error
 
 from bootstrap.container import Container
+from domains.contracts.events.contract_created import ContractCreated
 from presentation.http_api import create_app
 
 
@@ -92,19 +93,70 @@ def test_http_create_read_and_error_mapping(caplog):
 
 
 @pytest.mark.postgres
-def test_http_replay_and_read_through_postgres(postgres_url):
-    with client_for(Container(postgres_url)) as client:
-        for _ in range(2):
-            response = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monkeypatch, caplog):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([USER, WRITING_SERVICE]))
+    user_headers = {"Authorization": "Bearer " + USER["token"]}
+    service_headers = {"Authorization": "Bearer " + WRITING_SERVICE["token"]}
+    with TestClient(create_app(Container(postgres_url))) as client:
+        rejected = client.post("/v1/contracts", json=CONTRACT, headers=user_headers)
+        assert rejected.status_code == 403
+        assert Container(postgres_url).outbox_repository.get_status_counts()["pending"] == 0
+        created = client.post("/v1/contracts", json=CONTRACT, headers=service_headers)
+        repeated = client.post("/v1/contracts", json=CONTRACT, headers=service_headers)
+        for response in (created, repeated):
             assert response.status_code == 200
             assert response.json() == CONTRACT
 
-    fresh = Container(postgres_url)
-    with client_for(fresh) as client:
-        assert client.get("/v1/contracts", params=LOOKUP, headers=READER).json() == CONTRACT
-
-    pending, = fresh.outbox_repository.get_unprocessed()
+    worker = Container(postgres_url)
+    pending, = worker.outbox_repository.get_unprocessed()
     assert pending.payload == {"contract_id": CONTRACT["contract_id"]}
+    assert worker.outbox_repository.get_status_counts()["pending"] == 1
+
+    def temporarily_unavailable(_event):
+        raise Error("synthetic consumer outage")
+
+    worker.bus.subscribe(ContractCreated, temporarily_unavailable)
+    assert worker.outbox_processor.process_pending() == 0
+    restarted = Container(postgres_url)
+    assert restarted.outbox_repository.get_status_counts()["retry"] == 1
+    observed = []
+    restarted.bus.subscribe(ContractCreated, observed.append)
+    assert restarted.outbox_processor.process_pending() == 1
+    assert [(event.event_id, event.occurred_at) for event in observed] == [
+        (pending.message_id, pending.created_at)
+    ]
+
+    fresh = Container(postgres_url)
+    with TestClient(create_app(fresh)) as client:
+        read = client.get("/v1/contracts", params=LOOKUP, headers=user_headers)
+    assert read.status_code == 200
+    assert read.json() == CONTRACT
+    assert fresh.outbox_processor.process_pending() == 0
+    assert fresh.outbox_repository.get_status_counts() == {
+        "pending": 0,
+        "retry": 0,
+        "processed": 1,
+        "dead_letter": 0,
+        "stalled": 0,
+    }
+    assert fresh.processed_event_repository.exists(pending.message_id)
+    assert fresh.outbox_repository.get_by_id(pending.message_id).attempt_count == 2
+    audit = fresh.repository_provider.access_audit_repository
+    expected = (
+        (rejected, USER, "forbidden", None),
+        (created, WRITING_SERVICE, "allowed", 200),
+        (repeated, WRITING_SERVICE, "allowed", 200),
+        (read, USER, "allowed", 200),
+    )
+    request_ids = {UUID(response.headers["X-Request-ID"]) for response, *_ in expected}
+    assert len(request_ids) == len(expected)
+    for response, actor, decision, code in expected:
+        record = audit.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (record.actor_id, record.actor_kind, record.decision, record.http_status) == (
+            actor["id"], actor["kind"], decision, code,
+        )
+        assert actor["token"] not in repr(record)
+        assert actor["token"] not in caplog.text
 
 
 @pytest.mark.postgres
