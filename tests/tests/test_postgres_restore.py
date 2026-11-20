@@ -178,9 +178,29 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert restored.processed_event_repository.exists(events["delivered"])
     assert not restored.processed_event_repository.exists(events["pending"])
 
+    def check_trace(label, *, processed, attempts):
+        capsys.readouterr()
+        monkeypatch.setattr(
+            sys, "argv",
+            ["postgres_cli", "outbox-trace", "--request-id", str(audit_ids[label])],
+        )
+        postgres_cli()
+        output = capsys.readouterr()
+        assert output.err == ""
+        assert json.loads(output.out) == [{
+            "message_id": events[label],
+            "processed": processed,
+            "dead_letter": False,
+            "attempt_count": attempts,
+        }]
+
+    check_trace("delivered", processed=True, attempts=1)
+    check_trace("pending", processed=False, attempts=0)
     received = []
     restored.bus.subscribe(ContractCreated, received.append)
     assert restored.outbox_processor.process_pending() == 1
     assert [event.event_id for event in received] == [events["pending"]]
     assert Container(target_url).outbox_processor.process_pending() == 0
     assert restored.processed_event_repository.exists(events["pending"])
+    check_trace("delivered", processed=True, attempts=1)
+    check_trace("pending", processed=True, attempts=1)
