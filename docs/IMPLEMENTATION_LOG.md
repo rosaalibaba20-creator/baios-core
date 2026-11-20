@@ -2,6 +2,8 @@
 
 ## ۲۱ نوامبر ۲۰۲۶، بازیابی آزمایشگاهی گزارش بیمه
 
+- ادغام روی رأس `6daa634` پس از تأیید اصلاح Readiness و اجرای تازهٔ CI انجام شد. در CI شاخهٔ PR و main، ۱۳۲ تست حافظه‌ای و ۸۷ تست PostgreSQL 16 بدون skip موفق بودند. گام بعدی، تأیید پوشش تاریخ انقضا و سوابق پیگیری خط مبنا با مسئول پیگیری و تصمیم مالک دربارهٔ دادهٔ مجاز و اجرای پایلوت است. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44821090092) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44837784208) · [`acb4757`](https://github.com/rosaalibaba20-creator/baios-core/commit/acb475757b2570998efe55925fbd8cd09109c606)
+
 - در اجرای محلی PostgreSQL 16.2، گزارش بازهٔ پایان‌یافته پس از بازیابی منطقی همان دو انقضا و یک پیگیری به‌موقع را نشان داد. Audit مبدأ و شناسهٔ درخواست رویداد بازیابی شدند. Worker رویداد معلق را برای مشترک ساختگی یک بار تحویل داد. اجرای اولیه ۲۱۶ تست موفق داشت. پس از اعمال اصلاح Readiness از main، کل مجموعهٔ ترکیبی ۲۱۹ تست موفق روی PostgreSQL 16.2 و ۱۳۲ تست موفق در اجرای حافظه‌ای داشت.
 
 ## ۲۱ نوامبر ۲۰۲۶، آزمون سرتاسری گزارش تمدید
@@ -203,6 +205,6 @@
 ## ۲۱ نوامبر ۲۰۲۶، سازگاری نوع‌های زمانی بیمه در Readiness
 
 - با دفتر Migration در نسخهٔ ۶، تغییر ساختگی نوع ستون پیگیری به زمان بدون منطقهٔ زمانی قبلاً از Readiness عبور می‌کرد. تغییر فعلی در PostgreSQL 16.2 سه حالت ناسازگاری تاریخ شروع، تاریخ پایان و زمان پیگیری را با پاسخ ۵۰۳ HTTP و کد خروج ۱ CLI رد کرد. Liveness پاسخ ۲۰۰ داد.
-- اجرای محلی ۲۱۸ تست موفق روی PostgreSQL 16.2 و ۱۳۲ تست موفق در مجموعهٔ حافظه‌ای داشت. ادغام آزمون بازیابی، با وجود ثبت موفق هر دو job شاخه، در بازبینی خودکار متوقف شد. اصلاح Readiness روی main با ۱۳۲ تست حافظه‌ای و ۸۶ تست PostgreSQL 16 موفق تأیید شد. [PR #73](https://github.com/rosaalibaba20-creator/baios-core/pull/73) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820780809) · [`4fff920`](https://github.com/rosaalibaba20-creator/baios-core/commit/4fff9200e66f0f8c51119f797ff6fc1051ad8643) گام بعدی، بررسی CI در رأس تازهٔ PR بازیابی است. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70)
+- اجرای محلی ۲۱۸ تست موفق روی PostgreSQL 16.2 و ۱۳۲ تست موفق در مجموعهٔ حافظه‌ای داشت. ادغام آزمون بازیابی، با وجود ثبت موفق هر دو job شاخه، در بازبینی خودکار متوقف شد. اصلاح Readiness روی main با ۱۳۲ تست حافظه‌ای و ۸۶ تست PostgreSQL 16 موفق تأیید شد. [PR #73](https://github.com/rosaalibaba20-creator/baios-core/pull/73) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820780809) · [`4fff920`](https://github.com/rosaalibaba20-creator/baios-core/commit/4fff9200e66f0f8c51119f797ff6fc1051ad8643) نتیجهٔ بازبینی و ادغام نهایی PR بازیابی در بالای همین دفتر ثبت شد. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70)
 
 برای هر اقدام بعدی نتیجهٔ آزمون، شناسهٔ PR و کامیت، معیار پذیرش، وضعیت CI و اولین کار باقی‌مانده را ثبت کنید.

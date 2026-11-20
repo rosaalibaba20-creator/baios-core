@@ -2,7 +2,6 @@
 
 | مورد | اثر | اقدام بعدی |
 | --- | --- | --- |
-| ادغام آزمون بازیابی بیمه | بازبینی خودکار ادغام را متوقف کرد. GitHub نتیجهٔ موفق هر دو job را ثبت کرد. ناسازگاری نوع زمان پیگیری که بازبینی ذکر کرد در PostgreSQL آزمایشی بازتولید شد. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70) | اصلاح Readiness روی main تأیید شد. [PR #73](https://github.com/rosaalibaba20-creator/baios-core/pull/73) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820780809) · [`4fff920`](https://github.com/rosaalibaba20-creator/baios-core/commit/4fff9200e66f0f8c51119f797ff6fc1051ad8643) وضعیت PR بازیابی با مبنای تازه و CI دقیق بازبینی شود. |
 | سنجش ارزش روزانه | مالک پیگیری تمدید بیمه‌نامه و درصد پیگیری پیش از انقضا را تأیید کرد. | پس از تأیید استفاده از دادهٔ واقعی، خط مبنا با مسئول پیگیری ثبت و نتیجهٔ پایلوت مقایسه شود. |
 | مجوز استقرار و دادهٔ واقعی | آزمون توسعه و CI با دادهٔ ساختگی انجام می‌شود. استقرار عملیاتی و انتقال دادهٔ مشتری به تأیید مالک نیاز دارد. | مسیر محلی و CI را تکمیل کنید و شواهد دروازهٔ استقرار را ثبت کنید. |
 
@@ -31,3 +30,5 @@
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.
 
 آزمون ساختگی ثبت و تأیید تا گزارش بازهٔ بسته در main موفق شد. سنجش میدانی به تأیید پوشش داده و مجوز پایلوت وابسته است. [PR #71](https://github.com/rosaalibaba20-creator/baios-core/pull/71) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44819576209) · [`b886523`](https://github.com/rosaalibaba20-creator/baios-core/commit/b8865238478d8428b7cf07564d9afb36ac05cfe1)
+
+مانع موقت ادغام آزمون بازیابی با اصلاح نوع‌های زمانی Readiness و تأیید CI روی رأس تازه و main رفع شد. سنجش واقعی همچنان به تصمیم مالک و تأیید پوشش داده نیاز دارد. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44821090092) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44837784208) · [`acb4757`](https://github.com/rosaalibaba20-creator/baios-core/commit/acb475757b2570998efe55925fbd8cd09109c606)
