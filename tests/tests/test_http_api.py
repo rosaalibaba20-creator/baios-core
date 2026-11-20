@@ -1,3 +1,4 @@
+import json
 import logging
 from uuid import UUID
 
@@ -168,6 +169,86 @@ def test_http_access_decisions_are_retrievable_from_a_fresh_container(postgres_u
             "actor_role": actor,
             "decision": decision,
             "occurred_at": record.occurred_at,
+            "actor_id": None,
+            "actor_kind": None,
         }
         assert record.occurred_at.utcoffset() is not None
     assert len(request_ids) == len(expected)
+
+
+USER = {"id": "test-user", "kind": "user", "role": "reader", "token": "synthetic-user-key"}
+SERVICE = {
+    "id": "test-service", "kind": "service", "role": "reader", "token": "synthetic-service-key"
+}
+WRITING_SERVICE = {**SERVICE, "role": "writer"}
+
+
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def test_independent_identities_and_revocation(backend, request, monkeypatch, caplog):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    def configure(*entries):
+        monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(entries))
+        return TestClient(create_app(container))
+
+    def headers(identity):
+        return {"Authorization": "Bearer " + identity["token"], "X-Actor-ID": "forged-id"}
+
+    monkeypatch.setenv("BAIOS_SANDBOX_READ_TOKEN", READ_TOKEN)
+    caplog.set_level(logging.INFO, logger="presentation.http_api")
+    with configure(WRITING_SERVICE) as client:
+        created = client.post("/v1/contracts", json=CONTRACT, headers=headers(WRITING_SERVICE))
+
+    with configure(USER, SERVICE) as client:
+        user = client.get("/v1/contracts", params=LOOKUP, headers=headers(USER))
+        service = client.get("/v1/contracts", params=LOOKUP, headers=headers(SERVICE))
+        forbidden = client.post("/v1/contracts", json=CONTRACT, headers=headers(USER))
+        legacy = client.get("/v1/contracts", params=LOOKUP, headers=READER)
+
+    with configure(SERVICE) as client:
+        revoked = client.get("/v1/contracts", params=LOOKUP, headers=headers(USER))
+        unaffected = client.get("/v1/contracts", params=LOOKUP, headers=headers(SERVICE))
+
+    fresh = Container(url) if url else container
+    repository = fresh.repository_provider.access_audit_repository
+    expected = (
+        (created, 200, WRITING_SERVICE, "allowed"),
+        (user, 200, USER, "allowed"),
+        (service, 200, SERVICE, "allowed"),
+        (forbidden, 403, USER, "forbidden"),
+        (legacy, 401, None, "unauthenticated"),
+        (revoked, 401, None, "unauthenticated"),
+        (unaffected, 200, SERVICE, "allowed"),
+    )
+    for response, code, identity, decision in expected:
+        assert response.status_code == code
+        record = repository.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (record.actor_id, record.actor_kind, record.actor_role, record.decision) == (
+            identity["id"] if identity else None,
+            identity["kind"] if identity else None,
+            identity["role"] if identity else None,
+            decision,
+        )
+        for token in (USER["token"], SERVICE["token"], READ_TOKEN):
+            assert token not in repr(record)
+            assert token not in response.text
+            assert token not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [],
+        [USER, {**SERVICE, "id": USER["id"]}],
+        [USER, {**SERVICE, "token": USER["token"]}],
+        [{**USER, "role": "admin"}],
+        [{**USER, "token": "contains spaces"}],
+    ],
+)
+def test_invalid_identity_configuration_fails_closed(entries, monkeypatch):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(entries))
+    monkeypatch.setenv("BAIOS_SANDBOX_READ_TOKEN", READ_TOKEN)
+    monkeypatch.setenv("BAIOS_SANDBOX_WRITE_TOKEN", WRITE_TOKEN)
+    with pytest.raises(RuntimeError) as error:
+        create_app(Container(backend="memory"))
+    assert USER["token"] not in str(error.value)

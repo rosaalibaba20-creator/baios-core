@@ -12,6 +12,8 @@ class AccessDecision:
     actor_role: str | None
     decision: str
     occurred_at: datetime
+    actor_id: str | None = None
+    actor_kind: str | None = None
 
 
 class InMemoryAccessAuditRepository:
@@ -36,8 +38,8 @@ class PostgresAccessAuditRepository:
             cursor.execute(
                 """
                 INSERT INTO baios_access_audit
-                    (request_id, action, actor_role, decision, occurred_at)
-                VALUES (%s, %s, %s, %s, %s)
+                    (request_id, action, actor_role, decision, occurred_at, actor_id, actor_kind)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 astuple(decision),
             )
@@ -46,7 +48,7 @@ class PostgresAccessAuditRepository:
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT request_id, action, actor_role, decision, occurred_at
+                SELECT request_id, action, actor_role, decision, occurred_at, actor_id, actor_kind
                 FROM baios_access_audit
                 WHERE request_id = %s
                 """,
