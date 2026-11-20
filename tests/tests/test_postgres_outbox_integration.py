@@ -455,6 +455,66 @@ def test_postgres_processing_commit_failure_rolls_back_handler_and_delivery_stat
         assert cursor.fetchall() == [{"event_id": pending.message_id}]
 
 
+def test_postgres_retry_reuses_id_after_independent_effect_commits(postgres_url, monkeypatch):
+    worker = Container(postgres_url)
+    contract = worker.create_contract_handler.handle(command_for("C-PG-INDEPENDENT-EFFECT"))
+    pending, = worker.outbox_repository.get_unprocessed()
+    session = worker.database_provider.session
+    provider_connection = session.connection
+    with provider_connection.connect(autocommit=True) as provider:
+        provider.execute(
+            "CREATE TABLE synthetic_effect_receipts (event_id text PRIMARY KEY, contract_id text)"
+        )
+
+    attempted = []
+    applied = []
+
+    def perform_effect(event):
+        attempted.append(event.event_id)
+        # Model a provider whose receipt is committed outside the worker transaction.
+        with provider_connection.connect(autocommit=True) as provider:
+            receipt = provider.execute(
+                """
+                INSERT INTO synthetic_effect_receipts (event_id, contract_id)
+                VALUES (%s, %s)
+                ON CONFLICT (event_id) DO NOTHING
+                RETURNING event_id
+                """,
+                (event.event_id, event.contract_id),
+            ).fetchone()
+        if receipt is not None:
+            applied.append(receipt["event_id"])
+
+    def fail_to_record_delivery(_event_id):
+        with session.cursor() as cursor:
+            cursor.execute("SELECT 1 / 0")
+
+    monkeypatch.setattr(worker.processed_event_repository, "mark_processed", fail_to_record_delivery)
+    worker.bus.subscribe(ContractCreated, perform_effect)
+    assert worker.outbox_processor.process_pending() == 0
+
+    restarted = Container(postgres_url)
+    retry = restarted.outbox_repository.get_by_id(pending.message_id)
+    assert retry.attempt_count == 1
+    assert retry.processed_at is None
+    assert not restarted.processed_event_repository.exists(pending.message_id)
+    assert attempted == applied == [pending.message_id]
+
+    restarted.bus.subscribe(ContractCreated, perform_effect)
+    assert restarted.outbox_processor.process_pending() == 1
+    assert restarted.outbox_processor.process_pending() == 0
+    delivered = restarted.outbox_repository.get_by_id(pending.message_id)
+    assert delivered.attempt_count == 2
+    assert delivered.is_processed()
+    assert restarted.processed_event_repository.exists(pending.message_id)
+    assert attempted == [pending.message_id, pending.message_id]
+    assert applied == [pending.message_id]
+    with provider_connection.connect() as provider:
+        assert provider.execute("SELECT * FROM synthetic_effect_receipts").fetchall() == [
+            {"event_id": pending.message_id, "contract_id": contract.id}
+        ]
+
+
 def test_postgres_retry_and_dead_letter_state_are_durable(postgres_url):
     writer = Container(postgres_url)
     writer.create_contract_handler.handle(command_for("C-PG-RETRY"))
