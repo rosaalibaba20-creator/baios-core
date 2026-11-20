@@ -1,4 +1,4 @@
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -14,6 +14,7 @@ class AccessDecision:
     occurred_at: datetime
     actor_id: str | None = None
     actor_kind: str | None = None
+    http_status: int | None = None
 
 
 class InMemoryAccessAuditRepository:
@@ -23,6 +24,12 @@ class InMemoryAccessAuditRepository:
     def record(self, decision: AccessDecision) -> None:
         with self.store.table("access_audit") as records:
             records[decision.request_id] = decision
+
+    def record_outcome(self, request_id: UUID, http_status: int) -> None:
+        with self.store.table("access_audit") as records:
+            record = records.get(request_id)
+            if record and record.decision == "allowed" and record.http_status is None:
+                records[request_id] = replace(record, http_status=http_status)
 
     def get_by_request_id(self, request_id: UUID) -> AccessDecision | None:
         with self.store.table("access_audit") as records:
@@ -41,14 +48,33 @@ class PostgresAccessAuditRepository:
                     (request_id, action, actor_role, decision, occurred_at, actor_id, actor_kind)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                astuple(decision),
+                (
+                    decision.request_id,
+                    decision.action,
+                    decision.actor_role,
+                    decision.decision,
+                    decision.occurred_at,
+                    decision.actor_id,
+                    decision.actor_kind,
+                ),
+            )
+
+    def record_outcome(self, request_id: UUID, http_status: int) -> None:
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE baios_access_audit SET http_status = %s
+                WHERE request_id = %s AND decision = 'allowed' AND http_status IS NULL
+                """,
+                (http_status, request_id),
             )
 
     def get_by_request_id(self, request_id: UUID) -> AccessDecision | None:
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT request_id, action, actor_role, decision, occurred_at, actor_id, actor_kind
+                SELECT request_id, action, actor_role, decision, occurred_at,
+                       actor_id, actor_kind, http_status
                 FROM baios_access_audit
                 WHERE request_id = %s
                 """,

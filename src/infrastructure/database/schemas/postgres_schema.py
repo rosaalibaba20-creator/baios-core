@@ -53,7 +53,16 @@ _AUDIT_IDENTITIES = (
     "ALTER TABLE baios_access_audit ADD COLUMN actor_id text, ADD COLUMN actor_kind text",
 )
 
-_MIGRATIONS = ((1, STATEMENTS), (2, _ACCESS_AUDIT_SCHEMA), (3, _AUDIT_IDENTITIES))
+_AUDIT_OUTCOMES = (
+    "ALTER TABLE baios_access_audit ADD COLUMN http_status smallint",
+)
+
+_MIGRATIONS = (
+    (1, STATEMENTS),
+    (2, _ACCESS_AUDIT_SCHEMA),
+    (3, _AUDIT_IDENTITIES),
+    (4, _AUDIT_OUTCOMES),
+)
 
 
 def initialize_postgres_schema(session):

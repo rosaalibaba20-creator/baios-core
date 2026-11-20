@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -74,10 +75,31 @@ def create_app(
     app = FastAPI(title="BAIOS Contract Sandbox")
     bearer = HTTPBearer(auto_error=False)
 
+    async def record_outcome(request: Request, http_status: int) -> None:
+        if not getattr(request.state, "sandbox_access_recorded", False):
+            return
+        try:
+            await run_in_threadpool(
+                container.repository_provider.access_audit_repository.record_outcome,
+                request.state.request_id,
+                http_status,
+            )
+        except Error:
+            logger.error(
+                "Sandbox audit outcome write failed request_id=%s status=%s",
+                request.state.request_id,
+                http_status,
+            )
+
     @app.middleware("http")
     async def correlate_request(request: Request, call_next):
         request.state.request_id = uuid4()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            await record_outcome(request, 500)
+            raise
+        await record_outcome(request, response.status_code)
         response.headers["X-Request-ID"] = str(request.state.request_id)
         return response
 
@@ -104,6 +126,8 @@ def create_app(
             )
             if decision == "allowed":
                 raise HTTPException(503, detail="audit_unavailable") from error
+        else:
+            request.state.sandbox_access_recorded = decision == "allowed"
 
     def authenticate(
         request: Request,

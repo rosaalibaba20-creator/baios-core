@@ -116,6 +116,10 @@ def test_http_database_failure_has_no_private_details(postgres_url):
         response = client.get("/v1/contracts", params=LOOKUP, headers=READER)
     assert response.status_code == 503
     assert response.json() == {"detail": "database_unavailable"}
+    record = Container(postgres_url).repository_provider.access_audit_repository.get_by_request_id(
+        UUID(response.headers["X-Request-ID"])
+    )
+    assert (record.decision, record.http_status) == ("allowed", 503)
 
 
 def test_http_audit_failure_denies_new_business_actions(monkeypatch, caplog):
@@ -171,6 +175,7 @@ def test_http_access_decisions_are_retrievable_from_a_fresh_container(postgres_u
             "occurred_at": record.occurred_at,
             "actor_id": None,
             "actor_kind": None,
+            "http_status": code if decision == "allowed" else None,
         }
         assert record.occurred_at.utcoffset() is not None
     assert len(request_ids) == len(expected)
@@ -252,3 +257,53 @@ def test_invalid_identity_configuration_fails_closed(entries, monkeypatch):
     with pytest.raises(RuntimeError) as error:
         create_app(Container(backend="memory"))
     assert USER["token"] not in str(error.value)
+
+
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def test_audit_keeps_authorization_and_operation_outcome(backend, request):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    with client_for(container) as client:
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        conflicted = client.post("/v1/contracts", json={**CONTRACT, "title": "Changed"}, headers=WRITER)
+        missing = client.get("/v1/contracts", params={"contract_id": "MISSING"}, headers=READER)
+        invalid = client.post("/v1/contracts", json={**CONTRACT, "unexpected": "private"}, headers=WRITER)
+        forbidden = client.post("/v1/contracts", json=CONTRACT, headers=READER)
+
+    fresh = Container(url) if url else container
+    audit = fresh.repository_provider.access_audit_repository
+    for response, code in ((created, 200), (conflicted, 409), (missing, 404), (invalid, 422)):
+        assert response.status_code == code
+        request_id = UUID(response.headers["X-Request-ID"])
+        audit.record_outcome(request_id, 500)
+        entry = audit.get_by_request_id(request_id)
+        assert (entry.decision, entry.http_status) == ("allowed", code)
+
+    assert forbidden.status_code == 403
+    request_id = UUID(forbidden.headers["X-Request-ID"])
+    audit.record_outcome(request_id, 500)
+    entry = audit.get_by_request_id(request_id)
+    assert (entry.decision, entry.http_status) == ("forbidden", None)
+
+
+def test_failed_audit_outcome_keeps_business_result(monkeypatch, caplog):
+    container = Container(backend="memory")
+    audit = container.repository_provider.access_audit_repository
+
+    def unavailable(_request_id, _http_status):
+        raise Error("private database detail")
+
+    monkeypatch.setattr(audit, "record_outcome", unavailable)
+    with client_for(container) as client:
+        response = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+
+    assert response.status_code == 200
+    assert response.json() == CONTRACT
+    assert container.get_contract_use_case.execute(CONTRACT["contract_id"]) is not None
+    request_id = UUID(response.headers["X-Request-ID"])
+    record = audit.get_by_request_id(request_id)
+    assert (record.decision, record.http_status) == ("allowed", None)
+    assert f"Sandbox audit outcome write failed request_id={request_id} status=200" in caplog.text
+    assert "private database detail" not in caplog.text
+    assert WRITE_TOKEN not in caplog.text
+    assert CONTRACT["contract_id"] not in caplog.text
