@@ -54,9 +54,12 @@ def test_a1_recommendation_uses_read_access_and_does_not_mutate_contract(backend
     assert result.status_code == 200
     assert read.status_code == 200
     body = result.json()
-    assert set(body) == {"as_of", "recommendation"}
-    assert today <= date.fromisoformat(body["as_of"]) <= datetime.now(UTC).date()
+    assert set(body) == {"as_of", "recommendation", "reason", "days_until_end"}
+    as_of = date.fromisoformat(body["as_of"])
+    assert today <= as_of <= datetime.now(UTC).date()
     assert body["recommendation"] == "review_renewal"
+    assert body["reason"] == "within_renewal_window"
+    assert body["days_until_end"] == (date.fromisoformat(contract["end_date"]) - as_of).days
     after = container.get_contract_use_case.execute(contract["contract_id"])
     assert vars(after) == before
     assert [vars(event) for event in container.outbox_repository.get_unprocessed()] == events
