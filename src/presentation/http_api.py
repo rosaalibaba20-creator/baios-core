@@ -18,7 +18,8 @@ from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
 from application.use_cases.recommend_contract_follow_up import (
     FollowUp,
-    recommend_contract_follow_up,
+    FollowUpReason,
+    assess_contract_follow_up,
 )
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
@@ -46,6 +47,8 @@ class ContractResponse(BaseModel):
 class ContractFollowUpResponse(BaseModel):
     as_of: date
     recommendation: FollowUp
+    reason: FollowUpReason
+    days_until_end: int | None
 
 
 class CreateContractRequest(ContractResponse):
@@ -220,9 +223,12 @@ def create_app(
         if contract is None:
             raise HTTPException(404, detail="contract_not_found")
         as_of = datetime.now(UTC).date()
+        decision = assess_contract_follow_up(contract, as_of=as_of)
         return ContractFollowUpResponse(
             as_of=as_of,
-            recommendation=recommend_contract_follow_up(contract, as_of=as_of),
+            recommendation=decision.recommendation,
+            reason=decision.reason,
+            days_until_end=decision.days_until_end,
         )
 
     return app
