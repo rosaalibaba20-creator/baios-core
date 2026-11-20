@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
@@ -164,3 +165,64 @@ def test_concurrent_human_confirmations_keep_first_actor_and_one_outbox_message(
     assert first == second
     message, = container.outbox_repository.get_unprocessed()
     assert message.request_id == request_ids[first.followed_up_by]
+
+
+def test_renewal_metrics_counts_a_closed_expiry_cohort_in_tehran(backend):
+    first = backend()
+    start, end = TODAY - timedelta(days=2), TODAY - timedelta(days=1)
+    boundary = datetime(2026, 11, 20, 20, 30, tzinfo=UTC)
+    entries = (
+        ("BEFORE-RANGE", start - timedelta(days=1), boundary - timedelta(days=2)),
+        ("FIRST-DAY", start, boundary - timedelta(days=1, seconds=1)),
+        ("LAST-DAY", end, boundary - timedelta(seconds=1)),
+        ("AFTER-MIDNIGHT", end, boundary),
+        ("NO-FOLLOW-UP", end, None),
+        ("STILL-ACTIVE", TODAY, None),
+    )
+    repository = first.repository_provider.insurance_policy_repository
+    for policy_id, expiry, confirmed_at in entries:
+        policy = first.insurance_renewals.register(Policy(policy_id, expiry - timedelta(days=3), expiry))
+        if confirmed_at is not None:
+            repository.save_follow_up(
+                replace(policy, followed_up_at=confirmed_at, followed_up_by="operator"),
+            )
+
+    fresh = backend()
+    path = DAILY + "/metrics"
+    params = {"from_date": start.isoformat(), "to_date": end.isoformat()}
+    with TestClient(create_app(fresh)) as client:
+        assert client.get(path, params=params).status_code == 401
+        response = client.get(path, params=params, headers=READER)
+        assert response.status_code == 200
+        assert response.json() == {
+            **params,
+            "expired_count": 4,
+            "followed_up_on_time_count": 2,
+            "followed_up_percentage": 50,
+        }
+
+        empty_day = (start - timedelta(days=2)).isoformat()
+        empty = client.get(
+            path, params={"from_date": empty_day, "to_date": empty_day}, headers=READER,
+        )
+        assert empty.status_code == 200
+        assert empty.json() == {
+            "from_date": empty_day,
+            "to_date": empty_day,
+            "expired_count": 0,
+            "followed_up_on_time_count": 0,
+            "followed_up_percentage": None,
+        }
+        for invalid in (
+            {"from_date": end.isoformat(), "to_date": start.isoformat()},
+            {"from_date": start.isoformat(), "to_date": TODAY.isoformat()},
+        ):
+            denied = client.get(path, params=invalid, headers=READER)
+            assert denied.status_code == 422
+            assert denied.json() == {"detail": "invalid_renewal_metrics_period"}
+
+    assert fresh.outbox_repository.get_unprocessed() == []
+    audit = fresh.repository_provider.access_audit_repository.get_by_request_id(
+        UUID(response.headers["X-Request-ID"]),
+    )
+    assert (audit.action, audit.actor_id, audit.http_status) == ("renewals_metrics", "reader", 200)
