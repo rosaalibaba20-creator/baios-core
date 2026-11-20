@@ -40,6 +40,8 @@ python -m bootstrap.postgres_cli outbox-status
 `python -m bootstrap.postgres_cli outbox-dead-letters --limit 20 --offset 0`
 را اجرا کنید. خروجی JSON فقط شناسه، زمان ایجاد و شمار و سقف تلاش را دارد. ترتیب از قدیمی‌ترین پیام است.
 
+خطاهای PostgreSQL در `init-db` و فرمان‌های بررسی یا بازصف Outbox با کد خروج ۱ و یک کد خطا در stderr گزارش می‌شوند. `database_not_configured` به تنظیم نشانی، `database_unavailable` به بررسی دسترسی، و `database_operation_failed` به بررسی schema یا عملیات نیاز دارد. جزئیات اتصال و خطای خام در خروجی قرار نمی‌گیرند.
+
 فرمان‌های قرارداد خروجی موفق را به‌صورت JSON می‌دهند. خطاهای دیتابیس (۱)، اعتبارسنجی (۲)، شناسهٔ ناشناخته (۳) و تعارض (۴) کد خروج جداگانه دارند.
 
 برای خواندن یک قرارداد ثبت‌شده، از `container.get_contract_use_case.execute(contract_id)` استفاده کنید. این مسیر در هر دو backend فعال است و برای شناسهٔ ناشناخته `None` برمی‌گرداند.
