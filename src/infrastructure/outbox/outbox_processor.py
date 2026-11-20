@@ -1,3 +1,4 @@
+from itertools import islice
 from threading import RLock
 
 from domains.contracts.events.contract_created import ContractCreated
@@ -17,13 +18,14 @@ class OutboxProcessor:
         self.unit_of_work = unit_of_work
         self._lock = RLock()
 
-    def process_pending(self):
+    def process_pending(self, *, limit: int | None = None):
+        if limit is not None and limit <= 0:
+            raise ValueError("Outbox batch size must be positive")
         if self.unit_of_work is None:
-            message_ids = (
-                message.message_id for message in self.repository.get_unprocessed()
-            )
+            messages = islice(self.repository.get_unprocessed(), limit)
+            message_ids = (message.message_id for message in messages)
         else:
-            message_ids = self.repository.get_pending_ids()
+            message_ids = self.repository.get_pending_ids(limit=limit)
 
         return sum(self.process_message(message_id) for message_id in message_ids)
 

@@ -97,14 +97,16 @@ class PostgresOutboxRepository:
             counts.update((row["status"], row["total"]) for row in cursor)
         return counts
 
-    def get_pending_ids(self):
+    def get_pending_ids(self, *, limit: int | None = None):
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT message_id FROM baios_outbox
                 WHERE NOT processed AND NOT dead_letter AND attempt_count < max_attempts
                 ORDER BY created_at, message_id
-                """
+                LIMIT %s
+                """,
+                (limit,),
             )
             return [row["message_id"] for row in cursor]
 
