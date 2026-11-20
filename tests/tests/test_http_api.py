@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from psycopg import Error
 
 from bootstrap.container import Container
+from domains.contracts.entities.contract import Contract
 from domains.contracts.events.contract_created import ContractCreated
 from presentation.http_api import create_app
 
@@ -76,6 +77,60 @@ def test_a1_recommendation_uses_read_access_and_does_not_mutate_contract(backend
         assert (entry.action, entry.actor_role, entry.decision, entry.http_status) == (
             action, role, decision, code,
         )
+
+
+@pytest.mark.postgres
+def test_a1_legacy_invalid_dates_return_manual_review_without_echo(postgres_url):
+    container = Container(postgres_url)
+    invalid_date = "synthetic-invalid-date"
+    now = datetime.now(UTC)
+    stored = Contract.from_storage(
+        contract_id=CONTRACT["contract_id"],
+        title=CONTRACT["title"],
+        start_date=CONTRACT["start_date"],
+        end_date=invalid_date,
+        customer=CONTRACT["customer_id"],
+        created_at=now,
+        updated_at=now,
+    )
+    container.contract_repository.save(stored)
+    with client_for(container) as client:
+        response = client.get("/v1/contracts/recommendations", params=LOOKUP, headers=READER)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"as_of", "recommendation", "reason", "days_until_end"}
+    assert (body["recommendation"], body["reason"], body["days_until_end"]) == (
+        "check_dates", "invalid_date", None,
+    )
+    assert invalid_date not in response.text
+    fresh = Container(postgres_url)
+    assert vars(fresh.contract_repository.get_by_id(stored.id)) == vars(stored)
+    assert fresh.outbox_repository.get_unprocessed() == []
+    entry = fresh.repository_provider.access_audit_repository.get_by_request_id(
+        UUID(response.headers["X-Request-ID"])
+    )
+    assert (entry.action, entry.decision, entry.http_status) == ("recommend", "allowed", 200)
+
+
+def test_a1_does_not_read_contract_when_access_audit_fails(monkeypatch, caplog):
+    container = Container(backend="memory")
+
+    def audit_failed(_record):
+        raise Error("synthetic database detail")
+
+    def unexpected_read(_contract_id):
+        pytest.fail("Recommendation read a contract before recording authorization")
+
+    monkeypatch.setattr(container.repository_provider.access_audit_repository, "record", audit_failed)
+    monkeypatch.setattr(container.get_contract_use_case, "execute", unexpected_read)
+    with client_for(container) as client:
+        response = client.get("/v1/contracts/recommendations", params=LOOKUP, headers=READER)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "audit_unavailable"}
+    assert response.headers["X-Request-ID"] in caplog.text
+    assert "synthetic database detail" not in caplog.text
 
 
 def client_for(container):
