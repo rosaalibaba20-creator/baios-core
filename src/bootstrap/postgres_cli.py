@@ -2,7 +2,7 @@ import argparse
 import json
 from datetime import UTC
 
-from psycopg import Error
+from psycopg import Error, OperationalError
 
 from bootstrap.container import Container
 from bootstrap.database import DatabaseProvider
@@ -29,9 +29,9 @@ def main():
         parser.error("--message-id is only accepted by outbox-requeue")
 
     if args.command == "outbox-dead-letters":
-        limit = 20 if args.limit is None else args.limit
-        offset = 0 if args.offset is None else args.offset
-        if not 1 <= limit <= 100 or not 0 <= offset <= 2147483647:
+        args.limit = 20 if args.limit is None else args.limit
+        args.offset = 0 if args.offset is None else args.offset
+        if not 1 <= args.limit <= 100 or not 0 <= args.offset <= 2147483647:
             parser.error("use --limit between 1 and 100 and --offset between 0 and 2147483647")
     elif args.limit is not None or args.offset is not None:
         parser.error("--limit and --offset are only accepted by outbox-dead-letters")
@@ -44,8 +44,21 @@ def main():
             raise SystemExit(1)
         return
 
-    container = Container(backend="postgresql")
+    try:
+        container = Container(backend="postgresql")
+    except ValueError:
+        parser.exit(1, json.dumps({"error": "database_not_configured"}) + "\n")
 
+    try:
+        _run_operation(container, args)
+    except Error as error:
+        if args.command == "process-outbox":
+            parser.exit(1, "Outbox processing failed: PostgreSQL unavailable or the operation failed.\n")
+        code = "database_unavailable" if isinstance(error, OperationalError) else "database_operation_failed"
+        parser.exit(1, json.dumps({"error": code}) + "\n")
+
+
+def _run_operation(container: Container, args: argparse.Namespace) -> None:
     if args.command == "init-db":
         session = container.database_provider.session
         container.unit_of_work.run(lambda: initialize_postgres_schema(session))
@@ -58,15 +71,14 @@ def main():
         if not requeued:
             raise SystemExit(1)
     elif args.command == "outbox-dead-letters":
-        summaries = container.dead_letter_repository.list_summaries(limit=limit, offset=offset)
+        summaries = container.dead_letter_repository.list_summaries(
+            limit=args.limit, offset=args.offset
+        )
         for summary in summaries:
             summary["created_at"] = summary["created_at"].astimezone(UTC).isoformat()
         print(json.dumps(summaries))
     else:
-        try:
-            count = container.outbox_processor.process_pending()
-        except Error:
-            parser.exit(1, "Outbox processing failed: PostgreSQL unavailable or the operation failed.\n")
+        count = container.outbox_processor.process_pending()
         print(f"Processed outbox messages: {count}")
 
 
