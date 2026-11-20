@@ -1,10 +1,13 @@
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
 from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
+from domains.contracts.events.contract_created import ContractCreated
 
 
 @pytest.mark.parametrize(
@@ -17,11 +20,7 @@ def test_worker_cli_rejects_invalid_batch_arguments(arguments, monkeypatch):
     assert invalid.value.code == 2
 
 
-@pytest.mark.postgres
-def test_worker_cli_limits_selection_and_leaves_remaining_events_pending(
-    postgres_url, monkeypatch, capsys
-):
-    worker = Container(postgres_url)
+def create_batch(worker):
     for number in range(3):
         worker.create_contract_handler.handle(
             CreateContractCommand(
@@ -32,6 +31,14 @@ def test_worker_cli_limits_selection_and_leaves_remaining_events_pending(
                 end_date="2026-12-20",
             )
         )
+
+
+@pytest.mark.postgres
+def test_worker_cli_limits_selection_and_leaves_remaining_events_pending(
+    postgres_url, monkeypatch, capsys
+):
+    worker = Container(postgres_url)
+    create_batch(worker)
     outbox = worker.outbox_repository
     first, second, remaining = outbox.get_pending_ids()
     assert outbox.get_pending_ids(limit=2) == [first, second]
@@ -48,3 +55,42 @@ def test_worker_cli_limits_selection_and_leaves_remaining_events_pending(
     assert "Processed outbox messages: 1" in capsys.readouterr().out
     assert outbox.get_pending_ids() == []
     assert worker.processed_event_repository.get_all() == {first, second, remaining}
+
+
+@pytest.mark.postgres
+def test_concurrent_limited_workers_resume_queue_after_locked_event(postgres_url):
+    first_worker = Container(postgres_url)
+    second_worker = Container(postgres_url)
+    create_batch(first_worker)
+    outbox = second_worker.outbox_repository
+    first, second, third = outbox.get_pending_ids()
+    entered, release = Event(), Event()
+    delivered = []
+
+    def hold_first(event):
+        assert event.event_id == first
+        entered.set()
+        if not release.wait(timeout=10):
+            raise TimeoutError("Timed out waiting to release the first worker")
+        delivered.append(event.event_id)
+
+    first_worker.bus.subscribe(ContractCreated, hold_first)
+    second_worker.bus.subscribe(ContractCreated, lambda event: delivered.append(event.event_id))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        active = executor.submit(first_worker.outbox_processor.process_pending, limit=1)
+        try:
+            assert entered.wait(timeout=10)
+            assert second_worker.outbox_processor.process_pending(limit=2) == 1
+            assert delivered == [second]
+            assert outbox.get_pending_ids() == [first, third]
+            assert outbox.get_by_id(first).attempt_count == 0
+            assert outbox.get_by_id(third).attempt_count == 0
+        finally:
+            release.set()
+        assert active.result(timeout=10) == 1
+
+    assert second_worker.outbox_processor.process_pending(limit=1) == 1
+    assert delivered == [second, first, third]
+    assert outbox.get_pending_ids() == []
+    assert second_worker.processed_event_repository.get_all() == {first, second, third}
+    assert all(outbox.get_by_id(event_id).attempt_count == 1 for event_id in delivered)
