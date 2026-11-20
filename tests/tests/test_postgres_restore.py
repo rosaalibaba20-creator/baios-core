@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sys
 import subprocess
 from uuid import UUID, uuid4
 
@@ -11,6 +12,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from bootstrap.container import Container
+from bootstrap.postgres_cli import main as postgres_cli
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 from presentation.http_api import create_app
@@ -81,7 +83,9 @@ def migration_history(container):
         return cursor.fetchall()
 
 
-def test_logical_restore_preserves_contracts_audit_and_delivery(backup_databases, tmp_path, monkeypatch):
+def test_logical_restore_preserves_contracts_audit_and_delivery(
+    backup_databases, tmp_path, monkeypatch, capsys
+):
     source_url, target_url = backup_databases
     source = Container(source_url)
     migrate(source)
@@ -118,6 +122,18 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(backup_databases
     with psycopg.connect(target_url) as target:
         assert target.execute("SELECT to_regclass('baios_outbox')").fetchone() == (None,)
 
+    restored = Container(target_url)
+    with TestClient(create_app(restored)) as client:
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/health/ready").status_code == 503
+    monkeypatch.setenv("BAIOS_DATABASE_URL", target_url)
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "db-readiness"])
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as unavailable:
+        postgres_cli()
+    assert unavailable.value.code == 1
+    assert json.loads(capsys.readouterr().out) == {"status": "not_ready"}
+
     archive = tmp_path / "baios-restore.dump"
     with archive.open("wb") as output:
         run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
@@ -127,7 +143,13 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(backup_databases
             "--no-owner", "--no-privileges", stdin=input_file,
         )
 
-    restored = Container(target_url)
+    with TestClient(create_app(restored)) as client:
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json() == {"status": "ready"}
+    postgres_cli()
+    assert json.loads(capsys.readouterr().out) == {"status": "ready"}
+
     baseline = migration_history(source)
     assert [row["version"] for row in baseline] == [1, 2, 3, 4]
     assert migration_history(restored) == baseline
