@@ -1,8 +1,12 @@
+import json
+import sys
+
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import OperationalError
 
 from bootstrap.container import Container
+from bootstrap.postgres_cli import main as postgres_cli
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
 from presentation.http_api import create_app
 
@@ -66,3 +70,39 @@ def test_postgres_readiness_requires_migrations_and_tables(empty_postgres_url):
             cursor.execute("DROP TABLE baios_outbox")
         assert client.get("/health/ready").status_code == 503
         assert client.get("/health/live").status_code == 200
+
+
+
+def test_cli_readiness_rejects_missing_postgres_url(monkeypatch, capsys):
+    monkeypatch.delenv("BAIOS_DATABASE_URL", raising=False)
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "db-readiness"])
+    with pytest.raises(SystemExit) as unavailable:
+        postgres_cli()
+    assert unavailable.value.code == 1
+    assert json.loads(capsys.readouterr().out) == {"status": "not_ready"}
+
+
+@pytest.mark.postgres
+def test_cli_readiness_is_read_only_before_and_after_migration(
+    empty_postgres_url, monkeypatch, capsys
+):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", empty_postgres_url)
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", "db-readiness"])
+    container = Container(empty_postgres_url)
+    session = container.database_provider.session
+
+    with pytest.raises(SystemExit) as unavailable:
+        postgres_cli()
+    assert unavailable.value.code == 1
+    assert json.loads(capsys.readouterr().out) == {"status": "not_ready"}
+    with session.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('baios_schema_migrations') AS ledger")
+        assert cursor.fetchone()["ledger"] is None
+
+    container.unit_of_work.run(lambda: initialize_postgres_schema(session))
+    postgres_cli()
+    assert json.loads(capsys.readouterr().out) == {"status": "ready"}
+    with session.cursor() as cursor:
+        cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4]
+    assert container.outbox_repository.get_unprocessed() == []
