@@ -2,6 +2,7 @@
 
 | مورد | اثر | اقدام بعدی |
 | --- | --- | --- |
+| ادغام آزمون بازیابی بیمه | بازبینی خودکار ادغام را متوقف کرد. GitHub نتیجهٔ موفق هر دو job را ثبت کرد. ناسازگاری نوع زمان پیگیری که بازبینی ذکر کرد در PostgreSQL آزمایشی بازتولید شد. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70) | اصلاح Readiness روی main تأیید شد. [PR #73](https://github.com/rosaalibaba20-creator/baios-core/pull/73) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820780809) · [`4fff920`](https://github.com/rosaalibaba20-creator/baios-core/commit/4fff9200e66f0f8c51119f797ff6fc1051ad8643) وضعیت PR بازیابی با مبنای تازه و CI دقیق بازبینی شود. |
 | سنجش ارزش روزانه | مالک پیگیری تمدید بیمه‌نامه و درصد پیگیری پیش از انقضا را تأیید کرد. | پس از تأیید استفاده از دادهٔ واقعی، خط مبنا با مسئول پیگیری ثبت و نتیجهٔ پایلوت مقایسه شود. |
 | مجوز استقرار و دادهٔ واقعی | آزمون توسعه و CI با دادهٔ ساختگی انجام می‌شود. استقرار عملیاتی و انتقال دادهٔ مشتری به تأیید مالک نیاز دارد. | مسیر محلی و CI را تکمیل کنید و شواهد دروازهٔ استقرار را ثبت کنید. |
 
