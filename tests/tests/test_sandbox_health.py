@@ -150,6 +150,24 @@ def test_readiness_rejects_incompatible_schema_with_current_ledger(
 
 
 @pytest.mark.postgres
+def test_readiness_times_out_under_a_table_lock_and_recovers(postgres_url):
+    container = Container(postgres_url)
+    with sandbox_client(container) as client:
+        with container.database_provider.connection.connect() as blocker, blocker.cursor() as cursor:
+            # Release the lock eventually even if the readiness timeout regresses.
+            cursor.execute("SET LOCAL idle_in_transaction_session_timeout = '10s'")
+            cursor.execute("LOCK TABLE baios_contracts IN ACCESS EXCLUSIVE MODE")
+            assert client.get("/health/live").status_code == 200
+            blocked = client.get("/health/ready")
+            assert blocked.status_code == 503
+            assert blocked.json() == {"status": "not_ready"}
+
+        recovered = client.get("/health/ready")
+        assert recovered.status_code == 200
+        assert recovered.json() == {"status": "ready"}
+
+
+@pytest.mark.postgres
 def test_worker_cli_preserves_pending_event_when_postgres_is_unavailable(
     postgres_url, monkeypatch, capsys
 ):

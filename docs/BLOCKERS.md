@@ -21,6 +21,8 @@
 
 در PostgreSQL 16 با دفتر Migration کامل، تبدیل ستون شناسهٔ درخواست Outbox یا Audit به `text` در schema آزمایشی باعث `503` در Readiness HTTP و کد خروج ۱ در CLI شد. Liveness همچنان `200` بود. بررسی با پرس‌وجوی صفرردیفی و مقایسهٔ نوع‌دار انجام می‌شود. [PR #65](https://github.com/rosaalibaba20-creator/baios-core/pull/65) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44804613857) · [`1edcf6b`](https://github.com/rosaalibaba20-creator/baios-core/commit/1edcf6b375d3ca20f64b39a5ad523a29494e283a).
 
-گام فنی مستقل بعدی، آزمون ماندگاری شناسهٔ درخواست برنده در Outbox پس از Rollback و رقابت دو تراکنش ایجاد قرارداد است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
+در رقابت دو تراکنش ایجاد قرارداد، پیام تراکنش اول قبل از commit فقط در همان نشست دیده شد. پس از Rollback، یک پیام با شناسهٔ درخواست تراکنش موفق باقی ماند. بازپخش با شناسهٔ تازه پیوند را عوض نکرد و برای دو شناسهٔ دیگر نتیجهٔ ردیابی خالی بود. [PR #66](https://github.com/rosaalibaba20-creator/baios-core/pull/66) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44805198060) · [`6eb1d5b`](https://github.com/rosaalibaba20-creator/baios-core/commit/6eb1d5bb7bb40b38e59c83c90e45fdb66e2ed054).
+
+گام فنی مستقل بعدی، آزمون محدودیت زمانی Readiness هنگام قفل جدول و بازگشت آمادگی پس از آزادشدن قفل در PostgreSQL آزمایشی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند. ساخت سوکت محلی PostgreSQL با کنترل محیط مسدود است و بررسی PostgreSQL به job ایزولهٔ GitHub متکی است. شکست ذخیرهٔ نتیجه با لاگ شناسهٔ ردیابی و نتیجهٔ خالی قابل تشخیص است.
 
 مانع موقتی ادغام PR شمارهٔ ۲ با ادغام موفق در `3b1dc65` رفع شد.
