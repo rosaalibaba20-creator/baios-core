@@ -274,18 +274,25 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
 
 
 @pytest.mark.postgres
-def test_http_database_failure_has_no_private_details(postgres_url):
+@pytest.mark.parametrize(
+    ("path", "action"),
+    [
+        ("/v1/contracts", "read"),
+        ("/v1/contracts/recommendations", "recommend"),
+    ],
+)
+def test_http_database_failure_has_no_private_details(postgres_url, path, action):
     container = Container(postgres_url)
     with container.database_provider.session.cursor() as cursor:
         cursor.execute("DROP TABLE baios_contracts")
     with client_for(container) as client:
-        response = client.get("/v1/contracts", params=LOOKUP, headers=READER)
+        response = client.get(path, params=LOOKUP, headers=READER)
     assert response.status_code == 503
     assert response.json() == {"detail": "database_unavailable"}
     record = Container(postgres_url).repository_provider.access_audit_repository.get_by_request_id(
         UUID(response.headers["X-Request-ID"])
     )
-    assert (record.decision, record.http_status) == ("allowed", 503)
+    assert (record.action, record.decision, record.http_status) == (action, "allowed", 503)
 
 
 def test_http_audit_failure_denies_new_business_actions(monkeypatch, caplog):

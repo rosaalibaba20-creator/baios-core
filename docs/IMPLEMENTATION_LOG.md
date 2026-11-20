@@ -1,5 +1,9 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۰ نوامبر ۲۰۲۶، تکمیل Shared Kernel
+
+- مدل مشترک `Result` در خواندن قرارداد از CLI و دو مسیر HTTP استفاده شد. پیدا شدن قرارداد با `Success` و نبود آن با `Failure` نمایش داده می‌شود. قرارداد سازگار `execute` همچنان قرارداد یا `None` برمی‌گرداند و خطاهای مخزن به رسیدگی موجود می‌رسند. آزمون حافظه‌ای محلی ۱۲۸ موفق داشت. PostgreSQL 16.2 محلی هنگام ساخت سوکت Unix با `Operation not permitted` متوقف شد. هر دو job روی main شامل ۱۲۸ تست حافظه‌ای و ۷۲ تست PostgreSQL 16 موفق بودند. [PR #63](https://github.com/rosaalibaba20-creator/baios-core/pull/63) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44803528516) · [`29e7442`](https://github.com/rosaalibaba20-creator/baios-core/commit/29e7442845db2b42b504ff49c455072440e224d6).
+
 ## ۲۰ نوامبر ۲۰۲۶، بازیابی پیشنهاد و Audit دستیار A1
 
 - در بازیابی منطقی PostgreSQL 16، پیشنهاد خواندنی A1 با تاریخ ثابت UTC همان نتیجه، علت و فاصلهٔ ۳۰روزه را داد. Audit پیشنهاد مبدأ بازیابی شد و درخواست مقصد Audit جداگانه با شناسهٔ تازه گرفت. آزمون برابری قرارداد و وضعیت Outbox نیز موفق شد. CI روی main شامل ۱۲۸ تست حافظه‌ای و ۷۲ تست PostgreSQL 16 موفق بود. [PR #61](https://github.com/rosaalibaba20-creator/baios-core/pull/61) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44797864992) · [`a441b26`](https://github.com/rosaalibaba20-creator/baios-core/commit/a441b26a876bef328036095d307029d22664a3e5).
@@ -26,7 +30,7 @@
 - CLI خواندنی شناسهٔ رویداد، پرچم‌ها و شمار تلاش همان درخواست را در صف، Retry و تحویل برگرداند. محلی ۱۲۷ موفق و ۶۹ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793347724) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793576739) روی [`a2c5439`](https://github.com/rosaalibaba20-creator/baios-core/commit/a2c5439cd287047bafc2eae40cec4e4e71e5856d) موفق شدند. [PR #52](https://github.com/rosaalibaba20-creator/baios-core/pull/52).
 - ردیابی همان شناسه در Dead Letter، بازصف و تحویل در Container تازه آزموده شد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793643807) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793831885) روی [`b3ce74c`](https://github.com/rosaalibaba20-creator/baios-core/commit/b3ce74cd56bee533e5a035d4e7965bafeac77a28) موفق شدند. [PR #53](https://github.com/rosaalibaba20-creator/baios-core/pull/53).
 - بازیابی منطقی، پیوند درخواست اصلی و رویداد را برای پیام تحویل‌شده و معلق حفظ کرد. در مقصد، Worker فقط پیام معلق را تحویل داد و outbox-trace همان شناسه‌ها و شمار تلاش را نشان داد. محلی ۱۲۷ موفق و ۷۰ PostgreSQL skip بود. [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44793890963) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44794085790) روی [`cdd3df8`](https://github.com/rosaalibaba20-creator/baios-core/commit/cdd3df8f7d5ced80aae915d92c6a3bdad6112575) موفق شدند. [PR #54](https://github.com/rosaalibaba20-creator/baios-core/pull/54).
-- گام فنی مستقل بعدی، بررسی قراردادهای خروجی و خطای مسیرهای Core برای تعیین محل استفادهٔ مدل مشترک `Result` با حفظ سازگاری CLI و API است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+- گام فنی مستقل بعدی، آزمون تفکیک خطای پایگاه داده از نبود قرارداد در مسیر پیشنهاد A1 و ثبت نتیجهٔ ۵۰۳ در Audit است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## ۲۰ نوامبر ۲۰۲۶، شواهد خطای Audit PostgreSQL برای L4
 
