@@ -52,6 +52,21 @@ python -m bootstrap.postgres_cli outbox-status
 
 وضعیت تلاش‌ها، رویدادهای پردازش‌شده و Dead Letter در PostgreSQL می‌ماند. تحویل رویداد با امکان تکرار انجام می‌شود. برای عملیات بیرونی مانند پیامک واقعی، از `event_id` به‌عنوان کلید جلوگیری از اجرای تکراری استفاده کنید. پردازشگرهای فعلی پیامک و ایمیل نمونهٔ محلی‌اند.
 
+### HTTP برای Contract Sandbox
+
+با دیتابیس آزمایشی مقداردهی‌شده، `BAIOS_DATABASE_URL` و دو توکن تصادفی و مستقل `BAIOS_SANDBOX_READ_TOKEN` و `BAIOS_SANDBOX_WRITE_TOKEN` را در محیط اجرا تنظیم کنید. سرور محلی با دستور زیر اجرا می‌شود.
+
+```sh
+python -m uvicorn presentation.http_api:create_app --factory --host 127.0.0.1 --no-access-log
+```
+
+| درخواست | دسترسی و ورودی |
+| --- | --- |
+| `POST /v1/contracts` | توکن نوشتن، بدنهٔ JSON شامل `contract_id`، `customer_id`، `title`، `start_date` و `end_date` |
+| `GET /v1/contracts?contract_id=…` | توکن خواندن یا نوشتن |
+
+توکن را در هدر `Authorization: Bearer …` قرار دهید. درخواست همسان ایجاد، پاسخ ۲۰۰ و قرارداد قبلی را برمی‌گرداند. تعارض ۴۰۹، ورودی نامعتبر ۴۲۲ و شناسهٔ ناموجود ۴۰۴ دریافت می‌کند. این جریان برای Sandbox تک‌سازمانی با دادهٔ آزمایشی است.
+
 برای اجرای تست‌های یکپارچگی، `BAIOS_TEST_POSTGRES_URL` را روی یک دیتابیس آزمایشی با مجوز ایجاد schema تنظیم کنید و `pytest -q` را اجرا کنید. هر تست schema موقت خودش را ایجاد می‌کند.
 
 در GitHub Actions، تست‌ها روی PRهای مقصد `main` و پس از push به `main` اجرا می‌شوند. تست‌های حافظه‌ای با `pytest -q -m "not postgres"` اجرا می‌شوند. تست‌های یکپارچگی با `pytest -q -m postgres` از سرویس PostgreSQL 16 استفاده می‌کنند و در صورت skip شدن هر تست، job آن‌ها ناموفق می‌شود.
