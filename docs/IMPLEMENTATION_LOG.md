@@ -1,0 +1,14 @@
+# دفتر پیاده‌سازی BAIOS
+
+## ۲۰ نوامبر ۲۰۲۶، Shared Kernel رویداد دامنه
+
+- رأس بازبینی‌شدهٔ PR شمارهٔ ۲، `92aac60`، در `3b1dc65` ادغام شد. `DomainEvent`، شناسهٔ پایدار، زمان و قالب سازگار پیام را به مرز دامنه و Outbox متصل می‌کند.
+- هر دو job در [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44618797826) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44679487738) موفق شدند. آزمون ثبت‌شدهٔ PostgreSQL 16.2 در شاخهٔ PR شامل ۱۰۶ تست موفق بود. آزمون سازگاری پیام، شناسه، زمان و payload را پس از خواندن پیام ساخته‌شده قبل از تغییر بررسی کرد. [PR #2](https://github.com/rosaalibaba20-creator/baios-core/pull/2)
+
+## Core نسخهٔ 0.1.0
+
+- PR شمارهٔ ۱، کامیت ادغام `3756cd3)، PostgreSQL و مسیر تراکنشی قرارداد و Outbox را اضافه کرد. شکست SQL در Handler، Retry در نشست تازه، رسیدن به Dead Letter، شکست ثبت وضعیت، رقابت Workerها، تکرار درخواست و Rollback در تست‌ها پوشش داده شدند.
+- آزمون ثبت‌شده پس از تکمیل این PR روی PostgreSQL 16.2 شامل ۱۰۴ تست موفق بود. هر دو job در [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44617658918) موفق شدند. [PR #1](https://github.com/rosaalibaba20-creator/baios-core/pull/1)
+- مبنای پیش از ادغام `c916dd8` بود. ممیزی آن نسخه ۶۶ تست موفق ثبت کرد. مسیر حافظه‌ای و Stubهای پایگاه داده به آن مقطع مربوط بودند.
+
+برای هر اقدام بعدی نتیجهٔ آزمون، شناسهٔ PR و کامیت، معیار پذیرش، وضعیت CI و اولین کار باقی‌مانده را ثبت کنید.
