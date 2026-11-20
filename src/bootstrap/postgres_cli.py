@@ -2,6 +2,8 @@ import argparse
 import json
 from datetime import UTC
 
+from psycopg import Error
+
 from bootstrap.container import Container
 from bootstrap.database import DatabaseProvider
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
@@ -61,7 +63,10 @@ def main():
             summary["created_at"] = summary["created_at"].astimezone(UTC).isoformat()
         print(json.dumps(summaries))
     else:
-        count = container.outbox_processor.process_pending()
+        try:
+            count = container.outbox_processor.process_pending()
+        except Error:
+            parser.exit(1, "Outbox processing failed: PostgreSQL unavailable or the operation failed.\n")
         print(f"Processed outbox messages: {count}")
 
 
