@@ -19,7 +19,9 @@
 
 ## اولین اقدام باز
 
-گام فنی مستقل بعدی، بازبینی شواهد ردیابی در چهار محور L4 و تأیید رفتار خروجی محدود هنگام عدم دسترسی پایگاه داده است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
+در آزمون قطع ساختگی اتصال PostgreSQL، فرمان `outbox-trace` با کد خروج ۱، stdout خالی و خطای `database_unavailable` در stderr خاتمه یافت. [PR #56](https://github.com/rosaalibaba20-creator/baios-core/pull/56) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795276711) · [`0d96064`](https://github.com/rosaalibaba20-creator/baios-core/commit/0d960642a7f82e55c169f315b510913cccb9fdb9).
+
+گام فنی مستقل بعدی، آزمون خروجی محدود ردیابی هنگام خطای واقعی schema در PostgreSQL آزمایشی است. انتخاب دامنهٔ تجاری، معیار ارزش روزانه و اتصال واقعی مصرف‌کننده به تصمیم مالک وابسته‌اند.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
