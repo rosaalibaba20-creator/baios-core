@@ -27,10 +27,16 @@ READER = {"Authorization": "Bearer synthetic-reader"}
 
 @pytest.fixture(autouse=True)
 def fixed_pilot_clock(monkeypatch):
+    current = NOW
+
+    def move_to(instant):
+        nonlocal current
+        current = instant
+
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
-            return NOW.astimezone(tz)
+            return current.astimezone(tz)
 
     monkeypatch.setattr(insurance_renewals, "datetime", FixedDateTime)
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
@@ -38,6 +44,7 @@ def fixed_pilot_clock(monkeypatch):
         {"id": "importer", "kind": "service", "role": "writer", "token": "synthetic-service"},
         {"id": "reader", "kind": "user", "role": "reader", "token": "synthetic-reader"},
     ]))
+    return move_to
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
@@ -224,5 +231,41 @@ def test_renewal_metrics_counts_a_closed_expiry_cohort_in_tehran(backend):
     assert fresh.outbox_repository.get_unprocessed() == []
     audit = fresh.repository_provider.access_audit_repository.get_by_request_id(
         UUID(response.headers["X-Request-ID"]),
+    )
+    assert (audit.action, audit.actor_id, audit.http_status) == ("renewals_metrics", "reader", 200)
+
+
+def test_confirmed_policy_counts_in_metrics_after_tehran_day_closes(backend, fixed_pilot_clock):
+    with TestClient(create_app(backend())) as client:
+        for policy_id in ("FOLLOWED", "MISSED"):
+            assert client.post(
+                REGISTER, json=policy_body(policy_id, ends=0), headers=SERVICE,
+            ).status_code == 200
+        confirmation = client.post(DAILY + "/FOLLOWED/follow-up", headers=USER)
+        assert confirmation.status_code == 200
+
+    # Advance to exactly midnight in Tehran, when the expiry cohort first closes.
+    fixed_pilot_clock(datetime(2026, 11, 21, 20, 30, tzinfo=UTC))
+    fresh = backend()
+    with TestClient(create_app(fresh)) as client:
+        assert client.get(DAILY, headers=READER).json()["policies"] == []
+        report = client.get(
+            DAILY + "/metrics",
+            params={"from_date": TODAY.isoformat(), "to_date": TODAY.isoformat()},
+            headers=READER,
+        )
+        assert report.status_code == 200
+        assert report.json() == {
+            "from_date": TODAY.isoformat(),
+            "to_date": TODAY.isoformat(),
+            "expired_count": 2,
+            "followed_up_on_time_count": 1,
+            "followed_up_percentage": 50,
+        }
+
+    message, = fresh.outbox_repository.get_unprocessed()
+    assert message.request_id == UUID(confirmation.headers["X-Request-ID"])
+    audit = fresh.repository_provider.access_audit_repository.get_by_request_id(
+        UUID(report.headers["X-Request-ID"]),
     )
     assert (audit.action, audit.actor_id, audit.http_status) == ("renewals_metrics", "reader", 200)
