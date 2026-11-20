@@ -1,5 +1,6 @@
 import argparse
 import json
+from datetime import UTC
 
 from bootstrap.container import Container
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
@@ -8,15 +9,26 @@ from infrastructure.database.schemas.postgres_schema import initialize_postgres_
 def main():
     parser = argparse.ArgumentParser(description="Manage BAIOS PostgreSQL storage")
     parser.add_argument(
-        "command", choices=("init-db", "process-outbox", "outbox-status", "outbox-requeue")
+        "command",
+        choices=("init-db", "process-outbox", "outbox-status", "outbox-requeue", "outbox-dead-letters"),
     )
     parser.add_argument("--message-id")
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--offset", type=int)
     args = parser.parse_args()
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
             parser.error("outbox-requeue requires a non-empty --message-id")
     elif args.message_id is not None:
         parser.error("--message-id is only accepted by outbox-requeue")
+
+    if args.command == "outbox-dead-letters":
+        limit = 20 if args.limit is None else args.limit
+        offset = 0 if args.offset is None else args.offset
+        if not 1 <= limit <= 100 or not 0 <= offset <= 2147483647:
+            parser.error("use --limit between 1 and 100 and --offset between 0 and 2147483647")
+    elif args.limit is not None or args.offset is not None:
+        parser.error("--limit and --offset are only accepted by outbox-dead-letters")
 
     container = Container(backend="postgresql")
 
@@ -31,6 +43,11 @@ def main():
         print(json.dumps({"requeued": requeued}))
         if not requeued:
             raise SystemExit(1)
+    elif args.command == "outbox-dead-letters":
+        summaries = container.dead_letter_repository.list_summaries(limit=limit, offset=offset)
+        for summary in summaries:
+            summary["created_at"] = summary["created_at"].astimezone(UTC).isoformat()
+        print(json.dumps(summaries))
     else:
         count = container.outbox_processor.process_pending()
         print(f"Processed outbox messages: {count}")
