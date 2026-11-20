@@ -3,11 +3,13 @@ import sys
 from datetime import UTC, datetime
 
 import pytest
+from psycopg import OperationalError
 
 from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from domains.contracts.events.contract_created import ContractCreated
+from infrastructure.database.postgres import PostgresConnection
 from infrastructure.outbox.outbox_message import OutboxMessage
 
 
@@ -85,6 +87,40 @@ def test_requeue_skips_locked_missing_and_already_delivered_events(postgres_url)
     worker.processed_event_repository.mark_processed(original.message_id)
     assert not contender.requeue_dead_letter(original.message_id)
     assert vars(contender.get_by_id(original.message_id)) == vars(original)
+
+
+@pytest.mark.postgres
+def test_requeue_cli_preserves_dead_letter_on_connection_loss(postgres_url, monkeypatch, capsys):
+    worker = Container(postgres_url)
+    original = exhaust_message(worker, "C-REQUEUE-OUTAGE")
+    assert original.is_dead_letter()
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(
+        sys, "argv", ["postgres_cli", "outbox-requeue", "--message-id", original.message_id]
+    )
+
+    def offline(_connection, **_options):
+        raise OperationalError("synthetic connection detail")
+
+    with monkeypatch.context() as outage:
+        outage.setattr(PostgresConnection, "connect", offline)
+        with pytest.raises(SystemExit) as unavailable:
+            main()
+    assert unavailable.value.code == 1
+    failure = capsys.readouterr()
+    assert failure.out == ""
+    assert json.loads(failure.err) == {"error": "database_unavailable"}
+    repository = Container(postgres_url).outbox_repository
+    assert vars(repository.get_by_id(original.message_id)) == vars(original)
+
+    main()
+    assert json.loads(capsys.readouterr().out) == {"requeued": True}
+    current = repository.get_by_id(original.message_id)
+    assert vars(current) == {
+        **vars(original),
+        "dead_letter": False,
+        "max_attempts": original.attempt_count + 1,
+    }
 
 
 @pytest.mark.postgres
