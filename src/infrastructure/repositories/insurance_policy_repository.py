@@ -27,6 +27,19 @@ class InMemoryPolicyRepository:
             ]
         return sorted(due, key=lambda policy: (policy.end_date, policy.policy_id))
 
+    def count_expired_follow_ups(self, from_date, to_date, time_zone):
+        with self.store.table("insurance_policies") as policies:
+            expired = on_time = 0
+            for policy in policies.values():
+                if from_date <= policy.end_date <= to_date:
+                    expired += 1
+                    if (
+                        policy.followed_up_at is not None
+                        and policy.followed_up_at.astimezone(time_zone).date() <= policy.end_date
+                    ):
+                        on_time += 1
+            return expired, on_time
+
     def save_follow_up(self, policy):
         with self.store.table("insurance_policies") as policies:
             policies[policy.policy_id] = policy
@@ -68,6 +81,22 @@ class PostgresPolicyRepository:
                 (today, today, deadline),
             )
             return [_stored_policy(row) for row in cursor]
+
+    def count_expired_follow_ups(self, from_date, to_date, time_zone):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT count(*) AS expired,
+                       count(*) FILTER (
+                           WHERE (followed_up_at AT TIME ZONE %s)::date <= end_date
+                       ) AS on_time
+                FROM baios_insurance_policies
+                WHERE end_date BETWEEN %s AND %s
+                """,
+                (time_zone.key, from_date, to_date),
+            )
+            counts = cursor.fetchone()
+            return counts["expired"], counts["on_time"]
 
     def save_follow_up(self, policy):
         with self.session.cursor() as cursor:

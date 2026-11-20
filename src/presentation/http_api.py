@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application.commands.create_contract import CreateContractCommand
 from application.use_cases.create_contract import ContractCreationConflict
-from application.use_cases.insurance_renewals import PolicyConflict
+from application.use_cases.insurance_renewals import InvalidRenewalMetricsPeriod, PolicyConflict
 from application.use_cases.recommend_contract_follow_up import (
     FollowUp,
     FollowUpReason,
@@ -39,11 +39,13 @@ logger = logging.getLogger(__name__)
 _RECOMMENDATION_PATH = "/v1/contracts/recommendations"
 _POLICIES_PATH = "/v1/insurance/policies"
 _RENEWALS_PATH = "/v1/insurance/renewals"
+_RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _ROUTE_ACTIONS = {
     _RECOMMENDATION_PATH: "recommend",
     _POLICIES_PATH: "policy_register",
     _RENEWALS_PATH: "renewals_list",
+    _RENEWAL_METRICS_PATH: "renewals_metrics",
     _CONFIRM_PATH: "renewal_confirm",
 }
 _POLICY_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
@@ -110,6 +112,14 @@ class DailyRenewalsResponse(BaseModel):
     followed_up_count: int
     followed_up_percentage: float | None
     policies: list[RenewalResponse]
+
+
+class RenewalMetricsResponse(BaseModel):
+    from_date: date
+    to_date: date
+    expired_count: int
+    followed_up_on_time_count: int
+    followed_up_percentage: float | None
 
 
 def create_app(
@@ -343,6 +353,24 @@ def create_app(
             followed_up_count=followed_up,
             followed_up_percentage=round(100 * followed_up / len(due), 2) if due else None,
             policies=policies,
+        )
+
+    @app.get(_RENEWAL_METRICS_PATH)
+    def renewal_metrics(
+        from_date: date,
+        to_date: date,
+        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+    ) -> RenewalMetricsResponse:
+        try:
+            report = container.insurance_renewals.metrics(from_date, to_date)
+        except InvalidRenewalMetricsPeriod as error:
+            raise HTTPException(422, detail="invalid_renewal_metrics_period") from error
+        return RenewalMetricsResponse(
+            from_date=from_date,
+            to_date=to_date,
+            expired_count=report.expired_count,
+            followed_up_on_time_count=report.followed_up_on_time_count,
+            followed_up_percentage=report.followed_up_percentage,
         )
 
     @app.post(_CONFIRM_PATH)

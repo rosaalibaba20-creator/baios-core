@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,22 @@ _PILOT_TIME_ZONE = ZoneInfo("Asia/Tehran")
 
 class PolicyConflict(ValueError):
     pass
+
+
+class InvalidRenewalMetricsPeriod(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class RenewalMetrics:
+    expired_count: int
+    followed_up_on_time_count: int
+
+    @property
+    def followed_up_percentage(self) -> float | None:
+        if self.expired_count == 0:
+            return None
+        return round(100 * self.followed_up_on_time_count / self.expired_count, 2)
 
 
 class InsuranceRenewals:
@@ -34,6 +51,13 @@ class InsuranceRenewals:
     def daily(self):
         today = datetime.now(_PILOT_TIME_ZONE).date()
         return today, self.repository.list_due(today, today + RENEWAL_WINDOW)
+
+    def metrics(self, from_date: date, to_date: date) -> RenewalMetrics:
+        today = datetime.now(_PILOT_TIME_ZONE).date()
+        if from_date > to_date or to_date >= today:
+            raise InvalidRenewalMetricsPeriod
+        counts = self.repository.count_expired_follow_ups(from_date, to_date, _PILOT_TIME_ZONE)
+        return RenewalMetrics(*counts)
 
     def confirm(self, policy_id: str, *, actor_id: str, request_id: UUID) -> Policy | None:
         def operation():
