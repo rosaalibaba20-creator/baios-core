@@ -19,7 +19,7 @@
 
 ## اولین اقدام باز
 
-گام فنی مستقل بعدی، تطبیق شواهد موجود Core، EventBus و API با چهار محور L4 و شناسایی معیارهای مشخص باقی‌مانده است. مسیر تجاری همچنان به انتخاب دامنه و معیار ارزش روزانه از سوی مالک وابسته است.
+گام فنی مستقل بعدی، طراحی هم‌بستگی کمینه بین شناسهٔ درخواست HTTP و شناسهٔ رویداد Outbox برای ردیابی همان کار در Retry است. معیار پذیرش، بازیابی پیوند در Container تازه و حفظ سازگاری رویدادها و رکوردهای قبلی با دادهٔ ساختگی است. مسیر تجاری به انتخاب دامنه و معیار ارزش روزانه از سوی مالک وابسته است.
 
 ## شواهد یکپارچهٔ L4 برای Sandbox
 
@@ -33,6 +33,16 @@
 | رصدپذیری | شناسهٔ مستقل درخواست و ثبت تصمیم و نتیجهٔ HTTP در Audit، همراه با شمارندهٔ Retry و تحویل Outbox. |
 
 این مسیر به Core، EventBus، Contract Sandbox، API و Database مربوط است. اعتبارسنجی مصرف‌کنندهٔ واقعی، دامنهٔ تجاری، تکمیل دستیار A1 و قابلیت ارزش روزانه بازند. دروازهٔ هم‌زمان هشت جزء باز است.
+
+### تطبیق Core، EventBus و API با چهار محور L4
+
+| محور | شواهد و شکاف باز |
+| --- | --- |
+| صحت | ایجاد تراکنشی قرارداد و Outbox و بازپخش بدون ایجاد رویداد دوم در دو مسیر شکست Audit و خطای درج Outbox پس از ثبت مجوز بررسی شدند. [PR #49](https://github.com/rosaalibaba20-creator/baios-core/pull/49) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44777232751). [PR #47](https://github.com/rosaalibaba20-creator/baios-core/pull/47) · [PR #48](https://github.com/rosaalibaba20-creator/baios-core/pull/48) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44776954226). |
+| رویدادمحوری | Worker به پیام‌های دیگر در زمان قفل یا شکست رسیدگی کرد و Retry با شناسه ثابت ماند. اعتبارسنجی اثر مصرف‌کنندهٔ واقعی باز است. [PR #43](https://github.com/rosaalibaba20-creator/baios-core/pull/43) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774597754). |
+| امنیت | شکست نوشتن تصمیم مجوز در PostgreSQL، ایجاد قرارداد و Outbox را متوقف کرد. احراز هویت و جداسازی خواندن و نوشتن در Sandbox آزموده شده‌اند. [PR #47](https://github.com/rosaalibaba20-creator/baios-core/pull/47) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44776695955). |
+| رصدپذیری | خطای ثبت نتیجه، با شناسهٔ پاسخ و کد HTTP در لاگ محدود دیده شد. Audit و Outbox پایدارند. پیوند ثبت‌شده و آزمون‌شدهٔ شناسهٔ HTTP تا شناسهٔ رویداد در Retry هنوز باز است. [PR #48](https://github.com/rosaalibaba20-creator/baios-core/pull/48) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44776954226). |
+
 
 ## ترتیب اجرا و خط مبنای پیشرفت
 
@@ -78,5 +88,9 @@ Readiness قبل و پس از بازیابی با HTTP و CLI تأیید شد. [
 گزارش اختیاری شمار پیام‌های منتخب و نتیجهٔ تحویل در [PR #44](https://github.com/rosaalibaba20-creator/baios-core/pull/44) تأیید شد. امتیاز مرحلهٔ ۵ در ۷۵ باقی است. [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44774877951).
 
 آزمون گزارش JSON در شکست مصرف‌کننده و صف خالی نیز در [PR #45](https://github.com/rosaalibaba20-creator/baios-core/pull/45) تأیید شد. [`4530297`](https://github.com/rosaalibaba20-creator/baios-core/commit/4530297840e115485350c4ca5ba7167c329a498e) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44775343862) شامل ۱۲۴ تست حافظه‌ای و ۶۴ تست PostgreSQL 16 موفق بود.
+
+پس از [PR #48](https://github.com/rosaalibaba20-creator/baios-core/pull/48) جمع امتیازها ۵۵۰ از ۱۴۰۰ و میانگین ۱۴ مرحله **۳۹٫۳٪** است. تغییر نسبت به گزارش قبلی **۰ واحد درصد** است. دروازهٔ L4 هشت‌جزئی باز است. [`b0190ff`](https://github.com/rosaalibaba20-creator/baios-core/commit/b0190ff6b5e598600a1bf4b784eb67023bd76b31) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44776954226).
+
+شکست ثبت Outbox از مسیر HTTP در [PR #49](https://github.com/rosaalibaba20-creator/baios-core/pull/49) و [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44777232751) تأیید شد. [`402b62f`](https://github.com/rosaalibaba20-creator/baios-core/commit/402b62f8397bc82b788bc1a1375a015ecc8f34e5) شامل ۱۲۴ تست حافظه‌ای و ۶۷ تست PostgreSQL 16 موفق بود.
 
 مقیاس ثابت هر مرحله ۰ برای مستندات یا فقدان کد ادغام‌شده، ۲۵ برای بخشی از مسیر، ۵۰ برای مسیر اصلی همراه تست، ۷۵ برای مسیر انتهابه‌انتها و خطاهای اصلی با CI سبز و معیار باز، و ۱۰۰ برای همهٔ معیارهای پذیرش است.
