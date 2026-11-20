@@ -11,7 +11,7 @@ BAIOS is a Python business operating system with a shared core and independent d
 ## Build and verify
 
 - Preserve public behavior and compatibility with existing records. Keep persistence, delivery, and retries consistent under rollback and concurrency.
-- Run `pytest -q` against an isolated PostgreSQL test database. Also run `pytest -q -m 'not postgres'`. Keep production URLs and customer data out of test environments. Record exact results and skipped tests.
+- Run `pytest -q` against an isolated PostgreSQL test database. Also run `pytest -q -m 'not postgres'`. When the local runner cannot open an isolated database connection, use the PostgreSQL job on the exact PR head and record the limitation. Keep production URLs and customer data out of test environments. Record exact results and skipped tests.
 - Commit and push staged work. Open a PR with its MVP component, acceptance evidence, and compatibility implications. Verify the memory and PostgreSQL jobs on the exact head, review changes and feedback, and follow the repository's merge rules. Leave the PR open when required approvals or checks are pending.
 - Update the roadmap and implementation log with evidence, blockers, and the next actionable task. Continue independent work when a step is blocked.
 
