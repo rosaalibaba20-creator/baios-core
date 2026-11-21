@@ -111,6 +111,8 @@ Migration نسخهٔ ۵ شناسهٔ سروری درخواست ایجادکنن�
 `python -m bootstrap.postgres_cli outbox-trace --request-id <uuid>`
 استفاده کنید. خروجی فقط شناسهٔ پیام، وضعیت پردازش، وضعیت Dead Letter و شمار تلاش‌ها را دارد. درخواست بدون رویداد متناظر، آرایهٔ خالی برمی‌گرداند.
 
+با دسترسی محلی به PostgreSQL، برای دیدن نتیجهٔ Audit از روی همان شناسهٔ پاسخ، فرمان `python -m bootstrap.postgres_cli audit-trace --request-id <uuid>` را اجرا کنید. خروجی فقط `action`، `decision` و `http_status` را دارد. برای شناسهٔ ثبت‌نشده خروجی `null` است. تصمیم‌های ردشده کد HTTP ذخیره‌شده ندارند و مقدار `http_status` آن‌ها `null` است.
+
 ### پایلوت پیگیری تمدید بیمه‌نامه
 
 روی دیتابیس آزمایشی، `init-db` را برای Migration ۶ اجرا کنید. سرویس HTTP بالا، مسیرهای زیر را در اختیار می‌گذارد.

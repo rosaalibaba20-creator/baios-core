@@ -17,6 +17,7 @@ def main():
         choices=(
             "init-db", "db-readiness", "process-outbox",
             "outbox-status", "outbox-requeue", "outbox-dead-letters", "outbox-trace",
+            "audit-trace",
         ),
     )
     parser.add_argument("--message-id")
@@ -32,11 +33,11 @@ def main():
     elif args.message_id is not None:
         parser.error("--message-id is only accepted by outbox-requeue")
 
-    if args.command == "outbox-trace":
+    if args.command in ("outbox-trace", "audit-trace"):
         if args.request_id is None:
-            parser.error("outbox-trace requires --request-id")
+            parser.error(f"{args.command} requires --request-id")
     elif args.request_id is not None:
-        parser.error("--request-id is only accepted by outbox-trace")
+        parser.error("--request-id is only accepted by outbox-trace and audit-trace")
 
     if args.command == "outbox-dead-letters":
         args.limit = 20 if args.limit is None else args.limit
@@ -85,6 +86,15 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
         print(json.dumps(container.outbox_repository.get_status_counts()))
     elif args.command == "outbox-trace":
         print(json.dumps(container.outbox_repository.trace_request(args.request_id)))
+    elif args.command == "audit-trace":
+        audit = container.repository_provider.access_audit_repository
+        record = audit.get_by_request_id(args.request_id)
+        summary = None if record is None else {
+            "action": record.action,
+            "decision": record.decision,
+            "http_status": record.http_status,
+        }
+        print(json.dumps(summary))
     elif args.command == "outbox-requeue":
         requeued = container.outbox_repository.requeue_dead_letter(args.message_id)
         print(json.dumps({"requeued": requeued}))
