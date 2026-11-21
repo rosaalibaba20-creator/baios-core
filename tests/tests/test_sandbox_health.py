@@ -167,6 +167,10 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
             id="outbox-request-type",
         ),
         pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN payload TYPE text USING payload::text",
+            id="outbox-payload-type",
+        ),
+        pytest.param(
             "ALTER TABLE baios_access_audit ALTER COLUMN request_id TYPE text USING request_id::text",
             id="audit-request-type",
         ),
