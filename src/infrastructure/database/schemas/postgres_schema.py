@@ -108,12 +108,13 @@ def postgres_schema_is_ready(cursor) -> bool:
         LIMIT 0
         """
     )
-    # Renewal reads and writes require text identifiers and both policy dates.
+    # Outbox payloads must decode as JSON, and renewals require text identifiers and both dates.
     # Idempotent registration depends on an immediate primary key on policy_id alone.
     cursor.execute(
         """
         SELECT (
-            pg_typeof((NULL::baios_insurance_policies).policy_id) = 'text'::regtype
+            pg_typeof((NULL::baios_outbox).payload) = 'jsonb'::regtype
+            AND pg_typeof((NULL::baios_insurance_policies).policy_id) = 'text'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
