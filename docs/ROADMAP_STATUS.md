@@ -19,7 +19,9 @@
 
 ## اولین اقدام باز
 
-در شاخهٔ بررسی آمادگی بیمه، سه حالت ناسازگاری کلید `policy_id` با ثبت تکرارپذیر در PostgreSQL 16.2 آزمایشی شناسایی شدند. هر سه پس از اصلاح در API و CLI رد شدند. گام میدانی همچنان تأیید منبع و پوشش خط مبنا با مسئول پیگیری است.
+در `main`، سه حالت ناسازگاری کلید `policy_id` در Readiness API و CLI رد می‌شوند. [PR #77](https://github.com/rosaalibaba20-creator/baios-core/pull/77) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44870965276)
+
+آزمون شکست commit هنگام تأیید تمدید، حفظ Audit، بازگشت تغییر بیمه‌نامه، پیگیری موفق پس از رفع خطا و ثبت یک پیام Outbox را روی PostgreSQL 16.2 آزمایشی بررسی کرد. گام میدانی همچنان تأیید منبع و پوشش خط مبنا با مسئول پیگیری است.
 
 در آزمون قطع ساختگی اتصال PostgreSQL، فرمان `outbox-trace` با کد خروج ۱، stdout خالی و خطای `database_unavailable` در stderr خاتمه یافت. [PR #56](https://github.com/rosaalibaba20-creator/baios-core/pull/56) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44795276711) · [`0d96064`](https://github.com/rosaalibaba20-creator/baios-core/commit/0d960642a7f82e55c169f315b510913cccb9fdb9).
 
