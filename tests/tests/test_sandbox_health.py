@@ -145,6 +145,24 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
             id="insurance-follow-up-time-type",
         ),
         pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN policy_id TYPE bigint "
+            "USING policy_id::bigint",
+            id="insurance-policy-id-type",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN followed_up_by TYPE bigint "
+            "USING followed_up_by::bigint",
+            id="insurance-follow-up-actor-type",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN start_date DROP NOT NULL",
+            id="insurance-nullable-start-date",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies ALTER COLUMN end_date DROP NOT NULL",
+            id="insurance-nullable-end-date",
+        ),
+        pytest.param(
             "ALTER TABLE baios_outbox ALTER COLUMN request_id TYPE text USING request_id::text",
             id="outbox-request-type",
         ),
