@@ -3,17 +3,21 @@ import sys
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from domains.contracts.events.contract_created import ContractCreated
+from presentation.http_api import create_app
 
 
 @pytest.mark.parametrize(
     "arguments",
     [
         ["outbox-trace"],
+        ["audit-trace"],
+        ["audit-trace", "--request-id", "invalid"],
         ["outbox-trace", "--request-id", "invalid"],
         ["outbox-status", "--request-id", "00000000-0000-0000-0000-000000000001"],
     ],
@@ -97,3 +101,37 @@ def test_outbox_trace_keeps_the_same_event_through_dead_letter_and_requeue(
         **summary, "processed": True, "dead_letter": False,
         "attempt_count": event.max_attempts + 1,
     }]
+
+
+@pytest.mark.postgres
+def test_audit_trace_summarizes_http_decisions_without_identity(
+    postgres_url, monkeypatch, capsys
+):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "synthetic-operator", "kind": "user", "role": "writer", "token": "test-writer"},
+    ]))
+    with TestClient(create_app(Container(postgres_url))) as client:
+        denied = client.get("/v1/contracts?contract_id=synthetic")
+        missing = client.get(
+            "/v1/contracts?contract_id=synthetic",
+            headers={"Authorization": "Bearer test-writer"},
+        )
+
+    assert denied.status_code == 401
+    assert missing.status_code == 404
+    capsys.readouterr()
+    for request_id, expected in (
+        (denied.headers["X-Request-ID"], {
+            "action": "read", "decision": "unauthenticated", "http_status": None,
+        }),
+        (missing.headers["X-Request-ID"], {
+            "action": "read", "decision": "allowed", "http_status": 404,
+        }),
+        (str(uuid4()), None),
+    ):
+        monkeypatch.setattr(sys, "argv", ["postgres_cli", "audit-trace", "--request-id", request_id])
+        main()
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        assert json.loads(captured.out) == expected
