@@ -118,6 +118,20 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
         pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param(
+            "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey",
+            id="missing-insurance-policy-key",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey, "
+            "ADD PRIMARY KEY (policy_id, end_date)",
+            id="composite-insurance-policy-key",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey, "
+            "ADD PRIMARY KEY (policy_id) DEFERRABLE INITIALLY IMMEDIATE",
+            id="deferrable-insurance-policy-key",
+        ),
+        pytest.param(
             "ALTER TABLE baios_insurance_policies ALTER COLUMN start_date TYPE timestamp",
             id="insurance-start-date-type",
         ),
