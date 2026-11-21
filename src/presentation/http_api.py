@@ -190,6 +190,9 @@ def create_app(
             raise
         await record_outcome(request, response.status_code)
         response.headers["X-Request-ID"] = str(request.state.request_id)
+        path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+        if path.startswith("/v1/"):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     def record_access(
