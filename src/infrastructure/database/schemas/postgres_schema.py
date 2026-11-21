@@ -108,14 +108,23 @@ def postgres_schema_is_ready(cursor) -> bool:
         LIMIT 0
         """
     )
-    # Renewal reporting depends on the temporal types. Idempotent registration
-    # depends on an immediate primary key on policy_id alone.
+    # Renewal reads and writes require text identifiers and both policy dates.
+    # Idempotent registration depends on an immediate primary key on policy_id alone.
     cursor.execute(
         """
         SELECT (
-            pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
+            pg_typeof((NULL::baios_insurance_policies).policy_id) = 'text'::regtype
+            AND pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
+            AND pg_typeof((NULL::baios_insurance_policies).followed_up_by) = 'text'::regtype
+            AND NOT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_attribute AS policy_date
+                WHERE policy_date.attrelid = 'baios_insurance_policies'::regclass
+                  AND policy_date.attname IN ('start_date', 'end_date')
+                  AND NOT policy_date.attnotnull
+            )
             AND EXISTS (
                 SELECT 1
                 FROM pg_catalog.pg_constraint AS key
