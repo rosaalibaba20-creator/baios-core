@@ -133,7 +133,16 @@ def test_limited_worker_skips_a_row_locked_outside_worker(postgres_url):
 
 
 @pytest.mark.postgres
-def test_limited_worker_retries_failed_event_only_in_a_later_batch(postgres_url):
+@pytest.mark.parametrize(
+    ("consumer_error", "stored_error"),
+    [
+        ("synthetic batch consumer failure", "synthetic batch consumer failure"),
+        ("synthetic consumer\x00failure", "synthetic consumer\\0failure"),
+    ],
+)
+def test_limited_worker_retries_failed_event_only_in_a_later_batch(
+    postgres_url, consumer_error, stored_error
+):
     worker = Container(postgres_url)
     create_batch(worker)
     outbox = worker.outbox_repository
@@ -143,7 +152,7 @@ def test_limited_worker_retries_failed_event_only_in_a_later_batch(postgres_url)
     def fail_on_first_delivery(event):
         attempted.append(event.event_id)
         if attempted == [first]:
-            raise RuntimeError("synthetic batch consumer failure")
+            raise RuntimeError(consumer_error)
 
     worker.bus.subscribe(ContractCreated, fail_on_first_delivery)
     assert worker.outbox_processor.process_pending(limit=2) == 1
@@ -152,7 +161,7 @@ def test_limited_worker_retries_failed_event_only_in_a_later_batch(postgres_url)
     failed = outbox.get_by_id(first)
     assert failed.attempt_count == 1
     assert failed.processed_at is None
-    assert failed.last_error == "synthetic batch consumer failure"
+    assert failed.last_error == stored_error
     assert outbox.get_by_id(third).attempt_count == 0
     assert worker.processed_event_repository.get_all() == {second}
 
