@@ -154,6 +154,64 @@ def test_failed_outbox_rolls_back_confirmation_and_allows_retry(backend, monkeyp
 
 
 @pytest.mark.postgres
+def test_commit_failure_keeps_insurance_confirmation_retriable_and_audited(postgres_url):
+    container = Container(postgres_url)
+    confirmation = DAILY + "/COMMIT-ROLLBACK/follow-up"
+    with TestClient(create_app(container)) as client:
+        registered = client.post(REGISTER, json=policy_body("COMMIT-ROLLBACK"), headers=SERVICE)
+        assert registered.status_code == 200
+
+        # The empty reference table forces the Outbox write to fail only at commit.
+        with container.database_provider.session.cursor() as cursor:
+            cursor.execute("CREATE TABLE accepted_outbox_requests (id uuid PRIMARY KEY)")
+            cursor.execute(
+                """
+                ALTER TABLE baios_outbox ADD CONSTRAINT test_outbox_request_fk
+                FOREIGN KEY (request_id) REFERENCES accepted_outbox_requests (id)
+                DEFERRABLE INITIALLY DEFERRED
+                """
+            )
+        failed = client.post(confirmation, headers=USER)
+        assert failed.status_code == 503
+        assert failed.json() == {"detail": "database_unavailable"}
+
+    fresh = Container(postgres_url)
+    audit_repository = fresh.repository_provider.access_audit_repository
+    failed_id = UUID(failed.headers["X-Request-ID"])
+    audit = audit_repository.get_by_request_id(failed_id)
+    assert (audit.action, audit.actor_id, audit.decision, audit.http_status) == (
+        "renewal_confirm", "operator", "allowed", 503,
+    )
+    assert fresh.outbox_repository.trace_request(failed_id) == []
+
+    with TestClient(create_app(fresh)) as client:
+        daily = client.get(DAILY, headers=READER).json()
+        assert daily["followed_up_count"] == 0
+        assert daily["policies"][0]["followed_up_by"] is None
+
+        with fresh.database_provider.session.cursor() as cursor:
+            cursor.execute("ALTER TABLE baios_outbox DROP CONSTRAINT test_outbox_request_fk")
+        retried = client.post(confirmation, headers=USER)
+        assert retried.status_code == 200
+        assert retried.json()["followed_up_by"] == "operator"
+        replayed = client.post(confirmation, headers=USER)
+        assert replayed.status_code == 200
+        assert replayed.json() == retried.json()
+
+    retry_id = UUID(retried.headers["X-Request-ID"])
+    replay_id = UUID(replayed.headers["X-Request-ID"])
+    assert len({failed_id, retry_id, replay_id}) == 3
+    assert audit_repository.get_by_request_id(retry_id).http_status == 200
+    assert audit_repository.get_by_request_id(replay_id).http_status == 200
+    assert fresh.outbox_repository.trace_request(failed_id) == []
+    assert fresh.outbox_repository.trace_request(replay_id) == []
+    message, = fresh.outbox_repository.get_unprocessed()
+    assert (message.request_id, message.event_type, message.payload) == (
+        retry_id, RenewalFollowUpRecorded.event_type, {"policy_id": "COMMIT-ROLLBACK"},
+    )
+
+
+@pytest.mark.postgres
 def test_concurrent_human_confirmations_keep_first_actor_and_one_outbox_message(postgres_url):
     container = Container(postgres_url)
     container.insurance_renewals.register(Policy("RACE", TODAY, TODAY))
