@@ -4,6 +4,9 @@ from domains.insurance.policy import Policy
 from infrastructure.database.memory_store import InMemoryStore
 
 
+_POLICY_COLUMNS = "policy_id, start_date, end_date, followed_up_at, followed_up_by"
+
+
 class InMemoryPolicyRepository:
     def __init__(self, store=None):
         self.store = store if store is not None else InMemoryStore()
@@ -62,7 +65,7 @@ class PostgresPolicyRepository:
             return cursor.fetchone() is not None
 
     def get(self, policy_id, *, for_update=False):
-        query = "SELECT * FROM baios_insurance_policies WHERE policy_id = %s"
+        query = f"SELECT {_POLICY_COLUMNS} FROM baios_insurance_policies WHERE policy_id = %s"
         if for_update:
             query += " FOR UPDATE"
         with self.session.cursor() as cursor:
@@ -73,8 +76,8 @@ class PostgresPolicyRepository:
     def list_due(self, today, deadline):
         with self.session.cursor() as cursor:
             cursor.execute(
-                """
-                SELECT * FROM baios_insurance_policies
+                f"""
+                SELECT {_POLICY_COLUMNS} FROM baios_insurance_policies
                 WHERE start_date <= %s AND end_date BETWEEN %s AND %s
                 ORDER BY end_date, policy_id
                 """,
