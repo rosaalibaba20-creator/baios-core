@@ -108,14 +108,24 @@ def postgres_schema_is_ready(cursor) -> bool:
         LIMIT 0
         """
     )
-    # A timestamp without a time zone would reverse the conversion used by the
-    # renewal report. Inspect the column types even on a fresh, empty database.
+    # Renewal reporting depends on the temporal types. Idempotent registration
+    # depends on an immediate primary key on policy_id alone.
     cursor.execute(
         """
         SELECT (
             pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
+            AND EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_constraint AS key
+                JOIN pg_catalog.pg_attribute AS id_column ON id_column.attrelid = key.conrelid
+                WHERE key.conrelid = 'baios_insurance_policies'::regclass
+                  AND key.contype = 'p'
+                  AND NOT key.condeferrable
+                  AND id_column.attname = 'policy_id'
+                  AND key.conkey = ARRAY[id_column.attnum]
+            )
         ) AS compatible
         """
     )
