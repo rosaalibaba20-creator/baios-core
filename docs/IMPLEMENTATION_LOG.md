@@ -1,5 +1,10 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۱ نوامبر ۲۰۲۶، سازگاری ستون‌های بیمه و پوشش خط مبنا
+
+- در PostgreSQL 16 آزمایشی، افزودن ستون اختیاری پس از ثبت بیمه‌نامه قبلاً نگاشت رکورد را با خطا متوقف می‌کرد. با انتخاب ستون‌های صریح، ثبت مجدد، فهرست روزانه، تأیید، بازپخش و ثبت یک رویداد Outbox موفق شدند. آزمون هدفمند پیش از اصلاح شکست خورد. پس از اصلاح، در اجرای محلی PostgreSQL 16.2 هر ۲۲۰ تست موفق بودند و مجموعهٔ حافظه‌ای ۱۳۲ تست موفق داشت. محیط محلی از نسخهٔ دیگر FastAPI و httpx استفاده کرد. CI روی main شامل ۱۳۲ تست حافظه‌ای و ۸۸ تست PostgreSQL 16 بدون skip موفق بود. [PR #75](https://github.com/rosaalibaba20-creator/baios-core/pull/75) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44844353298) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44844505369) · [`9636132`](https://github.com/rosaalibaba20-creator/baios-core/commit/96361326396269beddb2f15bb05aafc9cb2a8078)
+- در بررسی محلی API با دادهٔ ساختگی، ارسال زمان پیگیری تاریخی در ثبت بیمه‌نامه با ۴۲۲ رد شد، تأیید بیمه‌نامهٔ منقضی پاسخ ۴۰۹ داد و گزارش برای ثبت عادی همان بیمه‌نامه یک انقضا و صفر پیگیری به‌موقع نشان داد. مسئول پیگیری پوشش تاریخ انقضا و زمان پیگیری را در منبع مجاز خط مبنا تأیید کند. تصمیم دربارهٔ منبع، روش محاسبهٔ خط مبنا و اجرای پایلوت با مالک است.
+
 ## ۲۱ نوامبر ۲۰۲۶، بازیابی آزمایشگاهی گزارش بیمه
 
 - ادغام روی رأس `6daa634` پس از تأیید اصلاح Readiness و اجرای تازهٔ CI انجام شد. در CI شاخهٔ PR و main، ۱۳۲ تست حافظه‌ای و ۸۷ تست PostgreSQL 16 بدون skip موفق بودند. گام بعدی، تأیید پوشش تاریخ انقضا و سوابق پیگیری خط مبنا با مسئول پیگیری و تصمیم مالک دربارهٔ دادهٔ مجاز و اجرای پایلوت است. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44821090092) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44837784208) · [`acb4757`](https://github.com/rosaalibaba20-creator/baios-core/commit/acb475757b2570998efe55925fbd8cd09109c606)
