@@ -90,8 +90,8 @@ class OutboxMessage:
     def record_failure(self, error):
         # record_failure = ثبت شکست
 
-        self.last_error = str(error)
-        # ذخیره متن خطا
+        # PostgreSQL text fields cannot store NUL characters.
+        self.last_error = str(error).replace("\x00", "\\0")
 
         if self.attempt_count >= self.max_attempts:
             # اگر تعداد تلاش‌ها به سقف مجاز رسیده باشد
