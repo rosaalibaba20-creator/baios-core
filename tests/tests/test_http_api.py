@@ -166,6 +166,24 @@ def test_http_routes_enforce_authentication_and_write_permission():
         assert client.get("/v1/contracts", params=LOOKUP, headers=READER).status_code == 404
 
 
+def test_business_responses_are_not_cacheable():
+    with client_for(Container(backend="memory")) as client:
+        responses = (
+            (client.post("/v1/contracts", json=CONTRACT, headers=WRITER), 200),
+            (client.get("/v1/contracts", params=LOOKUP, headers=READER), 200),
+            (client.get("/v1/contracts", params=LOOKUP), 401),
+            (client.get("/v1/insurance/renewals", headers=READER), 200),
+            (client.get("/v1/insurance/renewals/metrics", headers=READER), 422),
+        )
+        health = client.get("/health/live")
+
+    for response, status_code in responses:
+        assert response.status_code == status_code
+        assert response.headers.get("Cache-Control") == "no-store"
+    assert health.status_code == 200
+    assert "Cache-Control" not in health.headers
+
+
 def test_http_create_read_and_error_mapping(caplog):
     caplog.set_level(logging.INFO, logger="presentation.http_api")
     with client_for(Container(backend="memory")) as client:
