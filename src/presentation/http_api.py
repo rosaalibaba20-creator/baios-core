@@ -269,7 +269,8 @@ def create_app(
         return JSONResponse(status_code=422, content={"detail": "invalid_request"})
 
     @app.exception_handler(Error)
-    async def database_failure(_request: Request, _error: Error):
+    async def database_failure(request: Request, _error: Error):
+        logger.error("Sandbox database operation failed request_id=%s", request.state.request_id)
         return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
 
     @app.post("/v1/contracts")

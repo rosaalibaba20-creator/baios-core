@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import Error
+from psycopg import Error, sql
 
 from bootstrap.container import Container
 from domains.contracts.entities.contract import Contract
@@ -293,22 +293,30 @@ def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monke
 
 @pytest.mark.postgres
 @pytest.mark.parametrize(
-    ("path", "action"),
+    ("path", "action", "params", "table"),
     [
-        ("/v1/contracts", "read"),
-        ("/v1/contracts/recommendations", "recommend"),
+        ("/v1/contracts", "read", LOOKUP, "baios_contracts"),
+        ("/v1/contracts/recommendations", "recommend", LOOKUP, "baios_contracts"),
+        (
+            "/v1/insurance/renewals/metrics",
+            "renewals_metrics",
+            {"from_date": "2020-01-01", "to_date": "2020-01-31"},
+            "baios_insurance_policies",
+        ),
     ],
 )
-def test_http_database_failure_has_no_private_details(postgres_url, path, action):
+def test_http_database_failure_has_no_private_details(postgres_url, path, action, params, table, caplog):
     container = Container(postgres_url)
     with container.database_provider.session.cursor() as cursor:
-        cursor.execute("DROP TABLE baios_contracts")
+        cursor.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(table)))
     with client_for(container) as client:
-        response = client.get(path, params=LOOKUP, headers=READER)
+        response = client.get(path, params=params, headers=READER)
     assert response.status_code == 503
     assert response.json() == {"detail": "database_unavailable"}
+    request_id = response.headers["X-Request-ID"]
+    assert caplog.messages == [f"Sandbox database operation failed request_id={request_id}"]
     record = Container(postgres_url).repository_provider.access_audit_repository.get_by_request_id(
-        UUID(response.headers["X-Request-ID"])
+        UUID(request_id)
     )
     assert (record.action, record.decision, record.http_status) == (action, "allowed", 503)
 
