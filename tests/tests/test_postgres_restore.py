@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from application.commands.create_contract import CreateContractCommand
 from application.use_cases import insurance_renewals
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main as postgres_cli
@@ -90,6 +91,10 @@ def migration_history(container):
 def restore_database(source_url, target_url, archive):
     with archive.open("wb") as output:
         run_pg_client("pg_dump", source_url, "--format=custom", stdout=output)
+    restore_archive(target_url, archive)
+
+
+def restore_archive(target_url, archive):
     with archive.open("rb") as input_file:
         run_pg_client(
             "pg_restore", target_url, "--exit-on-error", "--single-transaction",
@@ -314,3 +319,47 @@ def test_logical_restore_preserves_renewal_metrics_and_pending_event(
     assert Container(target_url).outbox_processor.process_pending() == 0
     event, = delivered
     assert (event.event_id, event.policy_id) == (pending.message_id, "RESTORE-FOLLOWED")
+
+
+def test_failed_logical_restore_rolls_back_and_same_archive_can_be_retried(
+    backup_databases, tmp_path, capfd,
+):
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    source.create_contract_handler.handle(CreateContractCommand(
+        "restore-retry", "synthetic-customer", "Restore retry",
+        "2026-11-01", "2026-12-01",
+    ))
+    pending, = source.outbox_repository.get_unprocessed()
+    archive = tmp_path / "restore-retry.dump"
+
+    # The index name collides only in the post-data phase of pg_restore.
+    with psycopg.connect(target_url) as target:
+        target.execute("CREATE TABLE restore_sentinel (id integer)")
+        target.execute("INSERT INTO restore_sentinel VALUES (7)")
+        target.execute("CREATE INDEX baios_outbox_pending_idx ON restore_sentinel (id)")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        restore_database(source_url, target_url, archive)
+    assert "baios_outbox_pending_idx" in capfd.readouterr().err
+
+    restored = Container(target_url)
+    assert not restored.database_provider.is_ready()
+    with psycopg.connect(target_url) as target:
+        assert target.execute(
+            "SELECT to_regclass('baios_contracts'), to_regclass('baios_outbox'), "
+            "to_regclass('baios_schema_migrations')"
+        ).fetchone() == (None, None, None)
+        assert target.execute("SELECT id FROM restore_sentinel").fetchall() == [(7,)]
+        target.execute("DROP INDEX baios_outbox_pending_idx")
+
+    restore_archive(target_url, archive)
+    assert restored.database_provider.is_ready()
+    assert migration_history(restored) == migration_history(source)
+    contract = restored.get_contract_use_case.execute("restore-retry")
+    assert contract.title == "Restore retry"
+    recovered, = restored.outbox_repository.get_unprocessed()
+    assert recovered.message_id == pending.message_id
+    assert restored.outbox_processor.process_pending() == 1
+    assert restored.outbox_processor.process_pending() == 0
