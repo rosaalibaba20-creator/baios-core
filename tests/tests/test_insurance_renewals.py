@@ -1,4 +1,5 @@
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -11,6 +12,7 @@ from psycopg import OperationalError
 
 from application.use_cases import insurance_renewals
 from bootstrap.container import Container
+from bootstrap.postgres_cli import main as postgres_cli
 from domains.insurance.policy import Policy
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
 from presentation.http_api import create_app
@@ -327,3 +329,65 @@ def test_confirmed_policy_counts_in_metrics_after_tehran_day_closes(backend, fix
         UUID(report.headers["X-Request-ID"]),
     )
     assert (audit.action, audit.actor_id, audit.http_status) == ("renewals_metrics", "reader", 200)
+
+
+@pytest.mark.postgres
+def test_operator_can_rehearse_insurance_pilot_from_http_to_cli(
+    postgres_url, fixed_pilot_clock, monkeypatch, capsys,
+):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    with TestClient(create_app(Container(postgres_url))) as client:
+        for policy_id in ("REHEARSAL-FOLLOWED", "REHEARSAL-MISSED"):
+            assert client.post(
+                REGISTER, json=policy_body(policy_id, ends=0), headers=SERVICE,
+            ).status_code == 200
+        queue = client.get(DAILY, headers=READER)
+        assert queue.status_code == 200
+        assert queue.json()["due_count"] == 2
+        path = DAILY + "/REHEARSAL-FOLLOWED/follow-up"
+        denied = client.post(path, headers=SERVICE)
+        assert denied.status_code == 403
+        confirmed = client.post(path, headers=USER)
+        assert confirmed.status_code == 200
+        replay = client.post(path, headers=USER)
+        assert replay.json() == confirmed.json()
+
+    def run_cli(*args):
+        monkeypatch.setattr(sys, "argv", ["postgres_cli", *args])
+        postgres_cli()
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        return json.loads(captured.out)
+
+    denied_id = denied.headers["X-Request-ID"]
+    approved_id = confirmed.headers["X-Request-ID"]
+    trace = run_cli("outbox-trace", "--request-id", approved_id)
+    message, = trace
+    assert message == {
+        "message_id": message["message_id"], "processed": False,
+        "dead_letter": False, "attempt_count": 0,
+    }
+    for request_id in (denied_id, replay.headers["X-Request-ID"]):
+        assert run_cli("outbox-trace", "--request-id", request_id) == []
+    assert run_cli("audit-trace", "--request-id", approved_id) == {
+        "action": "renewal_confirm", "decision": "allowed", "http_status": 200,
+    }
+    assert run_cli("audit-trace", "--request-id", denied_id) == {
+        "action": "renewal_confirm", "decision": "forbidden", "http_status": None,
+    }
+    assert run_cli("process-outbox", "--json") == {
+        "selected": 1, "delivered": 1, "not_delivered": 0,
+    }
+    assert run_cli("outbox-trace", "--request-id", approved_id) == [
+        {**message, "processed": True, "attempt_count": 1},
+    ]
+
+    fixed_pilot_clock(datetime(2026, 11, 21, 20, 30, tzinfo=UTC))
+    period = {"from_date": TODAY.isoformat(), "to_date": TODAY.isoformat()}
+    with TestClient(create_app(Container(postgres_url))) as client:
+        report = client.get(DAILY + "/metrics", params=period, headers=READER)
+    assert report.status_code == 200
+    assert report.json() == {
+        **period, "expired_count": 2, "followed_up_on_time_count": 1,
+        "followed_up_percentage": 50,
+    }
