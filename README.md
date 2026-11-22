@@ -66,6 +66,8 @@ python -m bootstrap.postgres_cli process-outbox
 python -m bootstrap.postgres_cli outbox-status
 ```
 
+با `outbox-status --include-oldest`، فیلد `oldest_pending_at` زمان ایجاد قدیمی‌ترین پیام در وضعیت `pending` یا `retry` را به UTC نشان می‌دهد. اگر هر دو دسته خالی باشند، مقدار `null` است. مقدار از همان خواندن شمارنده‌ها به دست می‌آید.
+
 وضعیت تلاش‌ها، رویدادهای پردازش‌شده و Dead Letter در PostgreSQL می‌ماند. تحویل رویداد با امکان تکرار انجام می‌شود. برای عملیات بیرونی مانند پیامک واقعی، از `event_id` به‌عنوان کلید جلوگیری از اجرای تکراری استفاده کنید. پردازشگرهای فعلی پیامک و ایمیل نمونهٔ محلی‌اند.
 
 ### HTTP برای Contract Sandbox

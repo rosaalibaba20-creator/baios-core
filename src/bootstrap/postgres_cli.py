@@ -26,7 +26,10 @@ def main():
     parser.add_argument("--offset", type=int)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--include-oldest", action="store_true")
     args = parser.parse_args()
+    if args.include_oldest and args.command != "outbox-status":
+        parser.error("--include-oldest is only accepted by outbox-status")
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
             parser.error("outbox-requeue requires a non-empty --message-id")
@@ -83,7 +86,11 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
         container.unit_of_work.run(lambda: initialize_postgres_schema(session))
         print("BAIOS tables are ready.")
     elif args.command == "outbox-status":
-        print(json.dumps(container.outbox_repository.get_status_counts()))
+        counts, oldest = container.outbox_repository.get_status_summary()
+        result = dict(counts)
+        if args.include_oldest:
+            result["oldest_pending_at"] = oldest.astimezone(UTC).isoformat() if oldest else None
+        print(json.dumps(result))
     elif args.command == "outbox-trace":
         print(json.dumps(container.outbox_repository.trace_request(args.request_id)))
     elif args.command == "audit-trace":

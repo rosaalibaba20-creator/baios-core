@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -93,6 +94,10 @@ class PostgresOutboxRepository:
             return cursor.fetchall()
 
     def get_status_counts(self) -> dict[str, int]:
+        counts, _ = self.get_status_summary()
+        return counts
+
+    def get_status_summary(self) -> tuple[dict[str, int], datetime | None]:
         counts = dict.fromkeys(("pending", "retry", "processed", "dead_letter", "stalled"), 0)
         with self.session.cursor() as cursor:
             cursor.execute(
@@ -104,13 +109,18 @@ class PostgresOutboxRepository:
                     WHEN attempt_count < 0 OR attempt_count >= max_attempts THEN 'stalled'
                     WHEN attempt_count = 0 THEN 'pending'
                     ELSE 'retry'
-                END AS status, count(*) AS total
+                END AS status, count(*) AS total, min(created_at) AS oldest
                 FROM baios_outbox
                 GROUP BY status
                 """
             )
-            counts.update((row["status"], row["total"]) for row in cursor)
-        return counts
+            rows = cursor.fetchall()
+        counts.update((row["status"], row["total"]) for row in rows)
+        oldest_pending = min(
+            (row["oldest"] for row in rows if row["status"] in ("pending", "retry")),
+            default=None,
+        )
+        return counts, oldest_pending
 
     def get_pending_ids(self, *, limit: int | None = None):
         with self.session.cursor() as cursor:
