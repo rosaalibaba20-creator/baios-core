@@ -1,6 +1,6 @@
 import argparse
 import json
-from datetime import UTC
+from datetime import UTC, datetime
 from uuid import UUID
 
 from psycopg import Error, OperationalError
@@ -27,9 +27,15 @@ def main():
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--include-oldest", action="store_true")
+    parser.add_argument("--warn-pending-age-seconds", type=int)
     args = parser.parse_args()
     if args.include_oldest and args.command != "outbox-status":
         parser.error("--include-oldest is only accepted by outbox-status")
+    if args.warn_pending_age_seconds is not None:
+        if args.command != "outbox-status":
+            parser.error("--warn-pending-age-seconds is only accepted by outbox-status")
+        if args.warn_pending_age_seconds < 1:
+            parser.error("--warn-pending-age-seconds must be positive")
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
             parser.error("outbox-requeue requires a non-empty --message-id")
@@ -88,9 +94,16 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
     elif args.command == "outbox-status":
         counts, oldest = container.outbox_repository.get_status_summary()
         result = dict(counts)
-        if args.include_oldest:
+        threshold = args.warn_pending_age_seconds
+        if args.include_oldest or threshold is not None:
             result["oldest_pending_at"] = oldest.astimezone(UTC).isoformat() if oldest else None
+        if threshold is not None:
+            age = None if oldest is None else max(0, int((datetime.now(UTC) - oldest).total_seconds()))
+            result["oldest_pending_age_seconds"] = age
+            result["pending_age_warning"] = age is not None and age >= threshold
         print(json.dumps(result))
+        if result.get("pending_age_warning"):
+            raise SystemExit(3)
     elif args.command == "outbox-trace":
         print(json.dumps(container.outbox_repository.trace_request(args.request_id)))
     elif args.command == "audit-trace":
