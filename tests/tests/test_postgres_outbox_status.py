@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from bootstrap import postgres_cli
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from infrastructure.outbox.outbox_message import OutboxMessage
@@ -87,3 +88,48 @@ def test_outbox_oldest_flag_requires_status(monkeypatch):
     with pytest.raises(SystemExit) as invalid:
         main()
     assert invalid.value.code == 2
+
+
+def test_outbox_status_alerts_at_pending_age_threshold(postgres_url, monkeypatch, capsys):
+    now = datetime(2026, 11, 23, 12, tzinfo=UTC)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(postgres_cli, "datetime", FixedDateTime)
+    flags = ("--warn-pending-age-seconds", "60")
+    empty = run_status_cli(postgres_url, monkeypatch, capsys, *flags)
+    assert empty["oldest_pending_age_seconds"] is None
+    assert empty["pending_age_warning"] is False
+
+    repository = Container(postgres_url).outbox_repository
+    repository.save(OutboxMessage("new", "example", {}, created_at=now - timedelta(seconds=59)))
+    fresh = run_status_cli(postgres_url, monkeypatch, capsys, *flags)
+    assert fresh["oldest_pending_age_seconds"] == 59
+    assert fresh["pending_age_warning"] is False
+
+    boundary = now - timedelta(seconds=60)
+    retry = OutboxMessage("retry", "example", {}, created_at=boundary)
+    retry.record_attempt()
+    repository.save(retry)
+    with pytest.raises(SystemExit) as warning:
+        run_status_cli(postgres_url, monkeypatch, capsys, *flags)
+    assert warning.value.code == 3
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "pending": 1, "retry": 1, "processed": 0, "dead_letter": 0, "stalled": 0,
+        "oldest_pending_at": boundary.isoformat(),
+        "oldest_pending_age_seconds": 60, "pending_age_warning": True,
+    }
+
+
+@pytest.mark.parametrize("command, threshold", [("outbox-status", "0"), ("db-readiness", "60")])
+def test_outbox_status_rejects_invalid_pending_age_option(command, threshold, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", command, "--warn-pending-age-seconds", threshold])
+    with pytest.raises(SystemExit) as invalid:
+        main()
+    assert invalid.value.code == 2
+    assert "--warn-pending-age-seconds" in capsys.readouterr().err
