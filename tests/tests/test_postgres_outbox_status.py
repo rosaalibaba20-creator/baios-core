@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -7,6 +8,7 @@ import pytest
 from bootstrap import postgres_cli
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
+from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.outbox.outbox_message import OutboxMessage
 
 
@@ -133,3 +135,42 @@ def test_outbox_status_rejects_invalid_pending_age_option(command, threshold, mo
         main()
     assert invalid.value.code == 2
     assert "--warn-pending-age-seconds" in capsys.readouterr().err
+
+
+def run_cli_process(*args):
+    return subprocess.run(
+        [sys.executable, "-m", "bootstrap.postgres_cli", *args],
+        capture_output=True, text=True, check=False, timeout=10,
+    )
+
+
+def test_monitoring_process_detects_backlog_and_clears_after_worker(postgres_url, monkeypatch):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    event = ContractCreated(
+        "synthetic-monitoring-contract", event_id="synthetic-monitoring-event",
+        occurred_at=datetime.now(UTC) - timedelta(minutes=10),
+    )
+    Container(postgres_url).outbox_repository.save(OutboxMessage.from_event(event))
+    monitor = ("outbox-status", "--warn-pending-age-seconds", "300")
+
+    warning = run_cli_process(*monitor)
+    assert (warning.returncode, warning.stderr) == (3, "")
+    assert json.loads(warning.stdout)["pending_age_warning"] is True
+
+    worker = run_cli_process("process-outbox", "--json")
+    assert (worker.returncode, worker.stderr) == (0, "")
+    assert json.loads(worker.stdout) == {"selected": 1, "delivered": 1, "not_delivered": 0}
+
+    cleared = run_cli_process(*monitor)
+    assert (cleared.returncode, cleared.stderr) == (0, "")
+    summary = json.loads(cleared.stdout)
+    assert summary["pending_age_warning"] is False
+    assert summary["oldest_pending_age_seconds"] is None
+    assert summary["processed"] == 1
+
+
+def test_monitoring_process_distinguishes_database_failure(empty_postgres_url, monkeypatch):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", empty_postgres_url)
+    failed = run_cli_process("outbox-status", "--warn-pending-age-seconds", "300")
+    assert (failed.returncode, failed.stdout) == (1, "")
+    assert json.loads(failed.stderr) == {"error": "database_operation_failed"}

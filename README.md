@@ -74,6 +74,12 @@ python -m bootstrap.postgres_cli outbox-status
 python -m bootstrap.postgres_cli outbox-status --warn-pending-age-seconds 300
 ```
 
+در اتصال به ابزار پایش، کد ۳ را به‌عنوان هشدار ماندن پیام و کد ۱ را به‌عنوان خطای اجرای بررسی ثبت کنید. پس از یک دور موفق Worker، بررسی بعدی در صورت تخلیهٔ صف کد ۰ می‌دهد. برای تمرین این مسیر روی PostgreSQL ایزوله، پس از تنظیم `BAIOS_TEST_POSTGRES_URL`، آزمون زیر را اجرا کنید.
+
+```sh
+python -m pytest -q -m postgres tests/tests/test_postgres_outbox_status.py -k monitoring_process
+```
+
 وضعیت تلاش‌ها، رویدادهای پردازش‌شده و Dead Letter در PostgreSQL می‌ماند. تحویل رویداد با امکان تکرار انجام می‌شود. برای عملیات بیرونی مانند پیامک واقعی، از `event_id` به‌عنوان کلید جلوگیری از اجرای تکراری استفاده کنید. پردازشگرهای فعلی پیامک و ایمیل نمونهٔ محلی‌اند.
 
 ### HTTP برای Contract Sandbox
