@@ -28,14 +28,22 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--include-oldest", action="store_true")
     parser.add_argument("--warn-pending-age-seconds", type=int)
+    parser.add_argument("--warn-dead-letter-count", type=int)
+    parser.add_argument("--warn-stalled-count", type=int)
     args = parser.parse_args()
     if args.include_oldest and args.command != "outbox-status":
         parser.error("--include-oldest is only accepted by outbox-status")
-    if args.warn_pending_age_seconds is not None:
+    for flag, threshold in (
+        ("--warn-pending-age-seconds", args.warn_pending_age_seconds),
+        ("--warn-dead-letter-count", args.warn_dead_letter_count),
+        ("--warn-stalled-count", args.warn_stalled_count),
+    ):
+        if threshold is None:
+            continue
         if args.command != "outbox-status":
-            parser.error("--warn-pending-age-seconds is only accepted by outbox-status")
-        if args.warn_pending_age_seconds < 1:
-            parser.error("--warn-pending-age-seconds must be positive")
+            parser.error(f"{flag} is only accepted by outbox-status")
+        if threshold < 1:
+            parser.error(f"{flag} must be positive")
     if args.command == "outbox-requeue":
         if not args.message_id or not args.message_id.strip():
             parser.error("outbox-requeue requires a non-empty --message-id")
@@ -101,8 +109,12 @@ def _run_operation(container: Container, args: argparse.Namespace) -> None:
             age = None if oldest is None else max(0, int((datetime.now(UTC) - oldest).total_seconds()))
             result["oldest_pending_age_seconds"] = age
             result["pending_age_warning"] = age is not None and age >= threshold
+        if args.warn_dead_letter_count is not None:
+            result["dead_letter_warning"] = counts["dead_letter"] >= args.warn_dead_letter_count
+        if args.warn_stalled_count is not None:
+            result["stalled_warning"] = counts["stalled"] >= args.warn_stalled_count
         print(json.dumps(result))
-        if result.get("pending_age_warning"):
+        if any(result.get(key) for key in ("pending_age_warning", "dead_letter_warning", "stalled_warning")):
             raise SystemExit(3)
     elif args.command == "outbox-trace":
         print(json.dumps(container.outbox_repository.trace_request(args.request_id)))

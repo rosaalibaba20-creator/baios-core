@@ -129,12 +129,15 @@ def test_outbox_status_alerts_at_pending_age_threshold(postgres_url, monkeypatch
 
 
 @pytest.mark.parametrize("command, threshold", [("outbox-status", "0"), ("db-readiness", "60")])
-def test_outbox_status_rejects_invalid_pending_age_option(command, threshold, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["postgres_cli", command, "--warn-pending-age-seconds", threshold])
+@pytest.mark.parametrize("flag", [
+    "--warn-pending-age-seconds", "--warn-dead-letter-count", "--warn-stalled-count",
+])
+def test_outbox_status_rejects_invalid_warning_option(command, threshold, flag, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", command, flag, threshold])
     with pytest.raises(SystemExit) as invalid:
         main()
     assert invalid.value.code == 2
-    assert "--warn-pending-age-seconds" in capsys.readouterr().err
+    assert flag in capsys.readouterr().err
 
 
 def run_cli_process(*args):
@@ -174,3 +177,29 @@ def test_monitoring_process_distinguishes_database_failure(empty_postgres_url, m
     failed = run_cli_process("outbox-status", "--warn-pending-age-seconds", "300")
     assert (failed.returncode, failed.stdout) == (1, "")
     assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
+
+
+@pytest.mark.parametrize("category", ["dead_letter", "stalled"])
+def test_monitoring_warns_for_terminal_counts_without_pending_messages(
+    postgres_url, monkeypatch, category,
+):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    repository = Container(postgres_url).outbox_repository
+    monitor = (
+        "outbox-status", "--warn-pending-age-seconds", "60",
+        "--warn-dead-letter-count", "2", "--warn-stalled-count", "2",
+    )
+    for index in range(2):
+        message = OutboxMessage(f"terminal-{index}", "example", {}, max_attempts=1)
+        message.record_attempt()
+        if category == "dead_letter":
+            message.record_failure("synthetic")
+        repository.save(message)
+        result = run_cli_process(*monitor)
+        assert (result.returncode, result.stderr) == ((0 if index == 0 else 3), "")
+        summary = json.loads(result.stdout)
+        assert summary[category] == index + 1
+        assert summary[f"{category}_warning"] is (index == 1)
+        assert summary["pending_age_warning"] is False
+        other = "stalled" if category == "dead_letter" else "dead_letter"
+        assert summary[f"{other}_warning"] is False
