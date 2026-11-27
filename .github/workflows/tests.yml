@@ -72,3 +72,14 @@ jobs:
           if skipped:
               raise SystemExit(f"PostgreSQL CI skipped {len(skipped)} test(s)")
           PY
+
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock --prefix "$RUNNER_TEMP/baios-browser" playwright@1.62.1
+          "$RUNNER_TEMP/baios-browser/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+      - name: Rehearse Customer Club in Chromium
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/baios-browser/node_modules"
+          python -m pytest -q tests/browser/customer_club_browser.py
