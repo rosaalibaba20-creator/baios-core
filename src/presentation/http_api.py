@@ -27,7 +27,7 @@ from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
-    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, register_customer_club_routes,
+    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, REPORT_PATH, register_customer_club_routes,
 )
 from presentation.sandbox_identity import (
     SandboxIdentity,
@@ -47,6 +47,7 @@ _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _ROUTE_ACTIONS = {
     MEMBERS_PATH: "club_enroll",
     LOOKUP_PATH: "club_lookup",
+    REPORT_PATH: "club_report",
     (ACTIVITIES_PATH, "POST"): "club_record_activity",
     (ACTIVITIES_PATH, "GET"): "club_activity_history",
     _RECOMMENDATION_PATH: "recommend",
@@ -251,6 +252,9 @@ def create_app(
     def authorize_read(
         request: Request, actor: Annotated[SandboxIdentity, Depends(authenticate)]
     ) -> SandboxIdentity:
+        if actor.role == "owner":
+            record_access(request, actor, "forbidden")
+            raise HTTPException(403, detail="read_permission_required")
         record_access(request, actor, "allowed")
         return actor
 
@@ -260,6 +264,15 @@ def create_app(
         if actor.role != "writer":
             record_access(request, actor, "forbidden")
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="write_permission_required")
+        record_access(request, actor, "allowed")
+        return actor
+
+    def authorize_owner(
+        request: Request, actor: Annotated[SandboxIdentity, Depends(authenticate)]
+    ) -> SandboxIdentity:
+        if actor.role != "owner":
+            record_access(request, actor, "forbidden")
+            raise HTTPException(403, detail="owner_permission_required")
         record_access(request, actor, "allowed")
         return actor
 
@@ -401,7 +414,9 @@ def create_app(
             raise HTTPException(404, detail="policy_not_found")
         return PolicyResponse.model_validate(policy)
 
-    register_customer_club_routes(app, container.customer_club, authorize_write, authorize_read)
+    register_customer_club_routes(
+        app, container.customer_club, authorize_write, authorize_read, authorize_owner,
+    )
     return app
 
 

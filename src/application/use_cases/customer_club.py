@@ -1,10 +1,15 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from domains.customer_club.activity import Activity, ActivityKind
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.customer_club.membership import Member, normalize_mobile
+from domains.customer_club.report import ClubReport
 from infrastructure.outbox.outbox_message import OutboxMessage
+
+
+_REPORT_TIME_ZONE = ZoneInfo("Asia/Tehran")
 
 
 class MembershipConsentRequired(ValueError):
@@ -77,3 +82,10 @@ class CustomerClub:
         if not self.repository.member_exists(member_id):
             raise MemberNotFound
         return self.repository.list_activities(member_id, limit=limit, offset=offset)
+
+    def report(self, from_date: date, to_date: date) -> ClubReport:
+        if from_date > to_date or to_date == date.max:
+            raise ValueError("Invalid report dates")
+        starts_at = datetime.combine(from_date, time.min, tzinfo=_REPORT_TIME_ZONE)
+        ends_at = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=_REPORT_TIME_ZONE)
+        return self.repository.report(starts_at, ends_at)

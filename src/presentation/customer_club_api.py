@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -11,6 +11,7 @@ from domains.customer_club.activity import ActivityKind
 MEMBERS_PATH = "/v1/customer-club/members"
 LOOKUP_PATH = MEMBERS_PATH + "/lookup"
 ACTIVITIES_PATH = MEMBERS_PATH + "/{member_id}/activities"
+REPORT_PATH = "/v1/customer-club/report"
 
 
 class LookupMemberRequest(BaseModel):
@@ -53,7 +54,16 @@ class ActivityResponse(ActivityRequest):
     recorded_at: datetime
 
 
-def register_customer_club_routes(app, club, authorize_write, authorize_read):
+class ClubReportResponse(BaseModel):
+    from_date: date
+    to_date: date
+    new_members: int
+    purchases: int
+    visits: int
+    returning_members: int
+
+
+def register_customer_club_routes(app, club, authorize_write, authorize_read, authorize_owner):
     @app.post(MEMBERS_PATH)
     def enroll_member(body: EnrollMemberRequest, request: Request, _actor=Depends(authorize_write)) -> MemberResponse:
         try:
@@ -99,3 +109,18 @@ def register_customer_club_routes(app, club, authorize_write, authorize_read):
         except MemberNotFound as error:
             raise HTTPException(404, detail="club_member_not_found") from error
         return [ActivityResponse.model_validate(activity) for activity in activities]
+
+    @app.get(REPORT_PATH)
+    def report(from_date: date, to_date: date, _actor=Depends(authorize_owner)) -> ClubReportResponse:
+        try:
+            summary = club.report(from_date, to_date)
+        except ValueError as error:
+            raise HTTPException(422, detail="invalid_club_report_period") from error
+        return ClubReportResponse(
+            from_date=from_date,
+            to_date=to_date,
+            new_members=summary.new_members,
+            purchases=summary.purchases,
+            visits=summary.visits,
+            returning_members=summary.returning_members,
+        )

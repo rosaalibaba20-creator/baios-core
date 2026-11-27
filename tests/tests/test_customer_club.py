@@ -1,4 +1,6 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from threading import Barrier
 from uuid import uuid4
 
@@ -6,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bootstrap.container import Container
+from domains.customer_club.activity import Activity
+from domains.customer_club.membership import Member
 from presentation.customer_club_api import MEMBERS_PATH
 from presentation.http_api import create_app
 
@@ -121,3 +125,46 @@ def test_concurrent_activity_and_outbox_rollback(club_container, monkeypatch):
     events = club_container.outbox_repository.get_unprocessed()
     assert len(events) == 2
     assert len(club.history(member.member_id, limit=50, offset=0)) == 1
+
+
+def test_owner_report_counts_unique_returning_members_and_tehran_dates(
+    club_container, monkeypatch,
+):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "seller", "kind": "user", "role": "writer", "token": "club-writer"},
+        {"id": "store-owner", "kind": "user", "role": "owner", "token": "club-owner"},
+    ]))
+    starts = "2026-11-19T20:30:00+00:00"
+    ends = "2026-11-20T20:30:00+00:00"
+    repo = club_container.customer_club.repository
+    members = [
+        Member(uuid4(), f"+98900000000{number}", None, datetime.fromisoformat(joined))
+        for number, joined in enumerate(("2026-11-17T08:00:00+00:00", starts, ends, starts), start=1)
+    ]
+
+    def seed():
+        for member in members:
+            repo.insert_member(member)
+        for member, when, kind in (
+            (members[0], "2026-11-19T20:29:59+00:00", "visit"),
+            (members[0], starts, "purchase"),
+            (members[0], "2026-11-20T08:00:00+00:00", "visit"),
+            (members[1], "2026-11-20T09:00:00+00:00", "visit"),
+            (members[1], "2026-11-20T10:00:00+00:00", "purchase"),
+            (members[2], ends, "purchase"),
+            (members[3], "2026-11-20T11:00:00+00:00", "visit"),
+        ):
+            repo.insert_activity(Activity(uuid4(), member.member_id, kind, datetime.fromisoformat(when)))
+
+    club_container.unit_of_work.run(seed)
+    path = "/v1/customer-club/report"
+    params = {"from_date": "2026-11-20", "to_date": "2026-11-20"}
+    with TestClient(create_app(club_container)) as client:
+        assert client.get(path, params=params).status_code == 401
+        assert client.get(path, params=params, headers={"Authorization": "Bearer club-writer"}).status_code == 403
+        owner = {"Authorization": "Bearer club-owner"}
+        assert client.get("/v1/contracts", params={"contract_id": "example"}, headers=owner).status_code == 403
+        report = client.get(path, params=params, headers=owner)
+        assert report.status_code == 200
+        assert report.json() == dict(params, new_members=2, purchases=2, visits=3, returning_members=2)
+        assert client.get(path, params=dict(params, to_date="2026-11-19"), headers=owner).status_code == 422

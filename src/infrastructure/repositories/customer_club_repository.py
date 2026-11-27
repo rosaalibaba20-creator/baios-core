@@ -1,9 +1,9 @@
-from datetime import UTC
+from datetime import UTC, datetime
 from uuid import UUID
 
 from domains.customer_club.activity import Activity
-
 from domains.customer_club.membership import Member
+from domains.customer_club.report import ClubReport
 
 
 class InMemoryCustomerClubRepository:
@@ -35,6 +35,26 @@ class InMemoryCustomerClubRepository:
                 reverse=True,
             )
         return entries[offset:offset + limit]
+
+    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+        with self.store.table("club_members") as members, self.store.table("club_activities") as activities:
+            new_members = sum(starts_at <= member.joined_at < ends_at for member in members.values())
+            earliest = {}
+            for entry in activities.values():
+                earliest[entry.member_id] = min(
+                    earliest.get(entry.member_id, entry.recorded_at), entry.recorded_at,
+                )
+            in_period = [
+                entry for entry in activities.values() if starts_at <= entry.recorded_at < ends_at
+            ]
+        return ClubReport(
+            new_members=new_members,
+            purchases=sum(entry.kind == "purchase" for entry in in_period),
+            visits=sum(entry.kind == "visit" for entry in in_period),
+            returning_members=len({
+                entry.member_id for entry in in_period if earliest[entry.member_id] < entry.recorded_at
+            }),
+        )
 
 
 class PostgresCustomerClubRepository:
@@ -108,6 +128,27 @@ class PostgresCustomerClubRepository:
                 (member_id, limit, offset),
             )
             return [_activity_from_row(row) for row in cursor]
+
+    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT count(*) FROM baios_club_members
+                     WHERE joined_at >= %(start)s AND joined_at < %(end)s) AS new_members,
+                    count(*) FILTER (WHERE activity.kind = 'purchase') AS purchases,
+                    count(*) FILTER (WHERE activity.kind = 'visit') AS visits,
+                    count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
+                        SELECT 1 FROM baios_club_activities AS earlier
+                        WHERE earlier.member_id = activity.member_id
+                          AND earlier.recorded_at < activity.recorded_at
+                    )) AS returning_members
+                FROM baios_club_activities AS activity
+                WHERE activity.recorded_at >= %(start)s AND activity.recorded_at < %(end)s
+                """,
+                {"start": starts_at, "end": ends_at},
+            )
+            return ClubReport(**cursor.fetchone())
 
 
 def _activity_from_row(row) -> Activity:
