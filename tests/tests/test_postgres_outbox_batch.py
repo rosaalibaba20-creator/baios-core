@@ -1,6 +1,7 @@
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
 
 import pytest
@@ -9,6 +10,7 @@ from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from domains.contracts.events.contract_created import ContractCreated
+from infrastructure.outbox.outbox_message import OutboxMessage
 
 
 @pytest.mark.parametrize(
@@ -61,6 +63,37 @@ def test_worker_cli_limits_selection_and_leaves_remaining_events_pending(
     assert "Processed outbox messages: 1" in capsys.readouterr().out
     assert outbox.get_pending_ids() == []
     assert worker.processed_event_repository.get_all() == {first, second, remaining}
+
+
+@pytest.mark.postgres
+def test_worker_keeps_an_invalid_attempt_count_stalled(postgres_url, monkeypatch, capsys):
+    worker = Container(postgres_url)
+    outbox = worker.outbox_repository
+    now = datetime.now(UTC)
+    stalled = OutboxMessage.from_event(ContractCreated(
+        "synthetic-stalled-contract", event_id="synthetic-stalled-event",
+        occurred_at=now - timedelta(minutes=1),
+    ))
+    stalled.attempt_count = -1
+    outbox.save(stalled)
+    pending = OutboxMessage.from_event(ContractCreated(
+        "synthetic-pending-contract", event_id="synthetic-pending-event", occurred_at=now,
+    ))
+    outbox.save(pending)
+
+    assert outbox.get_status_counts()["stalled"] == 1
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(sys, "argv", [
+        "postgres_cli", "process-outbox", "--batch-size", "1", "--json",
+    ])
+    main()
+    assert json.loads(capsys.readouterr().out) == {
+        "selected": 1, "delivered": 1, "not_delivered": 0,
+    }
+    assert worker.processed_event_repository.get_all() == {pending.message_id}
+    assert worker.outbox_processor.process_message(stalled.message_id) is False
+    assert vars(outbox.get_by_id(stalled.message_id)) == vars(stalled)
+    assert outbox.get_status_counts()["stalled"] == 1
 
 
 @pytest.mark.postgres
