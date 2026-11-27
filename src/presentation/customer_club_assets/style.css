@@ -1,0 +1,62 @@
+:root {
+  font-family: Tahoma, Arial, sans-serif;
+  color: #173031;
+  background: #edf5f3;
+  line-height: 1.7;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+header { background: #103e3a; color: white; padding-block: .75rem; font-weight: 700; }
+.container { width: min(100% - 2rem, 43rem); margin-inline: auto; }
+main { padding-block: 1.5rem 3rem; }
+h1 { font-size: clamp(1.6rem, 5vw, 2.2rem); margin: 0 0 1rem; }
+nav, .actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+section {
+  margin-top: 1rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  background: white;
+  border: 1px solid #bad0cd;
+  border-radius: .9rem;
+}
+h2 { font-size: 1.25rem; margin: 0 0 1rem; }
+fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+label { display: block; margin-block: .5rem .2rem; font-weight: 600; }
+input {
+  width: 100%;
+  min-height: 2.7rem;
+  border: 1px solid #769891;
+  border-radius: .45rem;
+  padding: .35rem .6rem;
+  background: #fbfdfc;
+  color: inherit;
+  font: inherit;
+}
+input[type="checkbox"] { width: 1rem; min-height: 0; accent-color: #08604f; }
+.check { display: flex; align-items: center; gap: .35rem; font-weight: 400; }
+.member-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+button {
+  background: #08604f;
+  color: white;
+  padding: .55rem .85rem;
+  border: 1px solid #08604f;
+  border-radius: .45rem;
+  cursor: pointer;
+  min-height: 2.75rem;
+  font: inherit;
+}
+button.secondary, nav button[aria-pressed="false"] { background: white; color: #085245; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #b86d12; outline-offset: 2px; }
+.actions { margin-top: 1rem; }
+.status:not(:empty) { margin-block: .75rem; }
+.status[data-error="true"] { color: #982f22; }
+.hint { color: #3e615c; font-size: .9rem; }
+#member { margin-top: 1rem; border-top: 1px solid #bad0cd; }
+#member h4 { margin-bottom: 0; }
+#history { padding-inline-start: 1.25rem; margin-top: .25rem; }
+#report { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+#report div { background: #eff7f5; padding: .65rem .85rem; border-radius: .45rem; }
+#report dd { margin: 0; font-size: 1.55rem; font-weight: 700; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 28rem) { .member-form { grid-template-columns: 1fr; gap: .25rem; } }

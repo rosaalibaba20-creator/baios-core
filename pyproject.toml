@@ -11,6 +11,9 @@ dependencies = [
     "tzdata>=2024.1",
 ]
 
+[tool.setuptools.package-data]
+presentation = ["customer_club_assets/*.html", "customer_club_assets/*.css", "customer_club_assets/*.js"]
+
 [tool.pytest.ini_options]
 pythonpath = [
     "src"

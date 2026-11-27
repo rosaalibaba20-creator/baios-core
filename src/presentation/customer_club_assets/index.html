@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>باشگاه مشتریان بایوس</title>
+  <link rel="stylesheet" href="customer-club/assets/style.css">
+  <script src="customer-club/assets/club.js" defer></script>
+</head>
+<body>
+  <header><div class="container">بایوس</div></header>
+  <main class="container">
+    <h1>باشگاه مشتریان</h1>
+    <nav aria-label="بخش‌های باشگاه">
+      <button type="button" id="show-seller" aria-controls="seller" aria-pressed="true">فروشنده</button>
+      <button type="button" id="show-owner" aria-controls="owner" aria-pressed="false">گزارش مالک</button>
+    </nav>
+    <section id="seller" aria-labelledby="seller-heading">
+      <h2 id="seller-heading">عضویت و ثبت مراجعه</h2>
+      <fieldset id="seller-controls">
+        <legend class="sr-only">عملیات فروشنده</legend>
+        <label for="seller-token">کلید دسترسی فروشنده</label>
+        <input id="seller-token" type="password" dir="ltr" autocomplete="off" spellcheck="false">
+        <div class="member-form">
+          <div>
+            <label for="mobile">شمارهٔ موبایل</label>
+            <input id="mobile" type="tel" dir="ltr" autocomplete="off" maxlength="32" placeholder="09…">
+          </div>
+          <div>
+            <label for="first-name">نام کوچک (اختیاری)</label>
+            <input id="first-name" autocomplete="off" maxlength="80">
+          </div>
+        </div>
+        <label class="check"><input id="consent" type="checkbox"> مشتری با ثبت عضویت موافق است.</label>
+        <div class="actions">
+          <button id="lookup" type="button">جست‌وجوی عضو</button>
+          <button id="enroll" type="button" class="secondary">ثبت عضویت</button>
+        </div>
+        <p id="seller-status" class="status" role="status" aria-live="polite"></p>
+        <div id="member" hidden>
+          <h3 id="member-name"></h3>
+          <div class="actions">
+            <button id="visit" type="button">ثبت مراجعه</button>
+            <button id="purchase" type="button" class="secondary">ثبت خرید</button>
+          </div>
+          <h4>فعالیت‌های اخیر</h4>
+          <ul id="history"></ul>
+          <button id="more-history" type="button" class="secondary" hidden>فعالیت‌های بیشتر</button>
+        </div>
+      </fieldset>
+    </section>
+    <section id="owner" aria-labelledby="owner-heading" hidden>
+      <h2 id="owner-heading">گزارش باشگاه</h2>
+      <form id="report-form">
+        <fieldset id="owner-controls">
+          <legend class="sr-only">فیلترهای گزارش</legend>
+          <label for="owner-token">کلید دسترسی مالک</label>
+          <input id="owner-token" type="password" dir="ltr" autocomplete="off" spellcheck="false" required>
+          <p class="hint">بازهٔ گزارش بر اساس تاریخ میلادی و ساعت تهران است.</p>
+          <div class="member-form">
+            <div><label for="from-date">از تاریخ</label><input id="from-date" type="date" dir="ltr" required></div>
+            <div><label for="to-date">تا تاریخ</label><input id="to-date" type="date" dir="ltr" required></div>
+          </div>
+          <div class="actions"><button type="submit">دریافت گزارش</button></div>
+        </fieldset>
+      </form>
+      <p id="owner-status" class="status" role="status" aria-live="polite"></p>
+      <dl id="report" hidden>
+        <div><dt>اعضای جدید</dt><dd id="new-members"></dd></div>
+        <div><dt>خریدها</dt><dd id="purchases"></dd></div>
+        <div><dt>مراجعه‌ها</dt><dd id="visits"></dd></div>
+        <div><dt>اعضای برگشتی</dt><dd id="returning-members"></dd></div>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

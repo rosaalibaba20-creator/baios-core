@@ -168,3 +168,19 @@ def test_owner_report_counts_unique_returning_members_and_tehran_dates(
         assert report.status_code == 200
         assert report.json() == dict(params, new_members=2, purchases=2, visits=3, returning_members=2)
         assert client.get(path, params=dict(params, to_date="2026-11-19"), headers=owner).status_code == 422
+
+
+def test_customer_club_page_serves_persian_interface_and_private_api(monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(Container(backend="memory"), read_token="club-reader", write_token="club-writer")
+    with TestClient(app) as client:
+        page = client.get("/customer-club")
+        assert page.status_code == 200
+        assert 'lang="fa" dir="rtl"' in page.text
+        assert 'id="consent"' in page.text
+        assert "club-writer" not in page.text
+        assert page.headers["Cache-Control"] == "no-store"
+        assert "connect-src 'self'" in page.headers["Content-Security-Policy"]
+        for name in ("style.css", "club.js"):
+            assert client.get(f"/customer-club/assets/{name}").status_code == 200
+        assert client.post(MEMBERS_PATH + "/lookup", json={"mobile": "09000000009"}).status_code == 401

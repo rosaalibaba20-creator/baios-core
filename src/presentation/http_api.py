@@ -29,6 +29,7 @@ from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
     ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, REPORT_PATH, register_customer_club_routes,
 )
+from presentation.customer_club_ui import register_customer_club_ui
 from presentation.sandbox_identity import (
     SandboxIdentity,
     authenticate_token,
@@ -417,6 +418,7 @@ def create_app(
     register_customer_club_routes(
         app, container.customer_club, authorize_write, authorize_read, authorize_owner,
     )
+    register_customer_club_ui(app)
     return app
 
 
