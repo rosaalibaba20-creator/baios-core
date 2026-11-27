@@ -1,19 +1,25 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from application.use_cases.customer_club import MembershipConsentRequired
+from application.use_cases.customer_club import ActivityConflict, MemberNotFound, MembershipConsentRequired
+from domains.customer_club.activity import ActivityKind
 
 
 MEMBERS_PATH = "/v1/customer-club/members"
+LOOKUP_PATH = MEMBERS_PATH + "/lookup"
+ACTIVITIES_PATH = MEMBERS_PATH + "/{member_id}/activities"
 
 
-class EnrollMemberRequest(BaseModel):
+class LookupMemberRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mobile: str = Field(max_length=32)
+
+
+class EnrollMemberRequest(LookupMemberRequest):
     first_name: str | None = Field(default=None, max_length=80)
     consent: StrictBool
 
@@ -33,7 +39,21 @@ class MemberResponse(BaseModel):
     joined_at: datetime
 
 
-def register_customer_club_routes(app, club, authorize_write):
+class ActivityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    activity_id: UUID
+    kind: ActivityKind
+
+
+class ActivityResponse(ActivityRequest):
+    model_config = ConfigDict(from_attributes=True)
+
+    member_id: UUID
+    recorded_at: datetime
+
+
+def register_customer_club_routes(app, club, authorize_write, authorize_read):
     @app.post(MEMBERS_PATH)
     def enroll_member(body: EnrollMemberRequest, request: Request, _actor=Depends(authorize_write)) -> MemberResponse:
         try:
@@ -44,3 +64,38 @@ def register_customer_club_routes(app, club, authorize_write):
             raise HTTPException(422, detail="membership_consent_required") from error
         except ValueError as error:
             raise HTTPException(422, detail="invalid_mobile") from error
+
+    @app.post(LOOKUP_PATH)
+    def lookup_member(body: LookupMemberRequest, _actor=Depends(authorize_read)) -> MemberResponse:
+        try:
+            member = club.lookup(body.mobile)
+        except ValueError as error:
+            raise HTTPException(422, detail="invalid_mobile") from error
+        if member is None:
+            raise HTTPException(404, detail="club_member_not_found")
+        return MemberResponse.model_validate(member)
+
+    @app.post(ACTIVITIES_PATH)
+    def record_activity(
+        member_id: UUID, body: ActivityRequest, request: Request, _actor=Depends(authorize_write),
+    ) -> ActivityResponse:
+        try:
+            activity = club.record_activity(
+                member_id, **body.model_dump(), request_id=request.state.request_id,
+            )
+        except MemberNotFound as error:
+            raise HTTPException(404, detail="club_member_not_found") from error
+        except ActivityConflict as error:
+            raise HTTPException(409, detail="club_activity_conflict") from error
+        return ActivityResponse.model_validate(activity)
+
+    @app.get(ACTIVITIES_PATH)
+    def list_activities(
+        member_id: UUID, limit: int = Query(50, ge=1, le=100),
+        offset: int = Query(0, ge=0, le=2147483647), _actor=Depends(authorize_read),
+    ) -> list[ActivityResponse]:
+        try:
+            activities = club.history(member_id, limit=limit, offset=offset)
+        except MemberNotFound as error:
+            raise HTTPException(404, detail="club_member_not_found") from error
+        return [ActivityResponse.model_validate(activity) for activity in activities]

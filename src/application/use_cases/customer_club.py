@@ -1,12 +1,21 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from domains.customer_club.events import ClubMemberEnrolled
+from domains.customer_club.activity import Activity, ActivityKind
+from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.customer_club.membership import Member, normalize_mobile
 from infrastructure.outbox.outbox_message import OutboxMessage
 
 
 class MembershipConsentRequired(ValueError):
+    pass
+
+
+class MemberNotFound(LookupError):
+    pass
+
+
+class ActivityConflict(ValueError):
     pass
 
 
@@ -37,3 +46,34 @@ class CustomerClub:
             return stored
 
         return self.unit_of_work.run(operation)
+
+    def lookup(self, mobile: str) -> Member | None:
+        return self.repository.get_by_mobile(normalize_mobile(mobile))
+
+    def record_activity(
+        self, member_id: UUID, activity_id: UUID, kind: ActivityKind, *, request_id: UUID,
+    ) -> Activity:
+        if kind not in ("purchase", "visit"):
+            raise ValueError("Invalid activity kind")
+
+        def operation():
+            if not self.repository.member_exists(member_id):
+                raise MemberNotFound
+            activity = Activity(activity_id, member_id, kind, datetime.now(UTC))
+            inserted, stored = self.repository.insert_activity(activity)
+            if not inserted:
+                if (stored.member_id, stored.kind) != (member_id, kind):
+                    raise ActivityConflict
+                return stored
+            event = ClubActivityRecorded(
+                member_id, activity_id, kind, event_id=str(uuid4()), occurred_at=activity.recorded_at,
+            )
+            self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
+            return activity
+
+        return self.unit_of_work.run(operation)
+
+    def history(self, member_id: UUID, *, limit: int, offset: int) -> list[Activity]:
+        if not self.repository.member_exists(member_id):
+            raise MemberNotFound
+        return self.repository.list_activities(member_id, limit=limit, offset=offset)

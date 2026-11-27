@@ -26,7 +26,9 @@ from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
-from presentation.customer_club_api import MEMBERS_PATH, register_customer_club_routes
+from presentation.customer_club_api import (
+    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, register_customer_club_routes,
+)
 from presentation.sandbox_identity import (
     SandboxIdentity,
     authenticate_token,
@@ -44,6 +46,9 @@ _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _ROUTE_ACTIONS = {
     MEMBERS_PATH: "club_enroll",
+    LOOKUP_PATH: "club_lookup",
+    (ACTIVITIES_PATH, "POST"): "club_record_activity",
+    (ACTIVITIES_PATH, "GET"): "club_activity_history",
     _RECOMMENDATION_PATH: "recommend",
     _POLICIES_PATH: "policy_register",
     _RENEWALS_PATH: "renewals_list",
@@ -202,7 +207,8 @@ def create_app(
     ) -> None:
         route = request.scope.get("route")
         default_action = "create" if request.method == "POST" else "read"
-        action = _ROUTE_ACTIONS.get(getattr(route, "path", None), default_action)
+        route_path = getattr(route, "path", None)
+        action = _ROUTE_ACTIONS.get((route_path, request.method), _ROUTE_ACTIONS.get(route_path, default_action))
         record = AccessDecision(
             request_id=request.state.request_id,
             action=action,
@@ -395,7 +401,7 @@ def create_app(
             raise HTTPException(404, detail="policy_not_found")
         return PolicyResponse.model_validate(policy)
 
-    register_customer_club_routes(app, container.customer_club, authorize_write)
+    register_customer_club_routes(app, container.customer_club, authorize_write, authorize_read)
     return app
 
 

@@ -3,12 +3,14 @@ from itertools import islice
 from threading import RLock
 
 from domains.contracts.events.contract_created import ContractCreated
-from domains.customer_club.events import ClubMemberEnrolled
+from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
 
 
 _EVENT_TYPES = {
-    event.event_type: event for event in (ContractCreated, RenewalFollowUpRecorded, ClubMemberEnrolled)
+    event.event_type: event for event in (
+        ContractCreated, RenewalFollowUpRecorded, ClubMemberEnrolled, ClubActivityRecorded,
+    )
 }
 
 

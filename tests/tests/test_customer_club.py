@@ -67,3 +67,57 @@ def test_enrollment_rolls_back_if_outbox_write_fails(club_container, monkeypatch
         with pytest.raises(RuntimeError, match="synthetic outbox failure"):
             club_container.customer_club.enroll("09000000003", None, consent=True, request_id=uuid4())
     assert club_container.customer_club.repository.get_by_mobile("+989000000003") is None
+
+
+def test_lookup_activity_history_and_idempotency(club_container, monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(club_container, read_token="club-reader", write_token="club-writer")
+    writer = {"Authorization": "Bearer club-writer"}
+    reader = {"Authorization": "Bearer club-reader"}
+    with TestClient(app) as client:
+        member = client.post(MEMBERS_PATH, json={"mobile": "09000000004", "consent": True}, headers=writer).json()
+        found = client.post(MEMBERS_PATH + "/lookup", json={"mobile": "+۹۸۹۰۰۰۰۰۰۰۰۴"}, headers=reader)
+        assert found.json() == member
+        history = f"{MEMBERS_PATH}/{member['member_id']}/activities"
+        data = {"activity_id": str(uuid4()), "kind": "visit"}
+        assert client.post(history, json=data, headers=reader).status_code == 403
+        first = client.post(history, json=data, headers=writer)
+        repeat = client.post(history, json=data, headers=writer)
+        assert first.status_code == repeat.status_code == 200
+        assert repeat.json() == first.json()
+        assert client.post(history, json=dict(data, kind="purchase"), headers=writer).status_code == 409
+        assert client.get(history, headers=reader).json() == [first.json()]
+        assert client.get(history).status_code == 401
+
+    events = club_container.outbox_repository.get_unprocessed()
+    recorded, = [event for event in events if event.event_type == "ClubActivityRecorded"]
+    assert recorded.payload == dict(data, member_id=member["member_id"])
+    assert club_container.outbox_processor.process_pending() == 2
+
+
+def test_concurrent_activity_and_outbox_rollback(club_container, monkeypatch):
+    club = club_container.customer_club
+    member = club.enroll("09000000005", None, consent=True, request_id=uuid4())
+    activity_id = uuid4()
+
+    def fail(_message):
+        raise RuntimeError("synthetic outbox failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(club_container.outbox_repository, "save", fail)
+        with pytest.raises(RuntimeError, match="synthetic outbox failure"):
+            club.record_activity(member.member_id, activity_id, "purchase", request_id=uuid4())
+    assert club.history(member.member_id, limit=50, offset=0) == []
+
+    ready = Barrier(2)
+
+    def record():
+        ready.wait(timeout=5)
+        return club.record_activity(member.member_id, activity_id, "purchase", request_id=uuid4())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one, two = pool.submit(record), pool.submit(record)
+        assert one.result(timeout=10) == two.result(timeout=10)
+    events = club_container.outbox_repository.get_unprocessed()
+    assert len(events) == 2
+    assert len(club.history(member.member_id, limit=50, offset=0)) == 1

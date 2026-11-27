@@ -85,6 +85,21 @@ _CLUB_MEMBERS = (
     """,
 )
 
+_CLUB_ACTIVITIES = (
+    """
+    CREATE TABLE baios_club_activities (
+        activity_id uuid PRIMARY KEY,
+        member_id uuid NOT NULL REFERENCES baios_club_members (member_id),
+        kind text NOT NULL CHECK (kind IN ('purchase', 'visit')),
+        recorded_at timestamptz NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX baios_club_activities_history_idx
+    ON baios_club_activities (member_id, recorded_at DESC, activity_id DESC)
+    """,
+)
+
 _MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
@@ -93,6 +108,7 @@ _MIGRATIONS = (
     (5, ("ALTER TABLE baios_outbox ADD COLUMN request_id uuid",)),
     (6, _INSURANCE_POLICIES),
     (7, _CLUB_MEMBERS),
+    (8, _CLUB_ACTIVITIES),
 )
 
 
@@ -111,13 +127,15 @@ def postgres_schema_is_ready(cursor) -> bool:
                p.event_id, a.request_id, a.action, a.actor_role, a.decision, a.occurred_at,
                a.actor_id, a.actor_kind, a.http_status,
                i.policy_id, i.start_date, i.end_date, i.followed_up_at, i.followed_up_by,
-               m.member_id, m.mobile, m.first_name, m.joined_at
+               m.member_id, m.mobile, m.first_name, m.joined_at,
+               ca.activity_id, ca.member_id, ca.kind, ca.recorded_at
         FROM baios_contracts AS c
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
         CROSS JOIN baios_access_audit AS a
         CROSS JOIN baios_insurance_policies AS i
         CROSS JOIN baios_club_members AS m
+        CROSS JOIN baios_club_activities AS ca
         WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
         LIMIT 0
         """
