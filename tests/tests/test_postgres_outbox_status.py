@@ -179,6 +179,25 @@ def test_monitoring_process_distinguishes_database_failure(empty_postgres_url, m
     assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
 
 
+def test_monitoring_process_times_out_under_a_table_lock_and_recovers(postgres_url, monkeypatch):
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    container = Container(postgres_url)
+    message = OutboxMessage("locked-monitoring-event", "example", {})
+    container.outbox_repository.save(message)
+    monitor = ("outbox-status", "--warn-pending-age-seconds", "300")
+
+    with container.database_provider.connection.connect() as blocker:
+        blocker.execute("LOCK TABLE baios_outbox IN ACCESS EXCLUSIVE MODE")
+        failed = run_cli_process(*monitor)
+        assert (failed.returncode, failed.stdout) == (1, "")
+        assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
+
+    recovered = run_cli_process(*monitor)
+    assert (recovered.returncode, recovered.stderr) == (0, "")
+    assert json.loads(recovered.stdout)["pending"] == 1
+    assert vars(container.outbox_repository.get_by_id(message.message_id)) == vars(message)
+
+
 @pytest.mark.parametrize("category", ["dead_letter", "stalled"])
 def test_monitoring_warns_for_terminal_counts_without_pending_messages(
     postgres_url, monkeypatch, category,

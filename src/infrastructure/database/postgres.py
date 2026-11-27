@@ -19,11 +19,16 @@ class PostgresConnection:
             **options,
         )
 
+    @contextmanager
+    def probe_cursor(self):
+        with self.connect(connect_timeout=2) as connection, connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION READ ONLY")
+            cursor.execute("SET LOCAL statement_timeout = '2s'")
+            yield cursor
+
     def is_ready(self) -> bool:
         try:
-            with self.connect(connect_timeout=2) as connection, connection.cursor() as cursor:
-                cursor.execute("SET TRANSACTION READ ONLY")
-                cursor.execute("SET LOCAL statement_timeout = '2s'")
+            with self.probe_cursor() as cursor:
                 return postgres_schema_is_ready(cursor)
         except Error:
             return False
