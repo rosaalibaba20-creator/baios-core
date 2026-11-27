@@ -141,7 +141,7 @@ def postgres_schema_is_ready(cursor) -> bool:
         """
     )
     # Outbox payloads must decode as JSON, and renewals require text identifiers and both dates.
-    # Idempotent registration depends on an immediate primary key on policy_id alone.
+    # Idempotent writes depend on immediate, unconditional unique keys.
     cursor.execute(
         """
         SELECT (
@@ -167,6 +167,23 @@ def postgres_schema_is_ready(cursor) -> bool:
                   AND NOT key.condeferrable
                   AND id_column.attname = 'policy_id'
                   AND key.conkey = ARRAY[id_column.attnum]
+            )
+            AND NOT EXISTS (
+                SELECT 1
+                FROM (VALUES
+                    ('baios_club_members'::regclass, 'mobile'),
+                    ('baios_club_activities'::regclass, 'activity_id')
+                ) AS required(table_id, column_name)
+                WHERE NOT (
+                    SELECT COALESCE(bool_and(idx.indimmediate), false)
+                    FROM pg_catalog.pg_index AS idx
+                    JOIN pg_catalog.pg_attribute AS column_def
+                      ON column_def.attrelid = idx.indrelid AND column_def.attnum = idx.indkey[0]
+                    WHERE idx.indrelid = required.table_id
+                      AND column_def.attname = required.column_name
+                      AND idx.indisunique AND idx.indisvalid AND idx.indisready AND idx.indislive
+                      AND idx.indnkeyatts = 1 AND idx.indpred IS NULL
+                )
             )
         ) AS compatible
         """
