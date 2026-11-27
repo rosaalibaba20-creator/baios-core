@@ -99,7 +99,10 @@ class PostgresOutboxRepository:
 
     def get_status_summary(self) -> tuple[dict[str, int], datetime | None]:
         counts = dict.fromkeys(("pending", "retry", "processed", "dead_letter", "stalled"), 0)
-        with self.session.cursor() as cursor:
+        open_cursor = (
+            self.session.cursor if self.session.is_active() else self.session.connection.probe_cursor
+        )
+        with open_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT CASE
