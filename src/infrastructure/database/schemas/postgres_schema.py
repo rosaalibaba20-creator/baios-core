@@ -74,6 +74,17 @@ _INSURANCE_POLICIES = (
 )
 
 
+_CLUB_MEMBERS = (
+    """
+    CREATE TABLE baios_club_members (
+        member_id uuid PRIMARY KEY,
+        mobile text NOT NULL UNIQUE CHECK (mobile ~ '^[+]989[0-9]{9}$'),
+        first_name text,
+        joined_at timestamptz NOT NULL
+    )
+    """,
+)
+
 _MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
@@ -81,6 +92,7 @@ _MIGRATIONS = (
     (4, _AUDIT_OUTCOMES),
     (5, ("ALTER TABLE baios_outbox ADD COLUMN request_id uuid",)),
     (6, _INSURANCE_POLICIES),
+    (7, _CLUB_MEMBERS),
 )
 
 
@@ -98,12 +110,14 @@ def postgres_schema_is_ready(cursor) -> bool:
                o.processed, o.attempt_count, o.max_attempts, o.last_error, o.dead_letter, o.request_id,
                p.event_id, a.request_id, a.action, a.actor_role, a.decision, a.occurred_at,
                a.actor_id, a.actor_kind, a.http_status,
-               i.policy_id, i.start_date, i.end_date, i.followed_up_at, i.followed_up_by
+               i.policy_id, i.start_date, i.end_date, i.followed_up_at, i.followed_up_by,
+               m.member_id, m.mobile, m.first_name, m.joined_at
         FROM baios_contracts AS c
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
         CROSS JOIN baios_access_audit AS a
         CROSS JOIN baios_insurance_policies AS i
+        CROSS JOIN baios_club_members AS m
         WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
         LIMIT 0
         """

@@ -39,7 +39,7 @@ def test_empty_schema_is_versioned_and_can_be_migrated_twice(empty_postgres_url)
     container = Container(empty_postgres_url)
     first = applied_migrations(container)
 
-    assert [row["version"] for row in first] == [1, 2, 3, 4, 5, 6]
+    assert [row["version"] for row in first] == [1, 2, 3, 4, 5, 6, 7]
     assert all(row["applied_at"] is not None for row in first)
     assert container.contract_repository.get_by_id("MISSING") is None
 
@@ -48,7 +48,7 @@ def test_empty_schema_is_versioned_and_can_be_migrated_twice(empty_postgres_url)
     assert applied_migrations(container) == first
 
 
-@pytest.mark.parametrize("version", [0, 4, 5], ids=["unversioned", "version-four", "version-five"])
+@pytest.mark.parametrize("version", [0, 4, 5, 6], ids=["unversioned", "version-four", "version-five", "version-six"])
 def test_migration_adopts_legacy_schema_with_existing_data(empty_postgres_url, monkeypatch, version):
     before = Container(empty_postgres_url)
     if version:
@@ -93,7 +93,7 @@ def test_migration_adopts_legacy_schema_with_existing_data(empty_postgres_url, m
         assert response.json() == {"status": "ready"}
 
     after = Container(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(after)] == [1, 2, 3, 4, 5, 6]
+    assert [row["version"] for row in applied_migrations(after)] == [1, 2, 3, 4, 5, 6, 7]
     assert vars(after.contract_repository.get_by_id(contract.id)) == vars(contract)
     still_pending, = after.outbox_repository.get_unprocessed()
     assert vars(still_pending) == vars(pending)
@@ -104,7 +104,7 @@ def test_failed_migration_rolls_back_ddl_and_version_history(empty_postgres_url,
         patch.setattr(
             postgres_schema,
             "_MIGRATIONS",
-            postgres_schema._MIGRATIONS + ((7, ("SELECT 1 / 0",)),),
+            postgres_schema._MIGRATIONS + ((8, ("SELECT 1 / 0",)),),
         )
         with pytest.raises(DivisionByZero):
             migrate(empty_postgres_url)
@@ -118,7 +118,7 @@ def test_failed_migration_rolls_back_ddl_and_version_history(empty_postgres_url,
         assert cursor.fetchone() == {"contracts": None, "migrations": None}
 
     migrate(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6]
+    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_two_migration_runners_record_one_version(empty_postgres_url):
@@ -134,7 +134,7 @@ def test_two_migration_runners_record_one_version(empty_postgres_url):
             result.result(timeout=10)
 
     container = Container(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6]
+    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_v2_migration_upgrades_a_versioned_database(empty_postgres_url, monkeypatch):
@@ -148,13 +148,14 @@ def test_v2_migration_upgrades_a_versioned_database(empty_postgres_url, monkeypa
 
     migrate(empty_postgres_url)
 
-    first, second, third, fourth, fifth, sixth = applied_migrations(container)
+    first, second, third, fourth, fifth, sixth, seventh = applied_migrations(container)
     assert first == baseline
     assert second["version"] == 2
     assert third["version"] == 3
     assert fourth["version"] == 4
     assert fifth["version"] == 5
     assert sixth["version"] == 6
+    assert seventh["version"] == 7
 
 
 def test_v3_migration_preserves_legacy_audit_rows(empty_postgres_url, monkeypatch):

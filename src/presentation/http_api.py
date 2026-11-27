@@ -26,6 +26,7 @@ from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
+from presentation.customer_club_api import MEMBERS_PATH, register_customer_club_routes
 from presentation.sandbox_identity import (
     SandboxIdentity,
     authenticate_token,
@@ -42,6 +43,7 @@ _RENEWALS_PATH = "/v1/insurance/renewals"
 _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _ROUTE_ACTIONS = {
+    MEMBERS_PATH: "club_enroll",
     _RECOMMENDATION_PATH: "recommend",
     _POLICIES_PATH: "policy_register",
     _RENEWALS_PATH: "renewals_list",
@@ -393,6 +395,7 @@ def create_app(
             raise HTTPException(404, detail="policy_not_found")
         return PolicyResponse.model_validate(policy)
 
+    register_customer_club_routes(app, container.customer_club, authorize_write)
     return app
 
 
