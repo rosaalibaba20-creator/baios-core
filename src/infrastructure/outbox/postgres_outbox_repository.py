@@ -131,6 +131,7 @@ class PostgresOutboxRepository:
                 """
                 SELECT message_id FROM baios_outbox
                 WHERE NOT processed AND NOT dead_letter AND attempt_count < max_attempts
+                    AND attempt_count >= 0
                 ORDER BY created_at, message_id
                 LIMIT %s
                 """,
@@ -171,7 +172,7 @@ class PostgresOutboxRepository:
                 """
                 SELECT * FROM baios_outbox
                 WHERE message_id = %s AND NOT processed AND NOT dead_letter
-                    AND attempt_count < max_attempts
+                    AND attempt_count >= 0 AND attempt_count < max_attempts
                 FOR UPDATE SKIP LOCKED
                 """,
                 (message_id,),

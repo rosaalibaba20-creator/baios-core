@@ -123,7 +123,7 @@ class OutboxMessage:
         return (
             not self.processed
             and not self.dead_letter
-            and self.attempt_count < self.max_attempts
+            and 0 <= self.attempt_count < self.max_attempts
         )
         # فقط پیام‌های پردازش‌نشده و غیر Dead Letter
         # که هنوز سقف تلاششان تمام نشده است
