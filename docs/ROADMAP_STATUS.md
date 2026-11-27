@@ -1,6 +1,6 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
-آخرین تغییر اجرایی تأییدشده در ۲۱ نوامبر ۲۰۲۶، سازگاری خواندن بیمه‌نامه با ستون اختیاری جدید است. CI روی main شامل ۱۳۲ تست حافظه‌ای و ۸۸ تست PostgreSQL 16 بدون skip موفق بود. [PR #75](https://github.com/rosaalibaba20-creator/baios-core/pull/75) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44844353298) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44844505369) · [`9636132`](https://github.com/rosaalibaba20-creator/baios-core/commit/96361326396269beddb2f15bb05aafc9cb2a8078)
+نسخهٔ آزمایشی باشگاه مشتریان با عضویت، ثبت فعالیت، گزارش و آزمون Chromium در `main` ادغام شد. [PR #98](https://github.com/rosaalibaba20-creator/baios-core/pull/98) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/45979128136)
 
 ## MVP رسمی
 

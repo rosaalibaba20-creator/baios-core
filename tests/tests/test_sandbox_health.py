@@ -167,6 +167,25 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
             id="outbox-request-type",
         ),
         pytest.param(
+            "ALTER TABLE baios_club_members DROP CONSTRAINT baios_club_members_mobile_key",
+            id="club-no-mobile-unique-key",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_club_members DROP CONSTRAINT baios_club_members_mobile_key; "
+            "ALTER TABLE baios_club_members ADD UNIQUE (mobile) DEFERRABLE",
+            id="club-deferrable-mobile-unique-key",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_club_members DROP CONSTRAINT baios_club_members_mobile_key; "
+            "CREATE UNIQUE INDEX club_mobile_partial ON baios_club_members (mobile) "
+            "WHERE first_name IS NOT NULL",
+            id="club-partial-mobile-unique-key",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_club_activities DROP CONSTRAINT baios_club_activities_pkey",
+            id="club-no-activity-id-key",
+        ),
+        pytest.param(
             "ALTER TABLE baios_outbox ALTER COLUMN payload TYPE text USING payload::text",
             id="outbox-payload-type",
         ),
