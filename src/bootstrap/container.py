@@ -1,5 +1,6 @@
 from application.handlers.create_contract import CreateContractHandler
 from application.use_cases.create_contract import CreateContractUseCase
+from application.use_cases.customer_club import CustomerClub
 from application.use_cases.get_contract import GetContractUseCase
 from application.use_cases.insurance_renewals import InsuranceRenewals
 from bootstrap.database import DatabaseProvider
@@ -38,6 +39,9 @@ class Container:
         self.contract_repository = self.repository_provider.get_contract_repository()
         self.outbox_repository = self.repository_provider.outbox_repository
         self.dead_letter_repository = self.repository_provider.dead_letter_repository
+        self.customer_club = CustomerClub(
+            self.repository_provider.customer_club_repository, self.unit_of_work, self.outbox_repository,
+        )
         self.insurance_renewals = InsuranceRenewals(
             self.repository_provider.insurance_policy_repository,
             self.unit_of_work,

@@ -1,0 +1,59 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+async function run() {
+  const browser = await chromium.launch({
+    executablePath: process.env.BAIOS_TEST_CHROMIUM || undefined,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const waitFor = (text) => page.getByText(text, { exact: true }).waitFor();
+
+    await page.goto(new URL("/customer-club", process.env.BAIOS_TEST_BROWSER_ORIGIN).href);
+    await page.locator("#seller-token").fill(process.env.BAIOS_TEST_SELLER_KEY);
+    await page.locator("#mobile").fill("۰۹۰۰۰۰۰۰۰۰۷");
+    await page.locator("#first-name").fill("عضو آزمایشی");
+    await page.locator("#enroll").click();
+    await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
+    await page.locator("#consent").check();
+    await page.locator("#enroll").click();
+    await waitFor("عضویت آماده است.");
+
+    await page.locator("#mobile").fill("09000000007");
+    await page.locator("#lookup").click();
+    await waitFor("عضو پیدا شد.");
+    assert.equal(await page.locator("#member-name").textContent(), "عضو آزمایشی");
+    await page.locator("#purchase").click();
+    await waitFor("خرید ثبت شد.");
+
+    await page.locator("#mobile").fill("+989000000007");
+    await page.locator("#lookup").click();
+    await waitFor("عضو پیدا شد.");
+    assert.equal(await page.locator("#member-name").textContent(), "عضو آزمایشی");
+    await page.locator("#visit").click();
+    await waitFor("مراجعه ثبت شد.");
+    assert.equal(await page.locator("#history li").count(), 2);
+
+    await page.locator("#show-owner").click();
+    await page.locator("#owner-token").fill(process.env.BAIOS_TEST_OWNER_KEY);
+    await page.locator("#report-form button").click();
+    await waitFor("گزارش آماده است.");
+    for (const id of ["new-members", "purchases", "visits", "returning-members"]) {
+      assert.equal(await page.locator("#" + id).textContent(), "۱", id);
+    }
+    assert.deepEqual(errors, []);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    console.log("Customer Club browser rehearsal passed");
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

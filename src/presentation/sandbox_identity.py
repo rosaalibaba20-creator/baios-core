@@ -36,7 +36,8 @@ def configured_identities(config: str) -> dict[bytes, SandboxIdentity]:
             not isinstance(actor_id, str)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", actor_id)
             or kind not in ("user", "service")
-            or role not in ("reader", "writer")
+            or role not in ("reader", "writer", "owner")
+            or (role == "owner" and kind != "user")
             or not isinstance(token, str)
             or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token)
         ):

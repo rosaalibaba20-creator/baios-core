@@ -181,7 +181,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
 
     baseline = migration_history(source)
-    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6]
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8]
     assert migration_history(restored) == baseline
     migrate(restored)
     assert migration_history(restored) == baseline
@@ -363,3 +363,65 @@ def test_failed_logical_restore_rolls_back_and_same_archive_can_be_retried(
     assert recovered.message_id == pending.message_id
     assert restored.outbox_processor.process_pending() == 1
     assert restored.outbox_processor.process_pending() == 0
+
+
+def test_customer_club_restore_preserves_activity_and_monitoring(
+    backup_databases, tmp_path, monkeypatch,
+):
+    from application.use_cases import customer_club
+    from domains.customer_club.events import ClubActivityRecorded
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 15, 12, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(customer_club, "datetime", FixedDateTime)
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    member = source.customer_club.enroll("۰۹۰۰۰۰۰۰۰۰۸", None, consent=True, request_id=uuid4())
+    assert source.outbox_processor.process_pending() == 1
+    activity_request = uuid4()
+    activity = source.customer_club.record_activity(
+        member.member_id, uuid4(), "visit", request_id=activity_request,
+    )
+    pending, = source.outbox_repository.get_unprocessed()
+
+    restore_database(source_url, target_url, tmp_path / "customer-club.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready()
+    assert target.customer_club.lookup("+989000000008") == member
+    assert target.customer_club.history(member.member_id, limit=10, offset=0) == [activity]
+    restored, = target.outbox_repository.get_unprocessed()
+    assert (restored.message_id, restored.request_id) == (pending.message_id, activity_request)
+    assert restored.payload == {
+        "member_id": str(member.member_id), "activity_id": str(activity.activity_id), "kind": "visit",
+    }
+
+    def run_cli(*arguments):
+        return subprocess.run(
+            [sys.executable, "-m", "bootstrap.postgres_cli", *arguments],
+            env=dict(os.environ, BAIOS_DATABASE_URL=target_url),
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+
+    monitor = ("outbox-status", "--warn-pending-age-seconds", "1")
+    warning = run_cli(*monitor)
+    assert warning.returncode == 3
+    assert json.loads(warning.stdout)["pending_age_warning"] is True
+    with target.database_provider.connection.connect() as blocker:
+        blocker.execute("LOCK TABLE baios_outbox IN ACCESS EXCLUSIVE MODE")
+        failed = run_cli(*monitor)
+    assert failed.returncode == 1
+    assert failed.stdout == ""
+    assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
+
+    deliveries = []
+    target.event_bus.subscribe(ClubActivityRecorded, deliveries.append)
+    assert target.outbox_processor.process_pending() == 1
+    assert [event.event_id for event in deliveries] == [pending.message_id]
+    assert target.outbox_processor.process_pending() == 0
+    healthy = run_cli(*monitor)
+    assert healthy.returncode == 0
+    assert json.loads(healthy.stdout)["pending_age_warning"] is False

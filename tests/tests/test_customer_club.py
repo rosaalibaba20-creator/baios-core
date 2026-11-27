@@ -1,0 +1,186 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from bootstrap.container import Container
+from domains.customer_club.activity import Activity
+from domains.customer_club.membership import Member
+from presentation.customer_club_api import MEMBERS_PATH
+from presentation.http_api import create_app
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def club_container(request):
+    if request.param == "postgres":
+        return Container(request.getfixturevalue("postgres_url"))
+    return Container(backend="memory")
+
+
+def test_enrollment_requires_consent_and_reuses_existing_member(club_container, monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(club_container, read_token="club-reader", write_token="club-writer")
+    writer = {"Authorization": "Bearer club-writer"}
+    with TestClient(app) as client:
+        data = {"mobile": "۰۹۰۰۰۰۰۰۰۰۱", "first_name": " نمونه ", "consent": True}
+        assert client.post(MEMBERS_PATH, json=data).status_code == 401
+        assert client.post(MEMBERS_PATH, json=data, headers={"Authorization": "Bearer club-reader"}).status_code == 403
+        assert client.post(MEMBERS_PATH, json=dict(data, consent=False), headers=writer).json() == {
+            "detail": "membership_consent_required",
+        }
+        assert client.post(MEMBERS_PATH, json=dict(data, mobile="invalid"), headers=writer).status_code == 422
+        first = client.post(MEMBERS_PATH, json=data, headers=writer)
+        replay = client.post(MEMBERS_PATH, json=dict(data, mobile="+989000000001"), headers=writer)
+
+    assert first.status_code == replay.status_code == 200
+    assert first.json() == replay.json()
+    assert first.json()["first_name"] == "نمونه"
+    assert "mobile" not in first.json()
+    event, = club_container.outbox_repository.get_unprocessed()
+    assert event.payload == {"member_id": first.json()["member_id"]}
+    assert str(event.request_id) == first.headers["X-Request-ID"]
+    assert club_container.outbox_processor.process_pending() == 1
+
+
+def test_concurrent_enrollment_commits_one_member_and_one_event(club_container):
+    ready = Barrier(2)
+
+    def enroll(mobile):
+        ready.wait(timeout=5)
+        return club_container.customer_club.enroll(mobile, None, consent=True, request_id=uuid4())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(enroll, "09000000002")
+        two = pool.submit(enroll, "+989000000002")
+        assert one.result(timeout=10) == two.result(timeout=10)
+
+    event, = club_container.outbox_repository.get_unprocessed()
+    assert event.event_type == "ClubMemberEnrolled"
+
+
+def test_enrollment_rolls_back_if_outbox_write_fails(club_container, monkeypatch):
+    def fail(_message):
+        raise RuntimeError("synthetic outbox failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(club_container.outbox_repository, "save", fail)
+        with pytest.raises(RuntimeError, match="synthetic outbox failure"):
+            club_container.customer_club.enroll("09000000003", None, consent=True, request_id=uuid4())
+    assert club_container.customer_club.repository.get_by_mobile("+989000000003") is None
+
+
+def test_lookup_activity_history_and_idempotency(club_container, monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(club_container, read_token="club-reader", write_token="club-writer")
+    writer = {"Authorization": "Bearer club-writer"}
+    reader = {"Authorization": "Bearer club-reader"}
+    with TestClient(app) as client:
+        member = client.post(MEMBERS_PATH, json={"mobile": "09000000004", "consent": True}, headers=writer).json()
+        found = client.post(MEMBERS_PATH + "/lookup", json={"mobile": "+۹۸۹۰۰۰۰۰۰۰۰۴"}, headers=reader)
+        assert found.json() == member
+        history = f"{MEMBERS_PATH}/{member['member_id']}/activities"
+        data = {"activity_id": str(uuid4()), "kind": "visit"}
+        assert client.post(history, json=data, headers=reader).status_code == 403
+        first = client.post(history, json=data, headers=writer)
+        repeat = client.post(history, json=data, headers=writer)
+        assert first.status_code == repeat.status_code == 200
+        assert repeat.json() == first.json()
+        assert client.post(history, json=dict(data, kind="purchase"), headers=writer).status_code == 409
+        assert client.get(history, headers=reader).json() == [first.json()]
+        assert client.get(history).status_code == 401
+
+    events = club_container.outbox_repository.get_unprocessed()
+    recorded, = [event for event in events if event.event_type == "ClubActivityRecorded"]
+    assert recorded.payload == dict(data, member_id=member["member_id"])
+    assert club_container.outbox_processor.process_pending() == 2
+
+
+def test_concurrent_activity_and_outbox_rollback(club_container, monkeypatch):
+    club = club_container.customer_club
+    member = club.enroll("09000000005", None, consent=True, request_id=uuid4())
+    activity_id = uuid4()
+
+    def fail(_message):
+        raise RuntimeError("synthetic outbox failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(club_container.outbox_repository, "save", fail)
+        with pytest.raises(RuntimeError, match="synthetic outbox failure"):
+            club.record_activity(member.member_id, activity_id, "purchase", request_id=uuid4())
+    assert club.history(member.member_id, limit=50, offset=0) == []
+
+    ready = Barrier(2)
+
+    def record():
+        ready.wait(timeout=5)
+        return club.record_activity(member.member_id, activity_id, "purchase", request_id=uuid4())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one, two = pool.submit(record), pool.submit(record)
+        assert one.result(timeout=10) == two.result(timeout=10)
+    events = club_container.outbox_repository.get_unprocessed()
+    assert len(events) == 2
+    assert len(club.history(member.member_id, limit=50, offset=0)) == 1
+
+
+def test_owner_report_counts_unique_returning_members_and_tehran_dates(
+    club_container, monkeypatch,
+):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "seller", "kind": "user", "role": "writer", "token": "club-writer"},
+        {"id": "store-owner", "kind": "user", "role": "owner", "token": "club-owner"},
+    ]))
+    starts = "2026-11-19T20:30:00+00:00"
+    ends = "2026-11-20T20:30:00+00:00"
+    repo = club_container.customer_club.repository
+    members = [
+        Member(uuid4(), f"+98900000000{number}", None, datetime.fromisoformat(joined))
+        for number, joined in enumerate(("2026-11-17T08:00:00+00:00", starts, ends, starts), start=1)
+    ]
+
+    def seed():
+        for member in members:
+            repo.insert_member(member)
+        for member, when, kind in (
+            (members[0], "2026-11-19T20:29:59+00:00", "visit"),
+            (members[0], starts, "purchase"),
+            (members[0], "2026-11-20T08:00:00+00:00", "visit"),
+            (members[1], "2026-11-20T09:00:00+00:00", "visit"),
+            (members[1], "2026-11-20T10:00:00+00:00", "purchase"),
+            (members[2], ends, "purchase"),
+            (members[3], "2026-11-20T11:00:00+00:00", "visit"),
+        ):
+            repo.insert_activity(Activity(uuid4(), member.member_id, kind, datetime.fromisoformat(when)))
+
+    club_container.unit_of_work.run(seed)
+    path = "/v1/customer-club/report"
+    params = {"from_date": "2026-11-20", "to_date": "2026-11-20"}
+    with TestClient(create_app(club_container)) as client:
+        assert client.get(path, params=params).status_code == 401
+        assert client.get(path, params=params, headers={"Authorization": "Bearer club-writer"}).status_code == 403
+        owner = {"Authorization": "Bearer club-owner"}
+        assert client.get("/v1/contracts", params={"contract_id": "example"}, headers=owner).status_code == 403
+        report = client.get(path, params=params, headers=owner)
+        assert report.status_code == 200
+        assert report.json() == dict(params, new_members=2, purchases=2, visits=3, returning_members=2)
+        assert client.get(path, params=dict(params, to_date="2026-11-19"), headers=owner).status_code == 422
+
+
+def test_customer_club_page_serves_persian_interface_and_private_api(monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(Container(backend="memory"), read_token="club-reader", write_token="club-writer")
+    with TestClient(app) as client:
+        page = client.get("/customer-club")
+        assert page.status_code == 200
+        assert 'lang="fa" dir="rtl"' in page.text
+        assert 'id="consent"' in page.text
+        assert "club-writer" not in page.text
+        assert page.headers["Cache-Control"] == "no-store"
+        assert "connect-src 'self'" in page.headers["Content-Security-Policy"]
+        for name in ("style.css", "club.js"):
+            assert client.get(f"/customer-club/assets/{name}").status_code == 200
+        assert client.post(MEMBERS_PATH + "/lookup", json={"mobile": "09000000009"}).status_code == 401

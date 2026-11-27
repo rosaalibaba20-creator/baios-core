@@ -106,7 +106,7 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
     with session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6]
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8]
     assert container.outbox_repository.get_unprocessed() == []
 
 
@@ -183,7 +183,7 @@ def test_readiness_rejects_incompatible_schema_with_current_ledger(
     with container.database_provider.session.cursor() as cursor:
         cursor.execute(schema_change)
         cursor.execute("SELECT max(version) AS version FROM baios_schema_migrations")
-        assert cursor.fetchone()["version"] == 6
+        assert cursor.fetchone()["version"] == 8
 
     with sandbox_client(container) as client:
         response = client.get("/health/ready")
