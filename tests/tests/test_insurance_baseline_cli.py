@@ -51,3 +51,15 @@ def run_comparison(baseline, pilot, monkeypatch):
         "--pilot-expired", str(pilot_expired), "--pilot-on-time", str(pilot_on_time),
     ])
     main()
+
+
+def test_rejects_abbreviated_option(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [
+        "insurance_baseline_cli", "--baseline-exp", "4",
+        "--baseline-on-time", "1", "--baseline-unknown", "0",
+        "--pilot-expired", "2", "--pilot-on-time", "1",
+    ])
+    with pytest.raises(SystemExit) as invalid:
+        main()
+    assert invalid.value.code == 2
+    assert capsys.readouterr().out == ""
