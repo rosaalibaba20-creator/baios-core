@@ -47,7 +47,41 @@ async function run() {
     }
     await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
     await waitFor("پیشنهاد آماده است.");
-    assert.match(await page.locator("#recommendation").textContent(), /در هر دو بازه باید فعالیت ثبت شده باشد/);
+    const recommendation = page.locator("#recommendation");
+    assert.match(await recommendation.textContent(), /در هر دو بازه باید فعالیت ثبت شده باشد/);
+
+    const setDay = async (day) => {
+      await page.locator("#from-date").fill(day);
+      await page.locator("#to-date").fill(day);
+      await recommendation.waitFor({ state: "hidden" });
+    };
+    const requestRecommendation = async () => {
+      await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
+      await waitFor("پیشنهاد آماده است.");
+      return recommendation.textContent();
+    };
+
+    await setDay("2025-01-15");
+    let result = await requestRecommendation();
+    assert.match(result, /اعضای برگشتی کمتر شده‌اند/);
+    assert.match(result, /بازهٔ انتخابی: ۰ عضو برگشتی/);
+    assert.match(result, /2025-01-14 تا 2025-01-14\): ۱ عضو برگشتی/);
+
+    await setDay("2025-01-16");
+    result = await requestRecommendation();
+    assert.match(result, /نسبت به بازهٔ قبلی کاهش نداشته است/);
+    assert.match(result, /بازهٔ انتخابی: ۱ عضو برگشتی/);
+    assert.match(result, /2025-01-15 تا 2025-01-15\): ۰ عضو برگشتی/);
+
+    await page.locator("#owner-token").fill(process.env.BAIOS_TEST_SELLER_KEY);
+    await recommendation.waitFor({ state: "hidden" });
+    const forbiddenResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/v1/customer-club/recommendation" && response.status() === 403
+    );
+    await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
+    await forbiddenResponse;
+    await waitFor("برای گزارش و پیشنهاد، کلید مالک را وارد کنید.");
+    await recommendation.waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log("Customer Club browser rehearsal passed");

@@ -8,7 +8,7 @@ const timestamp = new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeSty
 const errors = {
   authentication_required: "کلید دسترسی را بررسی کنید.",
   write_permission_required: "این کلید اجازهٔ ثبت ندارد.",
-  owner_permission_required: "گزارش به کلید مالک نیاز دارد.",
+  owner_permission_required: "برای گزارش و پیشنهاد، کلید مالک را وارد کنید.",
   read_permission_required: "این کلید اجازهٔ مشاهدهٔ عضو را ندارد.",
   invalid_mobile: "شماره را با قالب ۰۹ یا ‎+۹۸ وارد کنید.",
   membership_consent_required: "موافقت مشتری برای عضویت را ثبت کنید.",
