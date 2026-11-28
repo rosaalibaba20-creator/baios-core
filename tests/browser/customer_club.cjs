@@ -40,11 +40,14 @@ async function run() {
 
     await page.locator("#show-owner").click();
     await page.locator("#owner-token").fill(process.env.BAIOS_TEST_OWNER_KEY);
-    await page.locator("#report-form button").click();
+    await page.getByRole("button", { name: "دریافت گزارش" }).click();
     await waitFor("گزارش آماده است.");
     for (const id of ["new-members", "purchases", "visits", "returning-members"]) {
       assert.equal(await page.locator("#" + id).textContent(), "۱", id);
     }
+    await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
+    await waitFor("پیشنهاد آماده است.");
+    assert.match(await page.locator("#recommendation").textContent(), /در هر دو بازه باید فعالیت ثبت شده باشد/);
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log("Customer Club browser rehearsal passed");
