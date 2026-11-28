@@ -61,10 +61,14 @@
             <div><label for="from-date">از تاریخ</label><input id="from-date" type="date" dir="ltr" required></div>
             <div><label for="to-date">تا تاریخ</label><input id="to-date" type="date" dir="ltr" required></div>
           </div>
-          <div class="actions"><button type="submit">دریافت گزارش</button></div>
+          <div class="actions">
+            <button type="submit">دریافت گزارش</button>
+            <button type="submit" value="recommendation" class="secondary">دریافت پیشنهاد</button>
+          </div>
         </fieldset>
       </form>
       <p id="owner-status" class="status" role="status" aria-live="polite"></p>
+      <p id="recommendation" hidden></p>
       <dl id="report" hidden>
         <div><dt>اعضای جدید</dt><dd id="new-members"></dd></div>
         <div><dt>خریدها</dt><dd id="purchases"></dd></div>

@@ -17,6 +17,11 @@ const errors = {
   invalid_club_report_period: "تاریخ آغاز و پایان را بررسی کنید.",
   invalid_request: "مقادیر واردشده را بررسی کنید.",
 };
+const recommendations = {
+  insufficient_activity: "برای مقایسه، در هر دو بازه باید فعالیت ثبت شده باشد.",
+  fewer_returning_members: "اعضای برگشتی کمتر شده‌اند. پوشش ثبت خرید و مراجعه را بررسی کنید.",
+  no_decline_in_returning_members: "تعداد اعضای برگشتی نسبت به بازهٔ قبلی کاهش نداشته است.",
+};
 const historyLimit = 25;
 let member = null;
 let activityRequest = null;
@@ -167,17 +172,34 @@ const parts = Object.fromEntries(
 );
 element("from-date").value = element("to-date").value = `${parts.year}-${parts.month}-${parts.day}`;
 
-element("owner-token").addEventListener("input", () => { element("report").hidden = true; });
+element("owner-controls").addEventListener("input", () => {
+  element("report").hidden = true;
+  element("recommendation").hidden = true;
+  message("owner-status", "");
+});
 element("report-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const controls = element("owner-controls");
   controls.disabled = true;
   element("report").hidden = true;
-  message("owner-status", "در حال دریافت گزارش…");
+  element("recommendation").hidden = true;
+  const wantsRecommendation = event.submitter?.value === "recommendation";
+  message("owner-status", wantsRecommendation ? "در حال دریافت پیشنهاد…" : "در حال دریافت گزارش…");
   try {
     const period = new URLSearchParams({
       from_date: element("from-date").value, to_date: element("to-date").value,
     });
+    if (wantsRecommendation) {
+      const result = await request("recommendation?" + period, element("owner-token").value);
+      const summary = element("recommendation");
+      summary.textContent = recommendations[result.reason] +
+        ` بازهٔ انتخابی: ${number.format(result.returning_members)} عضو برگشتی. ` +
+        `بازهٔ قبلی (${result.previous_from_date} تا ${result.previous_to_date}): ` +
+        `${number.format(result.previous_returning_members)} عضو برگشتی.`;
+      summary.hidden = false;
+      message("owner-status", "پیشنهاد آماده است.");
+      return;
+    }
     const report = await request("report?" + period, element("owner-token").value);
     for (const key of ["new_members", "purchases", "visits", "returning_members"]) {
       element(key.replaceAll("_", "-")).textContent = number.format(report[key]);

@@ -27,7 +27,8 @@ from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
-    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, REPORT_PATH, register_customer_club_routes,
+    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH,
+    register_customer_club_routes,
 )
 from presentation.customer_club_ui import register_customer_club_ui
 from presentation.sandbox_identity import (
@@ -49,6 +50,7 @@ _ROUTE_ACTIONS = {
     MEMBERS_PATH: "club_enroll",
     LOOKUP_PATH: "club_lookup",
     REPORT_PATH: "club_report",
+    RECOMMENDATION_PATH: "club_recommendation",
     (ACTIVITIES_PATH, "POST"): "club_record_activity",
     (ACTIVITIES_PATH, "GET"): "club_activity_history",
     _RECOMMENDATION_PATH: "recommend",

@@ -2,9 +2,10 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from psycopg import OperationalError
 from fastapi.testclient import TestClient
 
 from bootstrap.container import Container
@@ -184,3 +185,71 @@ def test_customer_club_page_serves_persian_interface_and_private_api(monkeypatch
         for name in ("style.css", "club.js"):
             assert client.get(f"/customer-club/assets/{name}").status_code == 200
         assert client.post(MEMBERS_PATH + "/lookup", json={"mobile": "09000000009"}).status_code == 401
+
+
+def test_owner_recommendation_compares_activity_and_audits_access(club_container, monkeypatch):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "seller", "kind": "user", "role": "writer", "token": "club-writer"},
+        {"id": "store-owner", "kind": "user", "role": "owner", "token": "club-owner"},
+    ]))
+    repo = club_container.customer_club.repository
+    first = Member(uuid4(), "+989000000001", None, datetime.fromisoformat("2026-11-18T08:00:00+00:00"))
+    second = Member(uuid4(), "+989000000002", None, first.joined_at)
+
+    def seed():
+        for member in first, second:
+            repo.insert_member(member)
+        for member, when in (
+            (first, "2026-11-18T09:00:00+00:00"),
+            (first, "2026-11-19T20:29:59+00:00"),
+            (second, "2026-11-19T20:30:00+00:00"),
+            (first, "2026-11-20T20:30:00+00:00"),
+        ):
+            repo.insert_activity(Activity(uuid4(), member.member_id, "visit", datetime.fromisoformat(when)))
+
+    club_container.unit_of_work.run(seed)
+    api = "/v1/customer-club/recommendation"
+    owner = {"Authorization": "Bearer club-owner"}
+    date_params = {"from_date": "2026-11-20", "to_date": "2026-11-20"}
+    expected = dict(
+        date_params, previous_from_date="2026-11-19", previous_to_date="2026-11-19",
+        returning_members=0, previous_returning_members=1, reason="fewer_returning_members",
+    )
+    with TestClient(create_app(club_container)) as client:
+        assert client.get(api, params=date_params).status_code == 401
+        seller = client.get(api, params=date_params, headers={"Authorization": "Bearer club-writer"})
+        assert seller.status_code == 403
+        responses = {}
+        for day, reason in (
+            ("19", "no_decline_in_returning_members"),
+            ("20", "fewer_returning_members"),
+            ("22", "insufficient_activity"),
+        ):
+            value = f"2026-11-{day}"
+            response = client.get(api, params={"from_date": value, "to_date": value}, headers=owner)
+            assert response.status_code == 200
+            assert response.json()["reason"] == reason
+            responses[day] = response
+        assert responses["20"].json() == expected
+        assert client.get(api, params=dict(date_params, to_date="2026-11-19"), headers=owner).status_code == 422
+        assert client.get(
+            api, params={"from_date": "0001-01-01", "to_date": "0001-01-01"}, headers=owner,
+        ).status_code == 422
+
+        def report_unavailable(*_args):
+            raise OperationalError("synthetic report failure")
+
+        monkeypatch.setattr(club_container.customer_club, "report", report_unavailable)
+        failed = client.get(api, params=date_params, headers=owner)
+        assert failed.status_code == 503
+        assert failed.json() == {"detail": "database_unavailable"}
+
+    audit = club_container.repository_provider.access_audit_repository
+    for response, decision, http_status in (
+        (seller, "forbidden", None), (responses["20"], "allowed", 200), (failed, "allowed", 503),
+    ):
+        record = audit.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (record.action, record.decision, record.http_status) == (
+            "club_recommendation", decision, http_status,
+        )
+    assert club_container.outbox_repository.get_unprocessed() == []

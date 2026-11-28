@@ -5,6 +5,9 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from application.use_cases.customer_club import ActivityConflict, MemberNotFound, MembershipConsentRequired
+from application.use_cases.recommend_club_follow_up import (
+    ClubFollowUpRecommendation, recommend_club_follow_up,
+)
 from domains.customer_club.activity import ActivityKind
 
 
@@ -12,6 +15,7 @@ MEMBERS_PATH = "/v1/customer-club/members"
 LOOKUP_PATH = MEMBERS_PATH + "/lookup"
 ACTIVITIES_PATH = MEMBERS_PATH + "/{member_id}/activities"
 REPORT_PATH = "/v1/customer-club/report"
+RECOMMENDATION_PATH = "/v1/customer-club/recommendation"
 
 
 class LookupMemberRequest(BaseModel):
@@ -124,3 +128,13 @@ def register_customer_club_routes(app, club, authorize_write, authorize_read, au
             visits=summary.visits,
             returning_members=summary.returning_members,
         )
+
+
+    @app.get(RECOMMENDATION_PATH)
+    def recommendation(
+        from_date: date, to_date: date, _actor=Depends(authorize_owner),
+    ) -> ClubFollowUpRecommendation:
+        try:
+            return recommend_club_follow_up(club, from_date, to_date)
+        except ValueError as error:
+            raise HTTPException(422, detail="invalid_club_report_period") from error
