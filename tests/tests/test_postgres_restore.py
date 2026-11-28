@@ -380,23 +380,52 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     source_url, target_url = backup_databases
     source = Container(source_url)
     migrate(source)
-    member = source.customer_club.enroll("۰۹۰۰۰۰۰۰۰۰۸", None, consent=True, request_id=uuid4())
-    assert source.outbox_processor.process_pending() == 1
-    activity_request = uuid4()
-    activity = source.customer_club.record_activity(
-        member.member_id, uuid4(), "visit", request_id=activity_request,
-    )
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "restore-seller", "kind": "user", "role": "writer", "token": "synthetic-seller"},
+        {"id": "restore-owner", "kind": "user", "role": "owner", "token": "synthetic-owner"},
+    ]))
+    seller = {"Authorization": "Bearer synthetic-seller"}
+    owner = {"Authorization": "Bearer synthetic-owner"}
+    members_path = "/v1/customer-club/members"
+    report_path = "/v1/customer-club/report"
+    report_dates = {"from_date": "2026-01-15", "to_date": "2026-01-15"}
+    with TestClient(create_app(source)) as client:
+        enrolled = client.post(
+            members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True}, headers=seller,
+        )
+        assert enrolled.status_code == 200
+        member = enrolled.json()
+        assert source.outbox_processor.process_pending() == 1
+        activity_path = f"{members_path}/{member['member_id']}/activities"
+        recorded = client.post(
+            activity_path, json={"activity_id": str(uuid4()), "kind": "visit"}, headers=seller,
+        )
+        assert recorded.status_code == 200
+        activity_request = UUID(recorded.headers["X-Request-ID"])
+        report = client.get(report_path, params=report_dates, headers=owner)
+        assert report.status_code == 200
+        assert report.json() == dict(report_dates, new_members=1, purchases=0, visits=1, returning_members=0)
     pending, = source.outbox_repository.get_unprocessed()
 
-    restore_database(source_url, target_url, tmp_path / "customer-club.dump")
     target = Container(target_url)
-    assert target.database_provider.is_ready()
-    assert target.customer_club.lookup("+989000000008") == member
-    assert target.customer_club.history(member.member_id, limit=10, offset=0) == [activity]
+    with TestClient(create_app(target)) as client:
+        assert client.get("/health/ready").status_code == 503
+        restore_database(source_url, target_url, tmp_path / "customer-club.dump")
+        assert client.get("/health/ready").status_code == 200
+        found = client.post(members_path + "/lookup", json={"mobile": "+989000000008"}, headers=seller)
+        assert found.status_code == 200
+        assert found.json() == member
+        history = client.get(activity_path, headers=seller)
+        assert history.status_code == 200
+        assert history.json() == [recorded.json()]
+        report = client.get(report_path, params=report_dates, headers=owner)
+        assert report.status_code == 200
+        assert report.json() == dict(report_dates, new_members=1, purchases=0, visits=1, returning_members=0)
+        assert client.get(report_path, params=report_dates, headers=seller).status_code == 403
     restored, = target.outbox_repository.get_unprocessed()
     assert (restored.message_id, restored.request_id) == (pending.message_id, activity_request)
     assert restored.payload == {
-        "member_id": str(member.member_id), "activity_id": str(activity.activity_id), "kind": "visit",
+        "member_id": member["member_id"], "activity_id": recorded.json()["activity_id"], "kind": "visit",
     }
 
     def run_cli(*arguments):
@@ -405,6 +434,18 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
             env=dict(os.environ, BAIOS_DATABASE_URL=target_url),
             capture_output=True, text=True, timeout=10, check=False,
         )
+
+    trace_arguments = ("--request-id", str(activity_request))
+    audit = run_cli("audit-trace", *trace_arguments)
+    assert audit.returncode == 0
+    assert json.loads(audit.stdout) == {
+        "action": "club_record_activity", "decision": "allowed", "http_status": 200,
+    }
+    trace = run_cli("outbox-trace", *trace_arguments)
+    assert trace.returncode == 0
+    assert json.loads(trace.stdout) == [{
+        "message_id": pending.message_id, "processed": False, "dead_letter": False, "attempt_count": 0,
+    }]
 
     monitor = ("outbox-status", "--warn-pending-age-seconds", "1")
     warning = run_cli(*monitor)
@@ -425,3 +466,8 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     healthy = run_cli(*monitor)
     assert healthy.returncode == 0
     assert json.loads(healthy.stdout)["pending_age_warning"] is False
+    trace = run_cli("outbox-trace", *trace_arguments)
+    assert trace.returncode == 0
+    assert json.loads(trace.stdout) == [{
+        "message_id": pending.message_id, "processed": True, "dead_letter": False, "attempt_count": 1,
+    }]
