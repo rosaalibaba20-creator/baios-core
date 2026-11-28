@@ -7,6 +7,7 @@ from application.use_cases.insurance_renewals import RenewalMetrics
 def main():
     parser = argparse.ArgumentParser(
         description="Compare aggregate renewal follow-up counts for baseline and pilot cohorts",
+        allow_abbrev=False,
     )
     parser.add_argument("--baseline-expired", type=int, required=True)
     parser.add_argument("--baseline-on-time", type=int, required=True)
