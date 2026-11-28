@@ -369,12 +369,13 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     backup_databases, tmp_path, monkeypatch,
 ):
     from application.use_cases import customer_club
-    from domains.customer_club.events import ClubActivityRecorded
+
+    current_time = datetime(2026, 1, 14, 12, tzinfo=UTC)
 
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2026, 1, 15, 12, tzinfo=UTC).astimezone(tz)
+            return current_time.astimezone(tz)
 
     monkeypatch.setattr(customer_club, "datetime", FixedDateTime)
     source_url, target_url = backup_databases
@@ -388,15 +389,26 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     owner = {"Authorization": "Bearer synthetic-owner"}
     members_path = "/v1/customer-club/members"
     report_path = "/v1/customer-club/report"
+    recommendation_path = "/v1/customer-club/recommendation"
     report_dates = {"from_date": "2026-01-15", "to_date": "2026-01-15"}
+    expected_report = dict(report_dates, new_members=0, purchases=0, visits=1, returning_members=1)
+    expected_recommendation = dict(
+        report_dates, previous_from_date="2026-01-14", previous_to_date="2026-01-14",
+        returning_members=1, previous_returning_members=0, reason="no_decline_in_returning_members",
+    )
     with TestClient(create_app(source)) as client:
         enrolled = client.post(
             members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True}, headers=seller,
         )
         assert enrolled.status_code == 200
         member = enrolled.json()
-        assert source.outbox_processor.process_pending() == 1
         activity_path = f"{members_path}/{member['member_id']}/activities"
+        earlier = client.post(
+            activity_path, json={"activity_id": str(uuid4()), "kind": "purchase"}, headers=seller,
+        )
+        assert earlier.status_code == 200
+        assert source.outbox_processor.process_pending() == 2
+        current_time = datetime(2026, 1, 15, 12, tzinfo=UTC)
         recorded = client.post(
             activity_path, json={"activity_id": str(uuid4()), "kind": "visit"}, headers=seller,
         )
@@ -404,7 +416,11 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
         activity_request = UUID(recorded.headers["X-Request-ID"])
         report = client.get(report_path, params=report_dates, headers=owner)
         assert report.status_code == 200
-        assert report.json() == dict(report_dates, new_members=1, purchases=0, visits=1, returning_members=0)
+        assert report.json() == expected_report
+        recommendation = client.get(recommendation_path, params=report_dates, headers=owner)
+        assert recommendation.status_code == 200
+        assert recommendation.json() == expected_recommendation
+    recommendation_request = recommendation.headers["X-Request-ID"]
     pending, = source.outbox_repository.get_unprocessed()
 
     target = Container(target_url)
@@ -417,11 +433,15 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
         assert found.json() == member
         history = client.get(activity_path, headers=seller)
         assert history.status_code == 200
-        assert history.json() == [recorded.json()]
+        assert history.json() == [recorded.json(), earlier.json()]
         report = client.get(report_path, params=report_dates, headers=owner)
         assert report.status_code == 200
-        assert report.json() == dict(report_dates, new_members=1, purchases=0, visits=1, returning_members=0)
-        assert client.get(report_path, params=report_dates, headers=seller).status_code == 403
+        assert report.json() == expected_report
+        recommendation = client.get(recommendation_path, params=report_dates, headers=owner)
+        assert recommendation.status_code == 200
+        assert recommendation.json() == expected_recommendation
+        for path in (report_path, recommendation_path):
+            assert client.get(path, params=report_dates, headers=seller).status_code == 403
     restored, = target.outbox_repository.get_unprocessed()
     assert (restored.message_id, restored.request_id) == (pending.message_id, activity_request)
     assert restored.payload == {
@@ -441,6 +461,11 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     assert json.loads(audit.stdout) == {
         "action": "club_record_activity", "decision": "allowed", "http_status": 200,
     }
+    a1_audit = run_cli("audit-trace", "--request-id", recommendation_request)
+    assert a1_audit.returncode == 0
+    assert json.loads(a1_audit.stdout) == {
+        "action": "club_recommendation", "decision": "allowed", "http_status": 200,
+    }
     trace = run_cli("outbox-trace", *trace_arguments)
     assert trace.returncode == 0
     assert json.loads(trace.stdout) == [{
@@ -458,11 +483,14 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     assert failed.stdout == ""
     assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
 
-    deliveries = []
-    target.event_bus.subscribe(ClubActivityRecorded, deliveries.append)
-    assert target.outbox_processor.process_pending() == 1
-    assert [event.event_id for event in deliveries] == [pending.message_id]
-    assert target.outbox_processor.process_pending() == 0
+    worker_args = ("process-outbox", "--batch-size", "100", "--json")
+    first_pass = run_cli(*worker_args)
+    assert first_pass.returncode == 0
+    assert json.loads(first_pass.stdout) == {"selected": 1, "delivered": 1, "not_delivered": 0}
+    assert target.processed_event_repository.exists(pending.message_id)
+    second_pass = run_cli(*worker_args)
+    assert second_pass.returncode == 0
+    assert json.loads(second_pass.stdout) == {"selected": 0, "delivered": 0, "not_delivered": 0}
     healthy = run_cli(*monitor)
     assert healthy.returncode == 0
     assert json.loads(healthy.stdout)["pending_age_warning"] is False
