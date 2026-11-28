@@ -1,5 +1,7 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
+[اهداف محصول و نقشهٔ اجرای بازنگری‌شده](PRODUCT_ROADMAP_FA.md) مرجع ترتیب و معیار تحویل است. این دفتر، شواهد اجرا و تغییر امتیاز تاریخی را ثبت می‌کند.
+
 نسخهٔ آزمایشی باشگاه مشتریان با عضویت، ثبت فعالیت، گزارش و آزمون Chromium در `main` ادغام شد. [PR #98](https://github.com/rosaalibaba20-creator/baios-core/pull/98) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/45979128136)
 
 ## MVP رسمی
