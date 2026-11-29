@@ -8,7 +8,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/baios-agent-staging.yml']
   schedule:
-    - cron: '2,22,42 * * * *'
+    - cron: '16,36,56 * * * *'
   workflow_dispatch:
 
 permissions:
