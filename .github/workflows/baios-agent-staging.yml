@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: rosaalibaba20-creator/baios-ai-team
-          ref: 46e5b94613032b286709d32a9c3d587268912890
+          ref: 06a1e307a8f55d754beea2ff2efac8fefae1041a
           persist-credentials: false
       - run: python3 -m unittest discover -s orchestrator -v
 
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: rosaalibaba20-creator/baios-ai-team
-          ref: 46e5b94613032b286709d32a9c3d587268912890
+          ref: 06a1e307a8f55d754beea2ff2efac8fefae1041a
           path: baios-team-runtime
           persist-credentials: false
       - name: Prepare engineering validation image
