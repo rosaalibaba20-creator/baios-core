@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: rosaalibaba20-creator/baios-ai-team
-          ref: 1173803c68d73fed907a65051a4f7ba97589848a
+          ref: 0000704fe974a8f0b99135e3edce4c5cd18c5079
           persist-credentials: false
       - run: python3 -m unittest discover -s orchestrator -v
 
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: rosaalibaba20-creator/baios-ai-team
-          ref: 1173803c68d73fed907a65051a4f7ba97589848a
+          ref: 0000704fe974a8f0b99135e3edce4c5cd18c5079
           path: baios-team-runtime
           persist-credentials: false
       - name: Stage one validated test-only candidate
