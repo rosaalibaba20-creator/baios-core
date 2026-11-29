@@ -239,7 +239,7 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
         def report_unavailable(*_args):
             raise OperationalError("synthetic report failure")
 
-        monkeypatch.setattr(club_container.customer_club, "report", report_unavailable)
+        monkeypatch.setattr(club_container.customer_club, "reports", report_unavailable)
         failed = client.get(api, params=date_params, headers=owner)
         assert failed.status_code == 503
         assert failed.json() == {"detail": "database_unavailable"}
@@ -253,3 +253,45 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
             "club_recommendation", decision, http_status,
         )
     assert club_container.outbox_repository.get_unprocessed() == []
+
+
+@pytest.mark.postgres
+def test_owner_recommendation_uses_one_snapshot_during_concurrent_registration(postgres_url, monkeypatch):
+    from contextlib import contextmanager
+    from datetime import date
+
+    from application.use_cases.recommend_club_follow_up import recommend_club_follow_up
+
+    reader = Container(postgres_url)
+    writer = Container(postgres_url).customer_club.repository
+    member = Member(uuid4(), "+989000000009", None, datetime.fromisoformat("2026-11-18T08:00:00+00:00"))
+    writer.insert_member(member)
+    writer.insert_activity(Activity(
+        uuid4(), member.member_id, "visit", datetime.fromisoformat("2026-11-20T08:00:00+00:00"),
+    ))
+    previous_activity = Activity(
+        uuid4(), member.member_id, "purchase", datetime.fromisoformat("2026-11-19T08:00:00+00:00"),
+    )
+    session = reader.customer_club.repository.session
+    open_cursor = session.cursor
+    reads = 0
+
+    @contextmanager
+    def cursor_with_concurrent_commit():
+        nonlocal reads
+        with open_cursor() as cursor:
+            yield cursor
+        reads += 1
+        if reads == 1:
+            assert writer.insert_activity(previous_activity)[0]
+
+    day = date(2026, 11, 20)
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "cursor", cursor_with_concurrent_commit)
+        before = recommend_club_follow_up(reader.customer_club, day, day)
+    after = recommend_club_follow_up(reader.customer_club, day, day)
+
+    assert before.reason == "insufficient_activity"
+    assert reads == 1
+    assert (after.returning_members, after.previous_returning_members) == (1, 0)
+    assert after.reason == "no_decline_in_returning_members"

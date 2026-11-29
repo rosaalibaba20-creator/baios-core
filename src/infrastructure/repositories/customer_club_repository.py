@@ -36,25 +36,28 @@ class InMemoryCustomerClubRepository:
             )
         return entries[offset:offset + limit]
 
-    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+    def reports(self, *periods: tuple[datetime, datetime]) -> list[ClubReport]:
         with self.store.table("club_members") as members, self.store.table("club_activities") as activities:
-            new_members = sum(starts_at <= member.joined_at < ends_at for member in members.values())
             earliest = {}
             for entry in activities.values():
                 earliest[entry.member_id] = min(
                     earliest.get(entry.member_id, entry.recorded_at), entry.recorded_at,
                 )
-            in_period = [
-                entry for entry in activities.values() if starts_at <= entry.recorded_at < ends_at
-            ]
-        return ClubReport(
-            new_members=new_members,
-            purchases=sum(entry.kind == "purchase" for entry in in_period),
-            visits=sum(entry.kind == "visit" for entry in in_period),
-            returning_members=len({
-                entry.member_id for entry in in_period if earliest[entry.member_id] < entry.recorded_at
-            }),
-        )
+
+            def summarize(starts_at, ends_at):
+                in_period = [
+                    entry for entry in activities.values() if starts_at <= entry.recorded_at < ends_at
+                ]
+                return ClubReport(
+                    new_members=sum(starts_at <= member.joined_at < ends_at for member in members.values()),
+                    purchases=sum(entry.kind == "purchase" for entry in in_period),
+                    visits=sum(entry.kind == "visit" for entry in in_period),
+                    returning_members=len({
+                        entry.member_id for entry in in_period if earliest[entry.member_id] < entry.recorded_at
+                    }),
+                )
+
+            return [summarize(*period) for period in periods]
 
 
 class PostgresCustomerClubRepository:
@@ -129,26 +132,33 @@ class PostgresCustomerClubRepository:
             )
             return [_activity_from_row(row) for row in cursor]
 
-    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+    def reports(self, *periods: tuple[datetime, datetime]) -> list[ClubReport]:
+        # Both periods must use the same PostgreSQL statement snapshot.
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT
-                    (SELECT count(*) FROM baios_club_members
-                     WHERE joined_at >= %(start)s AND joined_at < %(end)s) AS new_members,
-                    count(*) FILTER (WHERE activity.kind = 'purchase') AS purchases,
-                    count(*) FILTER (WHERE activity.kind = 'visit') AS visits,
-                    count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
-                        SELECT 1 FROM baios_club_activities AS earlier
-                        WHERE earlier.member_id = activity.member_id
-                          AND earlier.recorded_at < activity.recorded_at
-                    )) AS returning_members
-                FROM baios_club_activities AS activity
-                WHERE activity.recorded_at >= %(start)s AND activity.recorded_at < %(end)s
+                SELECT summary.*
+                FROM unnest(%s::timestamptz[], %s::timestamptz[])
+                    WITH ORDINALITY AS period(starts_at, ends_at, period_number)
+                CROSS JOIN LATERAL (
+                    SELECT
+                        (SELECT count(*) FROM baios_club_members
+                         WHERE joined_at >= period.starts_at AND joined_at < period.ends_at) AS new_members,
+                        count(*) FILTER (WHERE activity.kind = 'purchase') AS purchases,
+                        count(*) FILTER (WHERE activity.kind = 'visit') AS visits,
+                        count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
+                            SELECT 1 FROM baios_club_activities AS earlier
+                            WHERE earlier.member_id = activity.member_id
+                              AND earlier.recorded_at < activity.recorded_at
+                        )) AS returning_members
+                    FROM baios_club_activities AS activity
+                    WHERE activity.recorded_at >= period.starts_at AND activity.recorded_at < period.ends_at
+                ) AS summary
+                ORDER BY period.period_number
                 """,
-                {"start": starts_at, "end": ends_at},
+                ([start for start, _ in periods], [end for _, end in periods]),
             )
-            return ClubReport(**cursor.fetchone())
+            return [ClubReport(**row) for row in cursor]
 
 
 def _activity_from_row(row) -> Activity:
