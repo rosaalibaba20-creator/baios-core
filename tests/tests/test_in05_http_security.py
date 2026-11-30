@@ -113,3 +113,34 @@ def test_durable_receipt_after_audit_failure(setup,monkeypatch,postgres_url):
     result=restarted.unit_of_work.run(lambda:store.recover_http_receipt(request))
     assert result=={"status":"COMMITTED","operation":"consent","resource":str(m),"http_status":None}
     assert restarted.unit_of_work.run(lambda:store.recover_http_receipt(uuid4()))=={"status":"UNKNOWN"}
+
+
+def test_access_audit_failure_prevents_consent_mutation(setup,monkeypatch):
+    from psycopg import OperationalError
+    from uuid import UUID
+    core,s,client,m=setup
+    run=core.unit_of_work.run
+    run(lambda:s.consent(m,False))
+    repo=core.repository_provider.access_audit_repository
+    def snapshot():
+        with s.s.cursor() as c:
+            c.execute("SELECT allowed FROM in05_consent WHERE tenant=%s AND member=%s",(s.tenant,m))
+            allowed=c.fetchone()["allowed"]
+            c.execute("SELECT count(*) AS n FROM in05_consent_proof WHERE tenant=%s AND member=%s",(s.tenant,m))
+            return allowed,c.fetchone()["n"]
+    before=run(snapshot)
+    attempts=[]
+    def fail(decision):
+        attempts.append(decision)
+        raise OperationalError("synthetic access audit outage")
+    with monkeypatch.context() as patch:
+        patch.setattr(repo,"record",fail)
+        response=client.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":True},headers=headers("owner"))
+    assert response.status_code==503
+    assert response.json()["detail"]=="audit_unavailable"
+    request=UUID(response.headers["X-Request-ID"])
+    assert len(attempts)==1 and attempts[0].request_id==request
+    assert attempts[0].decision=="allowed"
+    assert run(snapshot)==before
+    assert before[0] is False
+    assert run(lambda:s.recover_http_receipt(request))=={"status":"UNKNOWN"}

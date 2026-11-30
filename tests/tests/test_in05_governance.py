@@ -328,3 +328,29 @@ def test_independent_financial_trace(trial):
                       ("request:"+str(uuid4())+";event:"+str(uuid4()),s.tenant,a))
     run(tamper)
     assert not run(lambda:reviewer.verify_financial_trace(core,a))
+
+
+def test_assignment_denied_at_start_without_lock(trial):
+    from infrastructure import outcome_store
+    core,gate,s,_,members=trial
+    run=core.unit_of_work.run
+    clock=outcome_store.datetime
+    exp=uuid4()
+    start=clock.fromtimestamp((clock.current+timedelta(hours=1)).timestamp(),UTC)
+    end=clock.fromtimestamp((clock.current+timedelta(hours=2)).timestamp(),UTC)
+    run(lambda:s.create(exp,start,end,"synthetic boundary"))
+    assert run(lambda:s.assign(exp,members[0],"T"))
+    def snapshot():
+        with s.s.cursor() as c:
+            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s",(s.tenant,exp))
+            locked=c.fetchone()["locked"]
+            c.execute("SELECT member FROM in05_assignment WHERE tenant=%s AND experiment=%s",(s.tenant,exp))
+            return locked,{r["member"] for r in c.fetchall()}
+    assert run(snapshot)==(False,{members[0]})
+    clock.current=start
+    with pytest.raises(ValueError,match="Experiment closed to assignment"):
+        run(lambda:s.assign(exp,members[1],"C"))
+    clock.current=start+timedelta(seconds=1)
+    with pytest.raises(ValueError,match="Experiment closed to assignment"):
+        run(lambda:s.assign(exp,members[2],"C"))
+    assert run(snapshot)==(False,{members[0]})
