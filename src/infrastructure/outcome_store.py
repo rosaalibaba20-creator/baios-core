@@ -189,6 +189,10 @@ class GovernedOutcomeStore(OutcomeStore):
         super().init()
         with self.s.cursor() as c:
             c.execute("ALTER TABLE in05_experiment ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_sandbox_evidence (
+                tenant uuid NOT NULL, experiment uuid NOT NULL, reference uuid NOT NULL,
+                digest text NOT NULL, actor uuid NOT NULL, costs_complete boolean NOT NULL,
+                PRIMARY KEY(tenant,experiment,reference))""")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
                 tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
                 operation text NOT NULL, resource uuid NOT NULL,
@@ -314,12 +318,32 @@ class GovernedOutcomeStore(OutcomeStore):
             data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
         return sha256(json.dumps(data,sort_keys=True,default=str).encode()).hexdigest()
 
+    def register_synthetic_evidence(self, exp, reference, *, costs_complete):
+        """Owner declaration for synthetic fixtures only; not POS authentication."""
+        self.gate("owner")
+        if type(costs_complete) is not bool:
+            raise ValueError("Explicit cost coverage required")
+        reference=UUID(str(reference))
+        with self.s.cursor() as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        digest=self.digest(exp)
+        with self.s.cursor() as c:
+            c.execute("INSERT INTO in05_sandbox_evidence VALUES (%s,%s,%s,%s,%s,%s)",
+                (self.tenant,exp,reference,digest,self.actor,costs_complete))
+        self._audit("register_synthetic_evidence",exp,"complete" if costs_complete else "incomplete")
+
     def attest(self, exp, reference):
         self.gate("reviewer")
         with self.s.cursor() as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         d=self.digest(exp)
         with self.s.cursor() as c:
+            c.execute("SELECT digest,actor,costs_complete FROM in05_sandbox_evidence WHERE tenant=%s AND experiment=%s AND reference=%s",(self.tenant,exp,reference))
+            evidence=c.fetchone()
+            if not evidence or evidence["digest"]!=d or not evidence["costs_complete"]:
+                raise ValueError("Missing, stale or incomplete synthetic evidence")
+            if evidence["actor"]==self.actor:
+                raise PermissionError("Independent reviewer required")
             c.execute("SELECT actor FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
             if c.fetchone()["actor"]==self.actor:
                 raise PermissionError("Independent reviewer required")
@@ -335,6 +359,11 @@ class GovernedOutcomeStore(OutcomeStore):
             r=c.fetchone()
         if not r or r["digest"]!=self.digest(exp):
             return {"status":"INCONCLUSIVE","reason":"missing_or_stale_attestation","incremental_net":None}
+        with self.s.cursor() as c:
+            c.execute("SELECT digest,costs_complete FROM in05_sandbox_evidence WHERE tenant=%s AND experiment=%s AND reference=%s",(self.tenant,exp,r["reference"]))
+            evidence=c.fetchone()
+        if not evidence or evidence["digest"]!=r["digest"] or not evidence["costs_complete"]:
+            return {"status":"INCONCLUSIVE","reason":"missing_or_incomplete_evidence","incremental_net":None}
         return self.evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
 
     def record_financial_purchase(self, core, member, activity, source, sales, cogs, request_id):

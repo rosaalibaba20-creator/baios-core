@@ -75,7 +75,9 @@ def test_atomic_purchase_and_evidence(trial):
     assert s.p.coverage()["purchases"]==1
     assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
     reviewer=g.resolve("reader-synthetic")
-    run(lambda:reviewer.attest(e,uuid4()))
+    reference=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,reference,costs_complete=True))
+    run(lambda:reviewer.attest(e,reference))
     assert run(lambda:s.evaluate_verified(e))["incremental_net"]==40
     run(lambda:s.cost(e,uuid4(),1))
     assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
@@ -99,7 +101,9 @@ def test_unrelated_cost_does_not_invalidate(trial):
     core,g,s,e,m=trial
     run=core.unit_of_work.run
     reviewer=g.resolve("reader-synthetic")
-    run(lambda:reviewer.attest(e,uuid4()))
+    reference=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,reference,costs_complete=True))
+    run(lambda:reviewer.attest(e,reference))
     from infrastructure import outcome_store
     clock=outcome_store.datetime
     other=uuid4()
@@ -139,3 +143,23 @@ def test_consent_audit_history(trial):
             c.execute("SELECT detail FROM in05_operation_audit WHERE tenant=%s AND resource=%s AND operation='consent' ORDER BY recorded",(s.tenant,m[0]))
             return [r["detail"] for r in c.fetchall()]
     assert run(history)==["synthetic-purpose:outcome-evaluation:v1:true","synthetic-purpose:outcome-evaluation:v1:false","synthetic-purpose:outcome-evaluation:v1:true"]
+
+
+def test_unregistered_evidence_rejected(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    reviewer=g.resolve("reader-synthetic")
+    with pytest.raises(ValueError,match="Missing, stale or incomplete"):
+        run(lambda:reviewer.attest(e,uuid4()))
+    assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
+
+
+def test_incomplete_cost_evidence_rejected(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    reviewer=g.resolve("reader-synthetic")
+    reference=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,reference,costs_complete=False))
+    with pytest.raises(ValueError,match="Missing, stale or incomplete"):
+        run(lambda:reviewer.attest(e,reference))
+    assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
