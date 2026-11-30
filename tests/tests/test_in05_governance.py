@@ -174,3 +174,28 @@ def test_second_organization_denied(trial):
         core.unit_of_work.run(lambda:other.consent(m[0],True))
     with pytest.raises(PermissionError,match="organization mismatch"):
         core.unit_of_work.run(lambda:other.evaluate_verified(e))
+
+
+def test_financial_purchase_uses_core_contract(trial):
+    from application.use_cases.customer_club import ActivityConflict
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    activity,source,request=uuid4(),uuid4(),uuid4()
+    def record(member=m[0],amount=100):
+        return s.record_financial_purchase(core,member,activity,source,amount,60,request)
+    assert run(record)
+    assert not run(record)
+    with pytest.raises(ActivityConflict):
+        run(lambda:record(m[1]))
+    with pytest.raises(ValueError,match="Conflicting financial replay"):
+        run(lambda:record(amount=101))
+    visit=uuid4()
+    core.customer_club.record_activity(m[0],visit,"visit",request_id=uuid4())
+    with pytest.raises(ActivityConflict):
+        run(lambda:s.record_financial_purchase(core,m[0],visit,uuid4(),100,60,uuid4()))
+    other=uuid4()
+    with pytest.raises(ValueError):
+        run(lambda:s.record_financial_purchase(core,m[0],other,source,100,60,uuid4()))
+    assert other not in {x.activity_id for x in core.customer_club.history(m[0],limit=10,offset=0)}
+    core.outbox_processor.process_pending()
+    assert s.p.coverage()["purchases"]==1

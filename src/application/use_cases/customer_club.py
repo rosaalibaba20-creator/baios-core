@@ -58,25 +58,31 @@ class CustomerClub:
     def record_activity(
         self, member_id: UUID, activity_id: UUID, kind: ActivityKind, *, request_id: UUID,
     ) -> Activity:
+        def operation():
+            stored, _ = self.record_activity_in_transaction(
+                member_id, activity_id, kind, request_id=request_id)
+            return stored
+        return self.unit_of_work.run(operation)
+
+    def record_activity_in_transaction(
+        self, member_id: UUID, activity_id: UUID, kind: ActivityKind, *, request_id: UUID,
+    ):
+        """Shared activity and Outbox contract; caller owns the active unit of work."""
         if kind not in ("purchase", "visit"):
             raise ValueError("Invalid activity kind")
-
-        def operation():
-            if not self.repository.member_exists(member_id):
-                raise MemberNotFound
-            activity = Activity(activity_id, member_id, kind, datetime.now(UTC))
-            inserted, stored = self.repository.insert_activity(activity)
-            if not inserted:
-                if (stored.member_id, stored.kind) != (member_id, kind):
-                    raise ActivityConflict
-                return stored
-            event = ClubActivityRecorded(
-                member_id, activity_id, kind, event_id=str(uuid4()), occurred_at=activity.recorded_at,
-            )
-            self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
-            return activity
-
-        return self.unit_of_work.run(operation)
+        if not self.repository.member_exists(member_id):
+            raise MemberNotFound
+        activity = Activity(activity_id, member_id, kind, datetime.now(UTC))
+        inserted, stored = self.repository.insert_activity(activity)
+        if not inserted:
+            if (stored.member_id, stored.kind) != (member_id, kind):
+                raise ActivityConflict
+            return stored, None
+        event = ClubActivityRecorded(
+            member_id, activity_id, kind, event_id=str(uuid4()), occurred_at=activity.recorded_at,
+        )
+        self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
+        return stored, event
 
     def history(self, member_id: UUID, *, limit: int, offset: int) -> list[Activity]:
         if not self.repository.member_exists(member_id):

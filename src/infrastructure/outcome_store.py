@@ -401,26 +401,16 @@ class GovernedOutcomeStore(OutcomeStore):
         return self.evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
 
     def record_financial_purchase(self, core, member, activity, source, sales, cogs, request_id):
-        from datetime import UTC
-        from uuid import uuid4
-        from domains.customer_club.activity import Activity
-        from domains.customer_club.events import ClubActivityRecorded
-        from infrastructure.outbox.outbox_message import OutboxMessage
         self.gate("owner","seller")
         if core.database_provider.session is not self.s:
             raise ValueError("Same Core session required")
         self.money(sales,cogs)
-        repo=core.customer_club.repository
-        if not repo.member_exists(member):
-            raise LookupError("Unknown member")
-        inserted, stored=repo.insert_activity(Activity(activity,member,"purchase",datetime.now(UTC)))
-        if (stored.member_id,stored.kind)!=(member,"purchase"):
-            raise ValueError("Conflicting activity")
-        if inserted:
-            event=ClubActivityRecorded(member,activity,"purchase",event_id=str(uuid4()),occurred_at=stored.recorded_at)
+        stored,event=core.customer_club.record_activity_in_transaction(
+            member,activity,"purchase",request_id=request_id)
+        if event is not None:
             self.p.consume(event)
             self.purchase(activity,source,sales,cogs)
-            core.outbox_repository.save(OutboxMessage.from_event(event,request_id=request_id))
+            self._audit("financial_purchase",activity,"recorded")
             return True
         # Existing activity must already have a matching financial record.
         with self.s.cursor() as c:
