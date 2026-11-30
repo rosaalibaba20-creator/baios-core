@@ -186,8 +186,18 @@ class GovernedOutcomeStore(OutcomeStore):
     """Opt-in single-organization sandbox. Call only via authenticated gateway."""
 
     def init(self):
-        super().init()
+        self._initializing=True
+        try:
+            super().init()
+        finally:
+            self._initializing=False
         with self.s.cursor() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_single_organization (
+                singleton boolean PRIMARY KEY CHECK(singleton), tenant uuid NOT NULL)""")
+            c.execute("INSERT INTO in05_single_organization VALUES (true,%s) ON CONFLICT DO NOTHING",(self.tenant,))
+            c.execute("SELECT tenant FROM in05_single_organization WHERE singleton=true")
+            if c.fetchone()["tenant"]!=self.tenant:
+                raise PermissionError("Sandbox organization mismatch")
             c.execute("ALTER TABLE in05_experiment ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_sandbox_evidence (
                 tenant uuid NOT NULL, experiment uuid NOT NULL, reference uuid NOT NULL,
@@ -207,6 +217,16 @@ class GovernedOutcomeStore(OutcomeStore):
                 digest text NOT NULL, reference uuid NOT NULL,
                 PRIMARY KEY(tenant,experiment), FOREIGN KEY(tenant,experiment)
                 REFERENCES in05_experiment(tenant,id))""")
+
+    def gate(self, *roles):
+        super().gate(*roles)
+        if getattr(self,"_initializing",False):
+            return
+        with self.s.cursor() as c:
+            c.execute("SELECT tenant FROM in05_single_organization WHERE singleton=true")
+            row=c.fetchone()
+        if not row or row["tenant"]!=self.tenant:
+            raise PermissionError("Sandbox organization mismatch")
 
     def create(self, exp, start, end, protocol):
         self.gate("owner")
@@ -309,6 +329,10 @@ class GovernedOutcomeStore(OutcomeStore):
                 WHERE x.tenant=%s AND x.experiment=%s AND a.occurred_at>=%s AND a.occurred_at<%s""",
                 (self.tenant,exp,e["starts"],e["ends"]))
             activities=c.fetchall()
+            c.execute("""SELECT DISTINCT a.member_id FROM in05_activity a JOIN in05_assignment x
+                ON x.tenant=a.tenant_id AND x.member=a.member_id
+                WHERE x.tenant=%s AND x.experiment=%s AND a.occurred_at<%s""",(self.tenant,exp,e["starts"]))
+            data.append(sorted(str(r["member_id"]) for r in c.fetchall()))
             data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in activities))
             ids=[r["activity_id"] for r in activities]
             for table in ("in05_purchase","in05_refund"):
@@ -320,7 +344,7 @@ class GovernedOutcomeStore(OutcomeStore):
 
     def register_synthetic_evidence(self, exp, reference, *, costs_complete):
         """Owner declaration for synthetic fixtures only; not POS authentication."""
-        self.gate("owner")
+        OutcomeStore.gate(self,"owner")
         if type(costs_complete) is not bool:
             raise ValueError("Explicit cost coverage required")
         reference=UUID(str(reference))
@@ -333,7 +357,7 @@ class GovernedOutcomeStore(OutcomeStore):
         self._audit("register_synthetic_evidence",exp,"complete" if costs_complete else "incomplete")
 
     def attest(self, exp, reference):
-        self.gate("reviewer")
+        OutcomeStore.gate(self,"reviewer")
         with self.s.cursor() as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         d=self.digest(exp)
@@ -351,10 +375,20 @@ class GovernedOutcomeStore(OutcomeStore):
                 ON CONFLICT(tenant,experiment) DO UPDATE SET reviewer=excluded.reviewer,
                 digest=excluded.digest,reference=excluded.reference""",(self.tenant,exp,self.actor,d,reference))
 
-    def evaluate_verified(self, exp):
+    def evaluate(self, exp, *, coverage_ref, costs_complete=False, _snapshot_started=False):
+        OutcomeStore.gate(self,"owner","reviewer")
+        if not _snapshot_started:
+            with self.s.cursor() as c:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         self.gate("owner","reviewer")
+        return super().evaluate(exp,coverage_ref=coverage_ref,costs_complete=costs_complete,_snapshot_started=True)
+
+    def evaluate_verified(self, exp):
+        OutcomeStore.gate(self,"owner","reviewer")
         with self.s.cursor() as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        self.gate("owner","reviewer")
+        with self.s.cursor() as c:
             c.execute("SELECT digest,reference FROM in05_evidence WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             r=c.fetchone()
         if not r or r["digest"]!=self.digest(exp):

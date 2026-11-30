@@ -66,6 +66,10 @@ class OutcomeExperimentBridge:
                   AND occurred_at >= %s AND occurred_at < %s
             """, (self.projection.tenant_id, list(cohorts), start, end))
             observed = cur.fetchall()
+            cur.execute("""SELECT DISTINCT member_id FROM in05_activity
+                WHERE tenant_id=%s AND member_id=ANY(%s::uuid[]) AND occurred_at < %s""",
+                (self.projection.tenant_id,list(cohorts),start))
+            prior={r["member_id"] for r in cur.fetchall()}
         purchases = {r["activity_id"] for r in observed if r["kind"] == "purchase"}
         require(set(by_activity) <= purchases, "financial fact outside scoped purchases")
         missing = purchases - set(by_activity)
@@ -85,6 +89,13 @@ class OutcomeExperimentBridge:
             rows.append([f"SYN-{index:04d}", cohorts[member], 1, returned,
                          sales, cogs, sales-cogs])
         metrics = calculate(rows, cost)
+        active={r["member_id"] for r in observed}
+        metrics["active_t"]=metrics["returns_t"]
+        metrics["active_c"]=metrics["returns_c"]
+        metrics["returns_t"]=sum(cohorts[m]=="T" for m in active & prior)
+        metrics["returns_c"]=sum(cohorts[m]=="C" for m in active & prior)
+        metrics["commercial_approval"]=False
+        metrics["statistical_status"]="EXPLORATORY_SYNTHETIC_ONLY"
         return {"status": "SYNTHETIC_ONLY", "coverage_ref": str(coverage),
                 "source_fact_count": len(source_ids), "activity_count": len(observed),
                 "incremental_net": metrics["incremental_net"], "metrics": metrics}

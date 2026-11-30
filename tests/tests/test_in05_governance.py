@@ -163,3 +163,14 @@ def test_incomplete_cost_evidence_rejected(trial):
     with pytest.raises(ValueError,match="Missing, stale or incomplete"):
         run(lambda:reviewer.attest(e,reference))
     assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
+
+
+def test_second_organization_denied(trial):
+    core,g,s,e,m=trial
+    other=OutcomeIdentityGateway(core,g.identities,uuid4()).resolve("owner-synthetic")
+    with pytest.raises(PermissionError,match="organization mismatch"):
+        core.unit_of_work.run(other.init)
+    with pytest.raises(PermissionError,match="organization mismatch"):
+        core.unit_of_work.run(lambda:other.consent(m[0],True))
+    with pytest.raises(PermissionError,match="organization mismatch"):
+        core.unit_of_work.run(lambda:other.evaluate_verified(e))
