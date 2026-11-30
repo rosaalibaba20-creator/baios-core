@@ -138,6 +138,7 @@ def create_app(
     *,
     read_token: str | None = None,
     write_token: str | None = None,
+    outcome_tenant: str | None = None,
 ) -> FastAPI:
     identity_config = os.getenv("BAIOS_SANDBOX_IDENTITIES")
     if identity_config is not None:
@@ -421,6 +422,9 @@ def create_app(
         app, container.customer_club, authorize_write, authorize_read, authorize_owner,
     )
     register_customer_club_ui(app)
+    if outcome_tenant is not None:
+        from presentation.outcome_api import register_outcome_routes
+        register_outcome_routes(app, container, identities, outcome_tenant, authenticate, record_access)
     return app
 
 
