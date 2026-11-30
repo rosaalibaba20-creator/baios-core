@@ -10,7 +10,7 @@ from domains.customer_club.events import ClubActivityRecorded
 pytestmark=pytest.mark.postgres
 
 @pytest.fixture
-def trial(postgres_url):
+def trial(postgres_url, monkeypatch):
     core=Container(postgres_url)
     ids=configured_identities(json.dumps([{"id":role,"kind":"user","role":role,"token":role+"-synthetic"} for role in ("owner","reader","writer")]))
     gateway=OutcomeIdentityGateway(core,ids,uuid4())
@@ -20,7 +20,14 @@ def trial(postgres_url):
     core.bus.subscribe(ClubActivityRecorded,s.p.consume)
     e=uuid4()
     now=datetime.now(UTC)
-    run(lambda:s.create(e,now-timedelta(days=1),now+timedelta(days=1),"synthetic"))
+    from infrastructure import outcome_store
+    class Clock(datetime):
+        current=now-timedelta(days=2)
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+    monkeypatch.setattr(outcome_store,"datetime",Clock)
+    run(lambda:s.create(e,Clock.fromtimestamp((now-timedelta(days=1)).timestamp(),UTC),Clock.fromtimestamp((now+timedelta(days=1)).timestamp(),UTC),"synthetic"))
     members=[]
     for i in range(4):
         m=core.customer_club.enroll(f"091222222{i:02d}",None,consent=True,request_id=uuid4()).member_id
@@ -28,6 +35,7 @@ def trial(postgres_url):
         run(lambda:s.consent(m,True))
         run(lambda:s.assign(e,m,"T" if i<2 else "C"))
     run(lambda:s.lock(e))
+    Clock.current=now
     return core,gateway,s,e,members
 
 def test_gateway_and_lock(trial):
@@ -71,3 +79,32 @@ def test_atomic_purchase_and_evidence(trial):
     assert run(lambda:s.evaluate_verified(e))["incremental_net"]==40
     run(lambda:s.cost(e,uuid4(),1))
     assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
+
+
+def test_experiment_window(trial):
+    from infrastructure import outcome_store
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    clock=outcome_store.datetime
+    original=clock.current
+    action=uuid4()
+    run(lambda:s.queue(e,m[0],action))
+    clock.current=original+timedelta(days=2)
+    assert not run(lambda:s.simulate(action))
+    with pytest.raises(ValueError,match="Outside observation window"):
+        run(lambda:s.queue(e,m[0],uuid4()))
+
+
+def test_unrelated_cost_does_not_invalidate(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    reviewer=g.resolve("reader-synthetic")
+    run(lambda:reviewer.attest(e,uuid4()))
+    from infrastructure import outcome_store
+    clock=outcome_store.datetime
+    other=uuid4()
+    start=clock.fromtimestamp((clock.current+timedelta(days=2)).timestamp(),UTC)
+    end=clock.fromtimestamp((clock.current+timedelta(days=3)).timestamp(),UTC)
+    run(lambda:s.create(other,start,end,"unrelated synthetic"))
+    run(lambda:s.cost(other,uuid4(),99))
+    assert run(lambda:s.evaluate_verified(e))["status"]=="SYNTHETIC_ONLY"

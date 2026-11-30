@@ -1,6 +1,6 @@
 """Opt-in IN-05 sandbox persistence. Trusted server context only; no HTTP or sending."""
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, UTC
 from infrastructure.outcome_experiment_bridge import OutcomeExperimentBridge, ReconciledPurchase
 
 
@@ -211,9 +211,14 @@ class GovernedOutcomeStore(OutcomeStore):
     def lock(self, exp):
         self.gate("owner")
         with self.s.cursor() as c:
-            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
-            if not c.fetchone():
+            c.execute("SELECT locked, starts FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
+            row=c.fetchone()
+            if not row:
                 raise LookupError("Unknown experiment")
+            if row["locked"]:
+                return
+            if datetime.now(UTC) >= row["starts"]:
+                raise ValueError("Experiment already started")
             c.execute("SELECT arm,count(*) n FROM in05_assignment WHERE tenant=%s AND experiment=%s GROUP BY arm",(self.tenant,exp))
             counts={r["arm"]:r["n"] for r in c.fetchall()}
             if min(counts.get("T",0),counts.get("C",0))<2:
@@ -223,9 +228,9 @@ class GovernedOutcomeStore(OutcomeStore):
     def assign(self, exp, member, arm):
         self.gate("owner")
         with self.s.cursor() as c:
-            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
+            c.execute("SELECT locked, starts FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
             row=c.fetchone()
-            if not row or row["locked"]:
+            if not row or row["locked"] or datetime.now(UTC) >= row["starts"]:
                 raise ValueError("Experiment closed to assignment")
         return super().assign(exp,member,arm)
 
@@ -240,9 +245,12 @@ class GovernedOutcomeStore(OutcomeStore):
         if not self.may_propose(exp,member):
             raise PermissionError("Consent or treatment required")
         with self.s.cursor() as c:
-            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
-            if not c.fetchone()["locked"]:
+            c.execute("SELECT locked, starts, ends FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
+            row=c.fetchone()
+            if not row or not row["locked"]:
                 raise ValueError("Lock experiment first")
+            if not row["starts"] <= datetime.now(UTC) < row["ends"]:
+                raise ValueError("Outside observation window")
             c.execute("INSERT INTO in05_action VALUES (%s,%s,%s,%s,'queued')",(self.tenant,exp,member,action))
 
     def simulate(self, action):
@@ -255,6 +263,9 @@ class GovernedOutcomeStore(OutcomeStore):
         # Same consent row lock order as revocation; no external message.
         allowed=self.may_propose(r["experiment"],r["member"])
         with self.s.cursor() as c:
+            c.execute("SELECT starts,ends,locked FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,r["experiment"]))
+            window=c.fetchone()
+            allowed=bool(allowed and window and window["locked"] and window["starts"] <= datetime.now(UTC) < window["ends"])
             c.execute("UPDATE in05_action SET state=%s WHERE tenant=%s AND id=%s AND state='queued' RETURNING state",
                       ("simulated" if allowed else "cancelled",self.tenant,action))
             r=c.fetchone()
@@ -270,16 +281,27 @@ class GovernedOutcomeStore(OutcomeStore):
             if not e or not e["locked"]:
                 raise ValueError("Locked experiment required")
             data=[e]
-            # Scope all financial evidence to this tenant (conservative invalidation).
-            for table in ("in05_assignment","in05_activity","in05_purchase","in05_refund","in05_cost"):
-                # table names are fixed constants, not user input
-                key="tenant_id" if table=="in05_activity" else "tenant"
-                c.execute(f"SELECT * FROM {table} WHERE {key}=%s",(self.tenant,))
+            # Only evidence belonging to this experiment and observation window.
+            c.execute("SELECT * FROM in05_assignment WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            c.execute("""SELECT a.* FROM in05_activity a JOIN in05_assignment x
+                ON x.tenant=a.tenant_id AND x.member=a.member_id
+                WHERE x.tenant=%s AND x.experiment=%s AND a.occurred_at>=%s AND a.occurred_at<%s""",
+                (self.tenant,exp,e["starts"],e["ends"]))
+            activities=c.fetchall()
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in activities))
+            ids=[r["activity_id"] for r in activities]
+            for table in ("in05_purchase","in05_refund"):
+                c.execute(f"SELECT * FROM {table} WHERE tenant=%s AND activity=ANY(%s::uuid[])",(self.tenant,ids))
                 data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            c.execute("SELECT * FROM in05_cost WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
         return sha256(json.dumps(data,sort_keys=True,default=str).encode()).hexdigest()
 
     def attest(self, exp, reference):
         self.gate("reviewer")
+        with self.s.cursor() as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         d=self.digest(exp)
         with self.s.cursor() as c:
             c.execute("SELECT actor FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
