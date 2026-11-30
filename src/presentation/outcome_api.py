@@ -33,9 +33,13 @@ def register_outcome_routes(app, core, identities, tenant, authenticate, record_
         return GovernedOutcomeStore(OutcomeProjection(core.database_provider.session,gateway.tenant),
             uuid5(NAMESPACE_URL,"baios-in05:"+actor.actor_id),role)
 
-    def run(operation):
+    def run(operation, store, request, name, resource):
+        def with_receipt():
+            result=operation()
+            store.record_http_receipt(request.state.request_id,name,resource)
+            return result
         try:
-            return core.unit_of_work.run(operation)
+            return core.unit_of_work.run(with_receipt)
         except PermissionError:
             raise HTTPException(403,detail="outcome_permission_required") from None
         except LookupError:
@@ -44,26 +48,26 @@ def register_outcome_routes(app, core, identities, tenant, authenticate, record_
             raise HTTPException(409,detail="outcome_conflict") from None
 
     @app.post("/v1/outcomes/members/{member}/consent", name="outcome_consent")
-    def consent(member: UUID, body: ConsentBody, store=Depends(authorize)):
+    def consent(member: UUID, body: ConsentBody, request: Request, store=Depends(authorize)):
         def operation():
             if not core.customer_club.repository.member_exists(member):
                 raise LookupError("Unknown member")
             store.consent(member,body.allowed)
-        run(operation)
+        run(operation,store,request,"consent",member)
         return {"allowed":body.allowed}
 
     @app.post("/v1/outcomes/experiments/{exp}/lock", name="outcome_lock")
-    def lock(exp: UUID, store=Depends(authorize)):
-        run(lambda:store.lock(exp))
+    def lock(exp: UUID, request: Request, store=Depends(authorize)):
+        run(lambda:store.lock(exp),store,request,"lock",exp)
         return {"locked":True}
 
     @app.post("/v1/outcomes/actions/{action}/simulate", name="outcome_simulate")
-    def simulate(action: UUID, store=Depends(authorize)):
-        return {"simulated":run(lambda:store.simulate(action))}
+    def simulate(action: UUID, request: Request, store=Depends(authorize)):
+        return {"simulated":run(lambda:store.simulate(action),store,request,"simulate",action)}
 
     @app.get("/v1/outcomes/experiments/{exp}", name="outcome_evaluate")
-    def evaluate(exp: UUID, store=Depends(authorize)):
-        result=run(lambda:store.evaluate_verified(exp))
+    def evaluate(exp: UUID, request: Request, store=Depends(authorize)):
+        result=run(lambda:store.evaluate_verified(exp),store,request,"evaluate",exp)
         # Exact rational money represented as strings; never float money.
         net=result.get("incremental_net")
         return {"status":result["status"],"incremental_net":str(net) if net is not None else None}

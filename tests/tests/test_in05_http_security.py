@@ -92,3 +92,24 @@ def test_outcome_audit_persistent_failure_is_visible(setup,monkeypatch):
     assert response.status_code==503
     assert response.json()["operation_may_have_committed"] is True
     assert len(calls)==2 and calls[0]==calls[1]
+
+
+def test_durable_receipt_after_audit_failure(setup,monkeypatch,postgres_url):
+    from psycopg import OperationalError
+    from uuid import UUID
+    core,s,client,m=setup
+    repo=core.repository_provider.access_audit_repository
+    def fail(*args):
+        raise OperationalError("synthetic audit outage")
+    with monkeypatch.context() as patch:
+        patch.setattr(repo,"record_outcome",fail)
+        response=client.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":True},headers=headers("owner"))
+    assert response.status_code==503
+    request=UUID(response.headers["X-Request-ID"])
+    restarted=Container(postgres_url)
+    from infrastructure.outcome_projection import OutcomeProjection
+    from infrastructure.outcome_store import GovernedOutcomeStore
+    store=GovernedOutcomeStore(OutcomeProjection(restarted.database_provider.session,s.tenant),s.actor,"owner")
+    result=restarted.unit_of_work.run(lambda:store.recover_http_receipt(request))
+    assert result=={"status":"COMMITTED","operation":"consent","resource":str(m),"http_status":None}
+    assert restarted.unit_of_work.run(lambda:store.recover_http_receipt(uuid4()))=={"status":"UNKNOWN"}

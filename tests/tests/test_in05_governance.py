@@ -312,3 +312,19 @@ def test_consent_proof_replay_rejected(trial):
     with pytest.raises(ValueError,match="Consent proof already used"):
         run(lambda:s.consent(m[1],True,proof=proof))
     assert not run(lambda:s.may_propose(e,m[0]))
+
+
+def test_independent_financial_trace(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    a,source,req=uuid4(),uuid4(),uuid4()
+    assert run(lambda:s.record_financial_purchase(core,m[0],a,source,100,60,req))
+    reviewer=g.resolve("reader-synthetic")
+    assert run(lambda:reviewer.verify_financial_trace(core,a))
+    assert not run(lambda:reviewer.verify_financial_trace(core,uuid4()))
+    def tamper():
+        with s.s.cursor() as c:
+            c.execute("UPDATE in05_operation_audit SET detail=%s WHERE tenant=%s AND resource=%s",
+                      ("request:"+str(uuid4())+";event:"+str(uuid4()),s.tenant,a))
+    run(tamper)
+    assert not run(lambda:reviewer.verify_financial_trace(core,a))

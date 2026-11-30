@@ -209,6 +209,11 @@ class GovernedOutcomeStore(OutcomeStore):
                 source text NOT NULL, allowed boolean NOT NULL,
                 recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
                 PRIMARY KEY(tenant,proof))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_http_receipt (
+                tenant uuid NOT NULL, request_id uuid NOT NULL, actor uuid NOT NULL,
+                operation text NOT NULL, resource uuid NOT NULL,
+                recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY(tenant,request_id))""")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
                 tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
                 operation text NOT NULL, resource uuid NOT NULL,
@@ -418,6 +423,63 @@ class GovernedOutcomeStore(OutcomeStore):
         if not evidence or evidence["digest"]!=r["digest"] or not evidence["costs_complete"]:
             return {"status":"INCONCLUSIVE","reason":"missing_or_incomplete_evidence","incremental_net":None}
         return self.evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
+
+    def record_http_receipt(self, request_id, operation, resource):
+        """Persist successful business outcome atomically; not actual HTTP delivery."""
+        self.gate("owner","seller","reviewer")
+        with self.s.cursor() as c:
+            c.execute("""INSERT INTO in05_http_receipt(tenant,request_id,actor,operation,resource)
+                SELECT %s,request_id,%s,%s,%s FROM baios_access_audit
+                WHERE request_id=%s AND decision='allowed'""",
+                (self.tenant,self.actor,operation,resource,request_id))
+            if c.rowcount!=1:
+                raise ValueError("Missing authorized request")
+
+    def recover_http_receipt(self, request_id):
+        """Operator-only reconciliation, without replay or fabrication of HTTP status."""
+        self.gate("owner")
+        with self.s.cursor() as c:
+            c.execute("""SELECT r.operation,r.resource,a.http_status
+                FROM in05_http_receipt r JOIN baios_access_audit a USING(request_id)
+                WHERE r.tenant=%s AND r.request_id=%s AND a.decision='allowed'""",
+                (self.tenant,request_id))
+            row=c.fetchone()
+        if not row:
+            return {"status":"UNKNOWN"}
+        return {"status":"COMMITTED","operation":row["operation"],
+                "resource":str(row["resource"]),"http_status":row["http_status"]}
+
+    def verify_financial_trace(self, core, activity):
+        """Independently reconcile immutable purchase, projection, Audit and Outbox."""
+        self.gate("owner","reviewer")
+        if core.database_provider.session is not self.s:
+            raise ValueError("Same Core session required")
+        with self.s.cursor() as c:
+            c.execute("""SELECT p.activity,a.member_id,a.event_id
+                FROM in05_purchase p JOIN in05_activity a
+                ON a.tenant_id=p.tenant AND a.activity_id=p.activity
+                WHERE p.tenant=%s AND p.activity=%s AND a.kind='purchase'""",
+                (self.tenant,activity))
+            row=c.fetchone()
+            c.execute("""SELECT detail FROM in05_operation_audit
+                WHERE tenant=%s AND resource=%s AND operation='financial_purchase'""",
+                (self.tenant,activity))
+            audit=c.fetchall()
+        if not row or len(audit)!=1:
+            return False
+        try:
+            req,event=audit[0]["detail"].split(";event:")
+            request_id=UUID(req.removeprefix("request:"))
+            event_id=UUID(event)
+        except (ValueError,AttributeError):
+            return False
+        if str(row["event_id"])!=str(event_id):
+            return False
+        message=core.outbox_repository.get_by_id(str(event_id))
+        return bool(message and message.request_id==request_id
+            and message.event_type=="ClubActivityRecorded"
+            and message.payload=={"member_id":str(row["member_id"]),
+                "activity_id":str(activity),"kind":"purchase"})
 
     def record_financial_purchase(self, core, member, activity, source, sales, cogs, request_id):
         self.gate("owner","seller")
