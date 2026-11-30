@@ -157,11 +157,12 @@ class OutcomeStore:
                 raise ValueError("Conflicting cost")
             return False
 
-    def evaluate(self, exp, *, coverage_ref, costs_complete=False):
+    def evaluate(self, exp, *, coverage_ref, costs_complete=False, _snapshot_started=False):
         self.gate("owner","reviewer")
         # Consistent snapshot across projection, ledger, assignments and costs.
         with self.s.cursor() as c:
-            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            if not _snapshot_started:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             c.execute("SELECT starts,ends FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
             e=c.fetchone()
             if not e:
@@ -179,3 +180,151 @@ class OutcomeStore:
             c.execute("SELECT coalesce(sum(amount),0) AS total FROM in05_cost WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             cost=int(c.fetchone()["total"]) if costs_complete is True else None
         return OutcomeExperimentBridge(self.p).evaluate(assignments,facts,cost,e["starts"],e["ends"],coverage_ref=coverage_ref)
+
+
+class GovernedOutcomeStore(OutcomeStore):
+    """Opt-in single-organization sandbox. Call only via authenticated gateway."""
+
+    def init(self):
+        super().init()
+        with self.s.cursor() as c:
+            c.execute("ALTER TABLE in05_experiment ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_action (
+                tenant uuid NOT NULL, experiment uuid NOT NULL, member uuid NOT NULL,
+                id uuid NOT NULL, state text NOT NULL CHECK(state IN ('queued','cancelled','simulated')),
+                PRIMARY KEY(tenant,id), FOREIGN KEY(tenant,experiment,member)
+                REFERENCES in05_assignment(tenant,experiment,member))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_evidence (
+                tenant uuid NOT NULL, experiment uuid NOT NULL, reviewer uuid NOT NULL,
+                digest text NOT NULL, reference uuid NOT NULL,
+                PRIMARY KEY(tenant,experiment), FOREIGN KEY(tenant,experiment)
+                REFERENCES in05_experiment(tenant,id))""")
+
+    def create(self, exp, start, end, protocol):
+        self.gate("owner")
+        if not all(isinstance(x,datetime) and x.utcoffset() is not None for x in (start,end)) or start>=end or not protocol.strip():
+            raise ValueError("Invalid protocol")
+        with self.s.cursor() as c:
+            c.execute("INSERT INTO in05_experiment(tenant,id,starts,ends,protocol,actor) VALUES (%s,%s,%s,%s,%s,%s)",
+                      (self.tenant,exp,start,end,protocol,self.actor))
+
+    def lock(self, exp):
+        self.gate("owner")
+        with self.s.cursor() as c:
+            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
+            if not c.fetchone():
+                raise LookupError("Unknown experiment")
+            c.execute("SELECT arm,count(*) n FROM in05_assignment WHERE tenant=%s AND experiment=%s GROUP BY arm",(self.tenant,exp))
+            counts={r["arm"]:r["n"] for r in c.fetchall()}
+            if min(counts.get("T",0),counts.get("C",0))<2:
+                raise ValueError("Insufficient cohorts")
+            c.execute("UPDATE in05_experiment SET locked=true WHERE tenant=%s AND id=%s",(self.tenant,exp))
+
+    def assign(self, exp, member, arm):
+        self.gate("owner")
+        with self.s.cursor() as c:
+            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s FOR UPDATE",(self.tenant,exp))
+            row=c.fetchone()
+            if not row or row["locked"]:
+                raise ValueError("Experiment closed to assignment")
+        return super().assign(exp,member,arm)
+
+    def consent(self, member, allowed):
+        super().consent(member,allowed)
+        if not allowed:
+            with self.s.cursor() as c:
+                c.execute("UPDATE in05_action SET state='cancelled' WHERE tenant=%s AND member=%s AND state='queued'",(self.tenant,member))
+
+    def queue(self, exp, member, action):
+        self.gate("owner")
+        if not self.may_propose(exp,member):
+            raise PermissionError("Consent or treatment required")
+        with self.s.cursor() as c:
+            c.execute("SELECT locked FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
+            if not c.fetchone()["locked"]:
+                raise ValueError("Lock experiment first")
+            c.execute("INSERT INTO in05_action VALUES (%s,%s,%s,%s,'queued')",(self.tenant,exp,member,action))
+
+    def simulate(self, action):
+        self.gate("owner")
+        with self.s.cursor() as c:
+            c.execute("SELECT experiment,member FROM in05_action WHERE tenant=%s AND id=%s",(self.tenant,action))
+            r=c.fetchone()
+            if not r:
+                raise LookupError("Unknown action")
+        # Same consent row lock order as revocation; no external message.
+        allowed=self.may_propose(r["experiment"],r["member"])
+        with self.s.cursor() as c:
+            c.execute("UPDATE in05_action SET state=%s WHERE tenant=%s AND id=%s AND state='queued' RETURNING state",
+                      ("simulated" if allowed else "cancelled",self.tenant,action))
+            r=c.fetchone()
+            return bool(r and r["state"]=="simulated")
+
+    def digest(self, exp):
+        from hashlib import sha256
+        import json
+        self.gate("owner","reviewer")
+        with self.s.cursor() as c:
+            c.execute("SELECT * FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
+            e=c.fetchone()
+            if not e or not e["locked"]:
+                raise ValueError("Locked experiment required")
+            data=[e]
+            # Scope all financial evidence to this tenant (conservative invalidation).
+            for table in ("in05_assignment","in05_activity","in05_purchase","in05_refund","in05_cost"):
+                # table names are fixed constants, not user input
+                key="tenant_id" if table=="in05_activity" else "tenant"
+                c.execute(f"SELECT * FROM {table} WHERE {key}=%s",(self.tenant,))
+                data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+        return sha256(json.dumps(data,sort_keys=True,default=str).encode()).hexdigest()
+
+    def attest(self, exp, reference):
+        self.gate("reviewer")
+        d=self.digest(exp)
+        with self.s.cursor() as c:
+            c.execute("SELECT actor FROM in05_experiment WHERE tenant=%s AND id=%s",(self.tenant,exp))
+            if c.fetchone()["actor"]==self.actor:
+                raise PermissionError("Independent reviewer required")
+            c.execute("""INSERT INTO in05_evidence VALUES (%s,%s,%s,%s,%s)
+                ON CONFLICT(tenant,experiment) DO UPDATE SET reviewer=excluded.reviewer,
+                digest=excluded.digest,reference=excluded.reference""",(self.tenant,exp,self.actor,d,reference))
+
+    def evaluate_verified(self, exp):
+        self.gate("owner","reviewer")
+        with self.s.cursor() as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            c.execute("SELECT digest,reference FROM in05_evidence WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
+            r=c.fetchone()
+        if not r or r["digest"]!=self.digest(exp):
+            return {"status":"INCONCLUSIVE","reason":"missing_or_stale_attestation","incremental_net":None}
+        return self.evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
+
+    def record_financial_purchase(self, core, member, activity, source, sales, cogs, request_id):
+        from datetime import UTC
+        from uuid import uuid4
+        from domains.customer_club.activity import Activity
+        from domains.customer_club.events import ClubActivityRecorded
+        from infrastructure.outbox.outbox_message import OutboxMessage
+        self.gate("owner","seller")
+        if core.database_provider.session is not self.s:
+            raise ValueError("Same Core session required")
+        self.money(sales,cogs)
+        repo=core.customer_club.repository
+        if not repo.member_exists(member):
+            raise LookupError("Unknown member")
+        inserted, stored=repo.insert_activity(Activity(activity,member,"purchase",datetime.now(UTC)))
+        if (stored.member_id,stored.kind)!=(member,"purchase"):
+            raise ValueError("Conflicting activity")
+        if inserted:
+            event=ClubActivityRecorded(member,activity,"purchase",event_id=str(uuid4()),occurred_at=stored.recorded_at)
+            self.p.consume(event)
+            self.purchase(activity,source,sales,cogs)
+            core.outbox_repository.save(OutboxMessage.from_event(event,request_id=request_id))
+            return True
+        # Existing activity must already have a matching financial record.
+        with self.s.cursor() as c:
+            c.execute("SELECT source,sales,cogs FROM in05_purchase WHERE tenant=%s AND activity=%s",(self.tenant,activity))
+            row=c.fetchone()
+        if not row or (row["source"],row["sales"],row["cogs"])!=(source,sales,cogs):
+            raise ValueError("Conflicting financial replay")
+        return False
