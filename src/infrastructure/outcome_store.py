@@ -189,6 +189,10 @@ class GovernedOutcomeStore(OutcomeStore):
         super().init()
         with self.s.cursor() as c:
             c.execute("ALTER TABLE in05_experiment ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
+                tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
+                operation text NOT NULL, resource uuid NOT NULL,
+                detail text NOT NULL, recorded timestamptz NOT NULL DEFAULT clock_timestamp())""")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_action (
                 tenant uuid NOT NULL, experiment uuid NOT NULL, member uuid NOT NULL,
                 id uuid NOT NULL, state text NOT NULL CHECK(state IN ('queued','cancelled','simulated')),
@@ -224,6 +228,7 @@ class GovernedOutcomeStore(OutcomeStore):
             if min(counts.get("T",0),counts.get("C",0))<2:
                 raise ValueError("Insufficient cohorts")
             c.execute("UPDATE in05_experiment SET locked=true WHERE tenant=%s AND id=%s",(self.tenant,exp))
+        self._audit("lock",exp,"locked")
 
     def assign(self, exp, member, arm):
         self.gate("owner")
@@ -234,8 +239,15 @@ class GovernedOutcomeStore(OutcomeStore):
                 raise ValueError("Experiment closed to assignment")
         return super().assign(exp,member,arm)
 
+    def _audit(self, operation, resource, detail):
+        with self.s.cursor() as c:
+            c.execute("""INSERT INTO in05_operation_audit(tenant,actor,role,operation,resource,detail)
+                VALUES (%s,%s,%s,%s,%s,%s)""",
+                (self.tenant,self.actor,self.role,operation,resource,detail))
+
     def consent(self, member, allowed):
         super().consent(member,allowed)
+        self._audit("consent",member,"synthetic-purpose:outcome-evaluation:v1:" + str(allowed).lower())
         if not allowed:
             with self.s.cursor() as c:
                 c.execute("UPDATE in05_action SET state='cancelled' WHERE tenant=%s AND member=%s AND state='queued'",(self.tenant,member))
@@ -252,6 +264,7 @@ class GovernedOutcomeStore(OutcomeStore):
             if not row["starts"] <= datetime.now(UTC) < row["ends"]:
                 raise ValueError("Outside observation window")
             c.execute("INSERT INTO in05_action VALUES (%s,%s,%s,%s,'queued')",(self.tenant,exp,member,action))
+        self._audit("queue",action,"queued")
 
     def simulate(self, action):
         self.gate("owner")
@@ -269,7 +282,10 @@ class GovernedOutcomeStore(OutcomeStore):
             c.execute("UPDATE in05_action SET state=%s WHERE tenant=%s AND id=%s AND state='queued' RETURNING state",
                       ("simulated" if allowed else "cancelled",self.tenant,action))
             r=c.fetchone()
-            return bool(r and r["state"]=="simulated")
+            changed=bool(r and r["state"]=="simulated")
+        if r:
+            self._audit("simulate",action,r["state"])
+        return changed
 
     def digest(self, exp):
         from hashlib import sha256

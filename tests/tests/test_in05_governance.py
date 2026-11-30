@@ -108,3 +108,34 @@ def test_unrelated_cost_does_not_invalidate(trial):
     run(lambda:s.create(other,start,end,"unrelated synthetic"))
     run(lambda:s.cost(other,uuid4(),99))
     assert run(lambda:s.evaluate_verified(e))["status"]=="SYNTHETIC_ONLY"
+
+
+def test_operation_audit_and_rollback(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    action=uuid4()
+    def aborted():
+        s.queue(e,m[0],action)
+        raise RuntimeError("rollback")
+    with pytest.raises(RuntimeError):
+        run(aborted)
+    def audit_rows():
+        with s.s.cursor() as c:
+            c.execute("SELECT operation,detail FROM in05_operation_audit WHERE tenant=%s AND resource=%s",(s.tenant,action))
+            return c.fetchall()
+    assert run(audit_rows)==[]
+    run(lambda:s.queue(e,m[0],action))
+    assert run(lambda:s.simulate(action))
+    assert {r["operation"] for r in run(audit_rows)}=={"queue","simulate"}
+
+
+def test_consent_audit_history(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    run(lambda:s.consent(m[0],False))
+    run(lambda:s.consent(m[0],True))
+    def history():
+        with s.s.cursor() as c:
+            c.execute("SELECT detail FROM in05_operation_audit WHERE tenant=%s AND resource=%s AND operation='consent' ORDER BY recorded",(s.tenant,m[0]))
+            return [r["detail"] for r in c.fetchall()]
+    assert run(history)==["synthetic-purpose:outcome-evaluation:v1:true","synthetic-purpose:outcome-evaluation:v1:false","synthetic-purpose:outcome-evaluation:v1:true"]
