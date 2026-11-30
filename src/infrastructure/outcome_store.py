@@ -203,6 +203,12 @@ class GovernedOutcomeStore(OutcomeStore):
                 tenant uuid NOT NULL, experiment uuid NOT NULL, reference uuid NOT NULL,
                 digest text NOT NULL, actor uuid NOT NULL, costs_complete boolean NOT NULL,
                 PRIMARY KEY(tenant,experiment,reference))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_consent_proof (
+                tenant uuid NOT NULL, member uuid NOT NULL, proof uuid NOT NULL,
+                actor uuid NOT NULL, purpose text NOT NULL, version text NOT NULL,
+                source text NOT NULL, allowed boolean NOT NULL,
+                recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY(tenant,proof))""")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
                 tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
                 operation text NOT NULL, resource uuid NOT NULL,
@@ -269,8 +275,17 @@ class GovernedOutcomeStore(OutcomeStore):
                 VALUES (%s,%s,%s,%s,%s,%s)""",
                 (self.tenant,self.actor,self.role,operation,resource,detail))
 
-    def consent(self, member, allowed):
+    def consent(self, member, allowed, *, proof=None, purpose="outcome-evaluation", version="v1", source="synthetic-fixture"):
+        from uuid import uuid4
+        self.gate("owner","seller")
+        if purpose!="outcome-evaluation" or version!="v1" or source!="synthetic-fixture":
+            raise ValueError("Invalid sandbox consent scope")
+        proof=uuid4() if proof is None else UUID(str(proof))
         super().consent(member,allowed)
+        with self.s.cursor() as c:
+            c.execute("""INSERT INTO in05_consent_proof(tenant,member,proof,actor,purpose,version,source,allowed)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (self.tenant,member,proof,self.actor,purpose,version,source,allowed))
         self._audit("consent",member,"synthetic-purpose:outcome-evaluation:v1:" + str(allowed).lower())
         if not allowed:
             with self.s.cursor() as c:
@@ -410,7 +425,7 @@ class GovernedOutcomeStore(OutcomeStore):
         if event is not None:
             self.p.consume(event)
             self.purchase(activity,source,sales,cogs)
-            self._audit("financial_purchase",activity,"recorded")
+            self._audit("financial_purchase",activity,"request:"+str(request_id)+";event:"+str(event.event_id))
             return True
         # Existing activity must already have a matching financial record.
         with self.s.cursor() as c:

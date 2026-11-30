@@ -199,3 +199,70 @@ def test_financial_purchase_uses_core_contract(trial):
     assert other not in {x.activity_id for x in core.customer_club.history(m[0],limit=10,offset=0)}
     core.outbox_processor.process_pending()
     assert s.p.coverage()["purchases"]==1
+
+
+def test_consent_scope_rejected(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    for kwargs in ({"purpose":"advertising"},{"version":"v0"},{"source":"unverified"}):
+        with pytest.raises(ValueError,match="Invalid sandbox consent scope"):
+            run(lambda:s.consent(m[0],True,**kwargs))
+    assert run(lambda:s.may_propose(e,m[0]))
+
+
+def test_concurrent_revocation_blocks_simulation(trial):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    action=uuid4()
+    run(lambda:s.queue(e,m[0],action))
+    revoked=Event()
+    release=Event()
+    def revoke():
+        def operation():
+            s.consent(m[0],False)
+            revoked.set()
+            assert release.wait(10)
+        run(operation)
+    def simulate():
+        assert revoked.wait(10)
+        return run(lambda:s.simulate(action))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a=pool.submit(revoke)
+        b=pool.submit(simulate)
+        try:
+            assert revoked.wait(10)
+        finally:
+            release.set()
+        a.result(timeout=15)
+        assert b.result(timeout=15) is False
+
+
+def test_audit_failure_rolls_back_action(trial,monkeypatch):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    action=uuid4()
+    def fail(*args):
+        raise RuntimeError("audit unavailable")
+    with monkeypatch.context() as patch:
+        patch.setattr(s,"_audit",fail)
+        with pytest.raises(RuntimeError,match="audit unavailable"):
+            run(lambda:s.queue(e,m[0],action))
+    run(lambda:s.queue(e,m[0],action))
+    assert run(lambda:s.simulate(action))
+
+
+def test_financial_audit_correlation(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    activity,source,request=uuid4(),uuid4(),uuid4()
+    assert run(lambda:s.record_financial_purchase(core,m[0],activity,source,100,60,request))
+    def read():
+        with s.s.cursor() as c:
+            c.execute("SELECT detail FROM in05_operation_audit WHERE tenant=%s AND resource=%s AND operation='financial_purchase'",(s.tenant,activity))
+            return c.fetchone()["detail"]
+    detail=run(read)
+    assert detail.startswith("request:"+str(request)+";event:")
+    from uuid import UUID
+    UUID(detail.split(";event:")[1])
