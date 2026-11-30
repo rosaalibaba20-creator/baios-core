@@ -281,6 +281,10 @@ class GovernedOutcomeStore(OutcomeStore):
         if purpose!="outcome-evaluation" or version!="v1" or source!="synthetic-fixture":
             raise ValueError("Invalid sandbox consent scope")
         proof=uuid4() if proof is None else UUID(str(proof))
+        with self.s.cursor() as c:
+            c.execute("SELECT proof FROM in05_consent_proof WHERE tenant=%s AND proof=%s",(self.tenant,proof))
+            if c.fetchone():
+                raise ValueError("Consent proof already used")
         super().consent(member,allowed)
         with self.s.cursor() as c:
             c.execute("""INSERT INTO in05_consent_proof(tenant,member,proof,actor,purpose,version,source,allowed)

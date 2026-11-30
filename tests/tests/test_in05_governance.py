@@ -300,3 +300,15 @@ def test_snapshot_concurrent_cost_change(trial,monkeypatch):
     assert result["status"]=="SYNTHETIC_ONLY"
     assert result["incremental_net"]==0
     assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"
+
+
+def test_consent_proof_replay_rejected(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    proof=uuid4()
+    run(lambda:s.consent(m[0],False,proof=proof))
+    with pytest.raises(ValueError,match="Consent proof already used"):
+        run(lambda:s.consent(m[0],True,proof=proof))
+    with pytest.raises(ValueError,match="Consent proof already used"):
+        run(lambda:s.consent(m[1],True,proof=proof))
+    assert not run(lambda:s.may_propose(e,m[0]))
