@@ -57,3 +57,38 @@ def test_disabled_by_default(setup):
     core,s,client,m=setup
     off=TestClient(create_app(core))
     assert off.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":True},headers=headers("owner")).status_code==404
+
+
+def test_outcome_audit_transient_failure_recovers(setup,monkeypatch):
+    from psycopg import OperationalError
+    from uuid import UUID
+    core,s,client,m=setup
+    repo=core.repository_provider.access_audit_repository
+    original=repo.record_outcome
+    calls=[]
+    def transient(request_id,status):
+        calls.append(request_id)
+        if len(calls)==1:
+            raise OperationalError("synthetic transient failure")
+        return original(request_id,status)
+    monkeypatch.setattr(repo,"record_outcome",transient)
+    response=client.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":True},headers=headers("owner"))
+    assert response.status_code==200
+    request=UUID(response.headers["X-Request-ID"])
+    assert calls==[request,request]
+    assert repo.get_by_request_id(request).http_status==200
+
+
+def test_outcome_audit_persistent_failure_is_visible(setup,monkeypatch):
+    from psycopg import OperationalError
+    core,s,client,m=setup
+    repo=core.repository_provider.access_audit_repository
+    calls=[]
+    def fail(request_id,status):
+        calls.append(request_id)
+        raise OperationalError("synthetic persistent failure")
+    monkeypatch.setattr(repo,"record_outcome",fail)
+    response=client.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":True},headers=headers("owner"))
+    assert response.status_code==503
+    assert response.json()["operation_may_have_committed"] is True
+    assert len(calls)==2 and calls[0]==calls[1]

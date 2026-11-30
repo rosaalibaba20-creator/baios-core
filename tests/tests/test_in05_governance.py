@@ -266,3 +266,37 @@ def test_financial_audit_correlation(trial):
     assert detail.startswith("request:"+str(request)+";event:")
     from uuid import UUID
     UUID(detail.split(";event:")[1])
+
+
+def test_snapshot_concurrent_cost_change(trial,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    core,gate,s,e,m=trial
+    run=core.unit_of_work.run
+    reviewer=gate.resolve("reader-synthetic")
+    reference=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,reference,costs_complete=True))
+    run(lambda:reviewer.attest(e,reference))
+    snapshot=Event()
+    committed=Event()
+    original=s.digest
+    def pause(exp):
+        digest=original(exp)
+        snapshot.set()
+        assert committed.wait(10)
+        return digest
+    def writer():
+        assert snapshot.wait(10)
+        try:
+            run(lambda:s.cost(e,uuid4(),7))
+        finally:
+            committed.set()
+    with monkeypatch.context() as patch:
+        patch.setattr(s,"digest",pause)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(writer)
+            result=run(lambda:s.evaluate_verified(e))
+            future.result(timeout=15)
+    assert result["status"]=="SYNTHETIC_ONLY"
+    assert result["incremental_net"]==0
+    assert run(lambda:s.evaluate_verified(e))["status"]=="INCONCLUSIVE"

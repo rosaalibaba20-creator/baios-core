@@ -191,6 +191,17 @@ def create_app(
                 request.state.request_id,
                 http_status,
             )
+            # IN-05 only: one idempotent retry of the outcome, never the business operation.
+            if not request.url.path.removeprefix(request.scope.get("root_path", "")).startswith("/v1/outcomes/"):
+                return
+            try:
+                await run_in_threadpool(
+                    container.repository_provider.access_audit_repository.record_outcome,
+                    request.state.request_id, http_status,
+                )
+            except Error:
+                logger.error("IN-05 audit outcome retry failed request_id=%s", request.state.request_id)
+                request.state.outcome_audit_unavailable = True
 
     @app.middleware("http")
     async def correlate_request(request: Request, call_next):
@@ -201,6 +212,11 @@ def create_app(
             await record_outcome(request, 500)
             raise
         await record_outcome(request, response.status_code)
+        if getattr(request.state, "outcome_audit_unavailable", False):
+            response = JSONResponse(status_code=503, content={
+                "detail": "outcome_audit_unavailable",
+                "operation_may_have_committed": True,
+            })
         response.headers["X-Request-ID"] = str(request.state.request_id)
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         if path.startswith("/v1/"):
