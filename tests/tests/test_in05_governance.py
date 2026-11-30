@@ -22,10 +22,10 @@ def trial(postgres_url, monkeypatch):
     now=datetime.now(UTC)
     from infrastructure import outcome_store
     class Clock(datetime):
-        current=now-timedelta(days=2)
         @classmethod
         def now(cls, tz=None):
-            return cls.current
+            return cls.current if tz is None else cls.current.astimezone(tz)
+    Clock.current=now-timedelta(days=2)
     monkeypatch.setattr(outcome_store,"datetime",Clock)
     run(lambda:s.create(e,Clock.fromtimestamp((now-timedelta(days=1)).timestamp(),UTC),Clock.fromtimestamp((now+timedelta(days=1)).timestamp(),UTC),"synthetic"))
     members=[]
