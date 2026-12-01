@@ -8,7 +8,9 @@ from domains.import_events import SyntheticImportRecorded
 from infrastructure.outbox.outbox_message import OutboxMessage
 
 def canonical(row):
-    if set(row) != {"id","customer","date","net","cogs","classification"}:
+    basic={"id","customer","date","net","cogs","classification"}
+    extended={"kind","original","gross","discount","file_sha256","source_id","source","row","mapping_version","source_currency","time_precision"}
+    if set(row) not in (basic,basic|extended):
         raise ValueError("Invalid schema")
     if row["classification"] != "SYNTHETIC":
         raise ValueError("Synthetic only")
@@ -16,6 +18,14 @@ def canonical(row):
         raise ValueError("Synthetic identifier required")
     if not all(type(row[k]) is int and 0<=row[k]<=2**63-1 for k in ("net","cogs")):
         raise ValueError("Invalid TOMAN amount")
+    if "kind" in row:
+        if row["kind"] not in ("SALE","REFUND") or (row["kind"]=="SALE" and row["original"]!="") or (row["kind"]=="REFUND" and not re.fullmatch(r"SYN-[A-Za-z0-9_-]{1,60}",row["original"])):
+            raise ValueError("Invalid reference")
+        if not all(type(row[k]) is int and 0<=row[k]<=2**63-1 for k in ("gross","discount")) or row["gross"]-row["discount"]!=row["net"]:
+            raise ValueError("Invalid totals")
+        if not re.fullmatch(r"[0-9a-f]{64}",row["file_sha256"]) or row["source"] not in ("A","B","C") or row["source_currency"] not in ("IRR","TOMAN") or row["mapping_version"]!="2.0" or row["time_precision"]!="DATE_ONLY" or type(row["row"]) is not int or row["row"]<2:
+            raise ValueError("Invalid provenance")
+        UUID(row["source_id"])
     when=datetime.fromisoformat(row["date"])
     if when.utcoffset() is None:
         raise ValueError("Timestamp must be aware")
@@ -27,6 +37,8 @@ def digest_rows(rows):
 def consumer_fact(row, activity_id, source_id):
     """Contract fixture only. No identity mapping, coverage assertion or real IN-05 invocation."""
     row=canonical(row)
+    if "kind" in row:
+        raise ValueError("Imported transactions require reconciliation and verified identity mapping")
     return {"activity_id":UUID(str(activity_id)),"source_id":UUID(str(source_id)),
             "net_sales":row["net"],"net_cogs":row["cogs"],"currency":"TOMAN"}
 
@@ -62,6 +74,20 @@ class SyntheticImportStore:
         rows=[canonical(r) for r in rows]
         if not 1<=len(rows)<=10000 or len({r["id"] for r in rows})!=len(rows):
             raise ValueError("Invalid batch")
+        # Complete-file rehearsal only; reject refunds crossing batch boundaries.
+        indexed={r["id"]:r for r in rows}
+        refunds={}
+        for r in rows:
+            if r.get("kind")!="REFUND":
+                continue
+            original=indexed.get(r["original"])
+            if not original or original.get("kind")!="SALE" or original["customer"]!=r["customer"] or original["source"]!=r["source"] or original["date"]>r["date"]:
+                raise ValueError("Invalid refund reference")
+            totals=refunds.setdefault(r["original"],{k:0 for k in ("gross","discount","net","cogs")})
+            for k in totals:
+                totals[k]+=r[k]
+                if totals[k]>original[k]:
+                    raise ValueError("Excess refund")
         actual=digest_rows(rows)
         if actual!=approved_digest:
             raise ValueError("Digest mismatch")
@@ -108,3 +134,4 @@ class SyntheticImportStore:
                 c.execute(f"SELECT count(*) AS n FROM {table} WHERE tenant=%s",(self.tenant,))
                 result.append(c.fetchone()["n"])
             return tuple(result)
+
