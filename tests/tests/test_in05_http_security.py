@@ -12,6 +12,7 @@ pytestmark=pytest.mark.postgres
 
 @pytest.fixture
 def setup(postgres_url,monkeypatch):
+    monkeypatch.setenv("BAIOS_IN05_SYNTHETIC_ONLY","1")
     core=Container(postgres_url)
     cfg=json.dumps([{"id":i,"kind":k,"role":r,"token":i+"-synthetic"} for i,k,r in (
         ("owner","user","owner"),("seller","user","writer"),("reader","user","reader"),("agent","service","writer"))])
@@ -22,6 +23,7 @@ def setup(postgres_url,monkeypatch):
     core.unit_of_work.run(s.init)
     client=TestClient(create_app(core,outcome_tenant=str(tenant)))
     member=core.customer_club.enroll("09123333333",None,consent=True,request_id=uuid4()).member_id
+    core.unit_of_work.run(lambda:s.register_synthetic_member(core,member,uuid4()))
     return core,s,client,member
 
 def headers(role):
@@ -144,3 +146,19 @@ def test_access_audit_failure_prevents_consent_mutation(setup,monkeypatch):
     assert run(snapshot)==before
     assert before[0] is False
     assert run(lambda:s.recover_http_receipt(request))=={"status":"UNKNOWN"}
+
+
+def test_unregistered_core_member_rejected(setup):
+    core,s,client,m=setup
+    other=core.customer_club.enroll("09123333999",None,consent=True,request_id=uuid4()).member_id
+    response=client.post(f"/v1/outcomes/members/{other}/consent",json={"allowed":True},headers=headers("owner"))
+    assert response.status_code==403
+
+
+def test_explicit_synthetic_mode_required(setup,monkeypatch):
+    core,s,client,m=setup
+    monkeypatch.delenv("BAIOS_IN05_SYNTHETIC_ONLY")
+    with pytest.raises(ValueError,match="Explicit synthetic sandbox"):
+        create_app(core,outcome_tenant=str(s.tenant))
+    with pytest.raises(PermissionError,match="Explicit synthetic sandbox"):
+        core.unit_of_work.run(lambda:s.consent(m,True))

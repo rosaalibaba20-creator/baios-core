@@ -41,6 +41,15 @@ class OutcomeProjection:
             raise ValueError("Expected aware timestamp")
         member = UUID(str(event.member_id))
         activity = UUID(str(event.activity_id))
+        if getattr(self,"require_registered_fixture",False):
+            from os import environ
+            if environ.get("BAIOS_IN05_SYNTHETIC_ONLY")!="1":
+                raise PermissionError("Explicit synthetic sandbox mode required")
+            with self.session.cursor() as cur:
+                cur.execute("SELECT 1 FROM in05_fixture_member WHERE tenant=%s AND member=%s",
+                            (self.tenant_id,member))
+                if not cur.fetchone():
+                    return False
         with self.session.cursor() as cur:
             cur.execute("""
                 INSERT INTO in05_activity

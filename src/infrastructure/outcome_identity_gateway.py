@@ -6,6 +6,9 @@ from infrastructure.outcome_store import GovernedOutcomeStore
 
 class OutcomeIdentityGateway:
     def __init__(self, core, identities, tenant):
+        from os import environ
+        if environ.get("BAIOS_IN05_SYNTHETIC_ONLY")!="1":
+            raise ValueError("Explicit synthetic sandbox mode required")
         if core.database_provider.backend!="postgresql":
             raise ValueError("PostgreSQL required")
         self.core=core

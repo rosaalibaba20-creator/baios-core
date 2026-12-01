@@ -11,6 +11,7 @@ pytestmark=pytest.mark.postgres
 
 @pytest.fixture
 def trial(postgres_url, monkeypatch):
+    monkeypatch.setenv("BAIOS_IN05_SYNTHETIC_ONLY","1")
     core=Container(postgres_url)
     ids=configured_identities(json.dumps([{"id":role,"kind":"user","role":role,"token":role+"-synthetic"} for role in ("owner","reader","writer")]))
     gateway=OutcomeIdentityGateway(core,ids,uuid4())
@@ -32,6 +33,7 @@ def trial(postgres_url, monkeypatch):
     for i in range(4):
         m=core.customer_club.enroll(f"091222222{i:02d}",None,consent=True,request_id=uuid4()).member_id
         members.append(m)
+        run(lambda:s.register_synthetic_member(core,m,uuid4()))
         run(lambda:s.consent(m,True))
         run(lambda:s.assign(e,m,"T" if i<2 else "C"))
     run(lambda:s.lock(e))
@@ -354,3 +356,45 @@ def test_assignment_denied_at_start_without_lock(trial):
     with pytest.raises(ValueError,match="Experiment closed to assignment"):
         run(lambda:s.assign(exp,members[2],"C"))
     assert run(snapshot)==(False,{members[0]})
+
+
+def test_governed_rejects_caller_evidence(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    with pytest.raises(PermissionError,match="verified evidence"):
+        run(lambda:s.evaluate(e,coverage_ref=uuid4(),costs_complete=True))
+    assert run(lambda:s.evaluate(e))["status"]=="INCONCLUSIVE"
+    ref=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,ref,costs_complete=True))
+    run(lambda:g.resolve("reader-synthetic").attest(e,ref))
+    assert run(lambda:s.evaluate(e))["status"]=="SYNTHETIC_ONLY"
+
+
+def test_revocation_invalidates_attestation(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    reviewer=g.resolve("reader-synthetic")
+    ref=uuid4()
+    run(lambda:s.register_synthetic_evidence(e,ref,costs_complete=True))
+    run(lambda:reviewer.attest(e,ref))
+    assert run(lambda:s.evaluate(e))["status"]=="SYNTHETIC_ONLY"
+    run(lambda:s.consent(m[0],False))
+    assert run(lambda:s.evaluate(e))["reason"]=="scoped_consent_missing"
+    with pytest.raises(PermissionError):
+        run(lambda:s.register_synthetic_evidence(e,uuid4(),costs_complete=True))
+    run(lambda:s.consent(m[0],True))
+    assert run(lambda:s.evaluate(e))["reason"]=="missing_or_stale_attestation"
+
+
+def test_unregistered_activity_ignored(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    foreign=core.customer_club.enroll("09122222999",None,consent=True,request_id=uuid4()).member_id
+    with pytest.raises(PermissionError,match="Registered synthetic fixture"):
+        run(lambda:s.consent(foreign,True))
+    before=s.p.coverage()
+    core.customer_club.record_activity(foreign,uuid4(),"visit",request_id=uuid4())
+    core.outbox_processor.process_pending()
+    assert s.p.coverage()==before
+    with pytest.raises(PermissionError,match="before activity"):
+        run(lambda:s.register_synthetic_member(core,foreign,uuid4()))

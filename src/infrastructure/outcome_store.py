@@ -185,6 +185,10 @@ class OutcomeStore:
 class GovernedOutcomeStore(OutcomeStore):
     """Opt-in single-organization sandbox. Call only via authenticated gateway."""
 
+    def __init__(self, projection, actor, role):
+        super().__init__(projection,actor,role)
+        self.p.require_registered_fixture=True
+
     def init(self):
         self._initializing=True
         try:
@@ -198,6 +202,10 @@ class GovernedOutcomeStore(OutcomeStore):
             c.execute("SELECT tenant FROM in05_single_organization WHERE singleton=true")
             if c.fetchone()["tenant"]!=self.tenant:
                 raise PermissionError("Sandbox organization mismatch")
+            c.execute("""CREATE TABLE IF NOT EXISTS in05_fixture_member (
+                tenant uuid NOT NULL, member uuid NOT NULL, fixture_ref uuid NOT NULL,
+                actor uuid NOT NULL, registered timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY(tenant,member), UNIQUE(tenant,fixture_ref))""")
             c.execute("ALTER TABLE in05_experiment ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_sandbox_evidence (
                 tenant uuid NOT NULL, experiment uuid NOT NULL, reference uuid NOT NULL,
@@ -230,7 +238,10 @@ class GovernedOutcomeStore(OutcomeStore):
                 REFERENCES in05_experiment(tenant,id))""")
 
     def gate(self, *roles):
+        from os import environ
         super().gate(*roles)
+        if environ.get("BAIOS_IN05_SYNTHETIC_ONLY")!="1":
+            raise PermissionError("Explicit synthetic sandbox mode required")
         if getattr(self,"_initializing",False):
             return
         with self.s.cursor() as c:
@@ -238,6 +249,44 @@ class GovernedOutcomeStore(OutcomeStore):
             row=c.fetchone()
         if not row or row["tenant"]!=self.tenant:
             raise PermissionError("Sandbox organization mismatch")
+
+    def register_synthetic_member(self, core, member, fixture_ref):
+        """Trusted offline fixture provisioning only; never exposed through HTTP."""
+        self.gate("owner")
+        if core.database_provider.session is not self.s:
+            raise ValueError("Same Core session required")
+        if not core.customer_club.repository.member_exists(member):
+            raise LookupError("Unknown fixture member")
+        if core.customer_club.repository.list_activities(member,limit=1,offset=0):
+            raise PermissionError("Fixture must be registered before activity")
+        with self.s.cursor() as c:
+            c.execute("INSERT INTO in05_fixture_member(tenant,member,fixture_ref,actor) VALUES (%s,%s,%s,%s)",
+                (self.tenant,member,UUID(str(fixture_ref)),self.actor))
+        self._audit("register_fixture",member,"synthetic-fixture:"+str(fixture_ref))
+
+    def _require_fixture(self, member):
+        with self.s.cursor() as c:
+            c.execute("SELECT 1 FROM in05_fixture_member WHERE tenant=%s AND member=%s",(self.tenant,member))
+            if not c.fetchone():
+                raise PermissionError("Registered synthetic fixture required")
+
+    def _has_scoped_consent(self, member):
+        with self.s.cursor() as c:
+            c.execute("""SELECT c.allowed AS current_allowed,p.allowed,p.purpose,p.version,p.source
+                FROM in05_consent c JOIN LATERAL (
+                    SELECT allowed,purpose,version,source FROM in05_consent_proof
+                    WHERE tenant=c.tenant AND member=c.member ORDER BY recorded DESC,proof DESC LIMIT 1
+                ) p ON true JOIN in05_fixture_member f ON f.tenant=c.tenant AND f.member=c.member
+                WHERE c.tenant=%s AND c.member=%s""",(self.tenant,member))
+            row=c.fetchone()
+        return bool(row and row["current_allowed"] and row["allowed"]
+            and (row["purpose"],row["version"],row["source"])==("outcome-evaluation","v1","synthetic-fixture"))
+
+    def _experiment_consent_valid(self, exp):
+        with self.s.cursor() as c:
+            c.execute("SELECT member FROM in05_assignment WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
+            members=[r["member"] for r in c.fetchall()]
+        return all(self._has_scoped_consent(member) for member in members)
 
     def create(self, exp, start, end, protocol):
         self.gate("owner")
@@ -272,7 +321,16 @@ class GovernedOutcomeStore(OutcomeStore):
             row=c.fetchone()
             if not row or row["locked"] or datetime.now(UTC) >= row["starts"]:
                 raise ValueError("Experiment closed to assignment")
-        return super().assign(exp,member,arm)
+        self._require_fixture(member)
+        result=super().assign(exp,member,arm)
+        if not self._has_scoped_consent(member):
+            raise PermissionError("Scoped synthetic consent required")
+        return result
+
+    def may_propose(self, exp, member):
+        if not super().may_propose(exp,member):
+            return False
+        return self._has_scoped_consent(member)
 
     def _audit(self, operation, resource, detail):
         with self.s.cursor() as c:
@@ -283,6 +341,7 @@ class GovernedOutcomeStore(OutcomeStore):
     def consent(self, member, allowed, *, proof=None, purpose="outcome-evaluation", version="v1", source="synthetic-fixture"):
         from uuid import uuid4
         self.gate("owner","seller")
+        self._require_fixture(member)
         if purpose!="outcome-evaluation" or version!="v1" or source!="synthetic-fixture":
             raise ValueError("Invalid sandbox consent scope")
         proof=uuid4() if proof is None else UUID(str(proof))
@@ -364,6 +423,13 @@ class GovernedOutcomeStore(OutcomeStore):
                 data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
             c.execute("SELECT * FROM in05_cost WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            for table in ("in05_consent","in05_consent_proof","in05_fixture_member"):
+                c.execute(f"""SELECT t.* FROM {table} t JOIN in05_assignment x
+                    ON t.tenant=x.tenant AND t.member=x.member
+                    WHERE x.tenant=%s AND x.experiment=%s""",(self.tenant,exp))
+                data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            c.execute("SELECT * FROM in05_action WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
         return sha256(json.dumps(data,sort_keys=True,default=str).encode()).hexdigest()
 
     def register_synthetic_evidence(self, exp, reference, *, costs_complete):
@@ -374,6 +440,8 @@ class GovernedOutcomeStore(OutcomeStore):
         reference=UUID(str(reference))
         with self.s.cursor() as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        if not self._experiment_consent_valid(exp):
+            raise PermissionError("Scoped synthetic consent required")
         digest=self.digest(exp)
         with self.s.cursor() as c:
             c.execute("INSERT INTO in05_sandbox_evidence VALUES (%s,%s,%s,%s,%s,%s)",
@@ -384,6 +452,8 @@ class GovernedOutcomeStore(OutcomeStore):
         OutcomeStore.gate(self,"reviewer")
         with self.s.cursor() as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        if not self._experiment_consent_valid(exp):
+            raise PermissionError("Scoped synthetic consent required")
         d=self.digest(exp)
         with self.s.cursor() as c:
             c.execute("SELECT digest,actor,costs_complete FROM in05_sandbox_evidence WHERE tenant=%s AND experiment=%s AND reference=%s",(self.tenant,exp,reference))
@@ -399,13 +469,11 @@ class GovernedOutcomeStore(OutcomeStore):
                 ON CONFLICT(tenant,experiment) DO UPDATE SET reviewer=excluded.reviewer,
                 digest=excluded.digest,reference=excluded.reference""",(self.tenant,exp,self.actor,d,reference))
 
-    def evaluate(self, exp, *, coverage_ref, costs_complete=False, _snapshot_started=False):
-        OutcomeStore.gate(self,"owner","reviewer")
-        if not _snapshot_started:
-            with self.s.cursor() as c:
-                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        self.gate("owner","reviewer")
-        return super().evaluate(exp,coverage_ref=coverage_ref,costs_complete=costs_complete,_snapshot_started=True)
+    def evaluate(self, exp, **claims):
+        """Governed entrypoint cannot accept caller-declared financial evidence."""
+        if claims:
+            raise PermissionError("Use verified evidence only")
+        return self.evaluate_verified(exp)
 
     def evaluate_verified(self, exp):
         OutcomeStore.gate(self,"owner","reviewer")
@@ -415,6 +483,8 @@ class GovernedOutcomeStore(OutcomeStore):
         with self.s.cursor() as c:
             c.execute("SELECT digest,reference FROM in05_evidence WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             r=c.fetchone()
+        if not self._experiment_consent_valid(exp):
+            return {"status":"INCONCLUSIVE","reason":"scoped_consent_missing","incremental_net":None}
         if not r or r["digest"]!=self.digest(exp):
             return {"status":"INCONCLUSIVE","reason":"missing_or_stale_attestation","incremental_net":None}
         with self.s.cursor() as c:
@@ -422,7 +492,7 @@ class GovernedOutcomeStore(OutcomeStore):
             evidence=c.fetchone()
         if not evidence or evidence["digest"]!=r["digest"] or not evidence["costs_complete"]:
             return {"status":"INCONCLUSIVE","reason":"missing_or_incomplete_evidence","incremental_net":None}
-        return self.evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
+        return super().evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
 
     def record_http_receipt(self, request_id, operation, resource):
         """Persist successful business outcome atomically; not actual HTTP delivery."""
@@ -485,6 +555,7 @@ class GovernedOutcomeStore(OutcomeStore):
         self.gate("owner","seller")
         if core.database_provider.session is not self.s:
             raise ValueError("Same Core session required")
+        self._require_fixture(member)
         self.money(sales,cogs)
         stored,event=core.customer_club.record_activity_in_transaction(
             member,activity,"purchase",request_id=request_id)
