@@ -97,6 +97,46 @@ def test_worker_keeps_an_invalid_attempt_count_stalled(postgres_url, monkeypatch
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize("processed", [False, True])
+def test_worker_quarantines_inconsistent_delivery_timestamp(
+    postgres_url, monkeypatch, capsys, processed
+):
+    worker = Container(postgres_url)
+    outbox = worker.outbox_repository
+    now = datetime.now(UTC)
+    inconsistent = OutboxMessage.from_event(ContractCreated(
+        "synthetic-inconsistent-contract", event_id="synthetic-inconsistent-event",
+        occurred_at=now - timedelta(minutes=1),
+    ))
+    inconsistent.processed = processed
+    inconsistent.processed_at = None if processed else now
+    healthy = OutboxMessage.from_event(ContractCreated(
+        "synthetic-healthy-contract", event_id="synthetic-healthy-event", occurred_at=now,
+    ))
+    outbox.save(inconsistent)
+    outbox.save(healthy)
+
+    counts, oldest = outbox.get_status_summary()
+    assert counts["stalled"] == 1
+    assert counts["pending"] == 1
+    assert oldest == healthy.created_at
+    assert outbox.get_pending_ids(limit=1) == [healthy.message_id]
+    assert worker.outbox_processor.process_message(inconsistent.message_id) is False
+
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    monkeypatch.setattr(sys, "argv", [
+        "postgres_cli", "process-outbox", "--batch-size", "1", "--json",
+    ])
+    main()
+    assert json.loads(capsys.readouterr().out) == {
+        "selected": 1, "delivered": 1, "not_delivered": 0,
+    }
+    assert worker.processed_event_repository.get_all() == {healthy.message_id}
+    assert vars(outbox.get_by_id(inconsistent.message_id)) == vars(inconsistent)
+    assert outbox.get_status_counts()["stalled"] == 1
+
+
+@pytest.mark.postgres
 def test_concurrent_limited_workers_resume_queue_after_locked_event(postgres_url):
     first_worker = Container(postgres_url)
     second_worker = Container(postgres_url)

@@ -136,3 +136,12 @@ def test_processed_message_clears_previous_error():
 
     assert message.processed_at is not None
     # زمان پردازش باید ثبت شده باشد
+
+
+def test_retry_rejects_an_unprocessed_message_with_a_delivery_timestamp():
+    message = OutboxMessage("synthetic-stamped", "ContractCreated", {})
+    assert message.can_retry()
+
+    message.processed_at = message.created_at
+
+    assert not message.can_retry()

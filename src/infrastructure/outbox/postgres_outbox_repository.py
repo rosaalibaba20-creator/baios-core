@@ -107,6 +107,7 @@ class PostgresOutboxRepository:
                 """
                 SELECT CASE
                     WHEN processed AND dead_letter THEN 'stalled'
+                    WHEN processed <> (processed_at IS NOT NULL) THEN 'stalled'
                     WHEN processed THEN 'processed'
                     WHEN dead_letter THEN 'dead_letter'
                     WHEN attempt_count < 0 OR attempt_count >= max_attempts THEN 'stalled'
@@ -130,7 +131,8 @@ class PostgresOutboxRepository:
             cursor.execute(
                 """
                 SELECT message_id FROM baios_outbox
-                WHERE NOT processed AND NOT dead_letter AND attempt_count < max_attempts
+                WHERE NOT processed AND NOT dead_letter AND processed_at IS NULL
+                    AND attempt_count < max_attempts
                     AND attempt_count >= 0
                 ORDER BY created_at, message_id
                 LIMIT %s
@@ -172,6 +174,7 @@ class PostgresOutboxRepository:
                 """
                 SELECT * FROM baios_outbox
                 WHERE message_id = %s AND NOT processed AND NOT dead_letter
+                    AND processed_at IS NULL
                     AND attempt_count >= 0 AND attempt_count < max_attempts
                 FOR UPDATE SKIP LOCKED
                 """,

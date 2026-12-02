@@ -122,6 +122,7 @@ class OutboxMessage:
 
         return (
             not self.processed
+            and self.processed_at is None
             and not self.dead_letter
             and 0 <= self.attempt_count < self.max_attempts
         )
