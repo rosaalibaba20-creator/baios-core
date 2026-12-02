@@ -113,7 +113,7 @@ def test_durable_receipt_after_audit_failure(setup,monkeypatch,postgres_url):
     from infrastructure.outcome_store import GovernedOutcomeStore
     store=GovernedOutcomeStore(OutcomeProjection(restarted.database_provider.session,s.tenant),s.actor,"owner")
     result=restarted.unit_of_work.run(lambda:store.recover_http_receipt(request))
-    assert result=={"status":"COMMITTED","operation":"consent","resource":str(m),"http_status":None}
+    assert result=={"status":"COMMITTED","operation":"consent","resource":str(m),"http_status":None,"result":{"allowed":True}}
     assert restarted.unit_of_work.run(lambda:store.recover_http_receipt(uuid4()))=={"status":"UNKNOWN"}
 
 
@@ -162,3 +162,30 @@ def test_explicit_synthetic_mode_required(setup,monkeypatch):
         create_app(core,outcome_tenant=str(s.tenant))
     with pytest.raises(PermissionError,match="Explicit synthetic sandbox"):
         core.unit_of_work.run(lambda:s.consent(m,True))
+
+
+def test_receipt_rejects_mismatched_actor_and_action(setup):
+    from infrastructure.security.access_audit_repository import AccessDecision
+    core,s,client,m=setup
+    repo=core.repository_provider.access_audit_repository
+    run=core.unit_of_work.run
+    for actor,role,action in (("other-owner","owner","outcome_consent"),
+                              ("owner","owner","outcome_lock"),
+                              ("owner","reader","outcome_consent")):
+        req=uuid4()
+        repo.record(AccessDecision(req,action,role,"allowed",datetime.now(UTC),actor,"user"))
+        with pytest.raises(PermissionError,match="Receipt access mismatch"):
+            run(lambda:s.record_http_receipt(req,"consent",m,{"allowed":True}))
+        assert run(lambda:s.recover_http_receipt(req))=={"status":"UNKNOWN"}
+
+
+def test_receipt_persists_exact_http_result(setup):
+    from uuid import UUID
+    core,s,client,m=setup
+    response=client.post(f"/v1/outcomes/members/{m}/consent",json={"allowed":False},headers=headers("owner"))
+    assert response.status_code==200
+    req=UUID(response.headers["X-Request-ID"])
+    result=core.unit_of_work.run(lambda:s.recover_http_receipt(req))
+    assert result["result"]==response.json()=={"allowed":False}
+    assert result["http_status"]==200
+    assert result["operation"]=="consent"

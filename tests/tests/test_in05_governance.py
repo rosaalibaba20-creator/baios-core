@@ -265,9 +265,12 @@ def test_financial_audit_correlation(trial):
             c.execute("SELECT detail FROM in05_operation_audit WHERE tenant=%s AND resource=%s AND operation='financial_purchase'",(s.tenant,activity))
             return c.fetchone()["detail"]
     detail=run(read)
-    assert detail.startswith("request:"+str(request)+";event:")
+    evidence=json.loads(detail)
+    assert evidence["request_id"]==str(request)
+    assert evidence["source"]==str(source)
+    assert (evidence["sales"],evidence["cogs"])==(100,60)
     from uuid import UUID
-    UUID(detail.split(";event:")[1])
+    UUID(evidence["event_id"])
 
 
 def test_snapshot_concurrent_cost_change(trial,monkeypatch):
@@ -398,3 +401,24 @@ def test_unregistered_activity_ignored(trial):
     assert s.p.coverage()==before
     with pytest.raises(PermissionError,match="before activity"):
         run(lambda:s.register_synthetic_member(core,foreign,uuid4()))
+
+
+def test_financial_trace_detects_amount_and_source_tampering(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    a,source,req=uuid4(),uuid4(),uuid4()
+    assert run(lambda:s.record_financial_purchase(core,m[0],a,source,100,60,req))
+    reviewer=g.resolve("reader-synthetic")
+    def verify():
+        return reviewer.verify_financial_trace(core,a)
+    assert run(verify)
+    def change(sales,source_id):
+        with s.s.cursor() as c:
+            c.execute("UPDATE in05_purchase SET sales=%s,source=%s WHERE tenant=%s AND activity=%s",
+                      (sales,source_id,s.tenant,a))
+    run(lambda:change(101,source))
+    assert not run(verify)
+    run(lambda:change(100,uuid4()))
+    assert not run(verify)
+    run(lambda:change(100,source))
+    assert run(verify)

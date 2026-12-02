@@ -36,7 +36,7 @@ def register_outcome_routes(app, core, identities, tenant, authenticate, record_
     def run(operation, store, request, name, resource):
         def with_receipt():
             result=operation()
-            store.record_http_receipt(request.state.request_id,name,resource)
+            store.record_http_receipt(request.state.request_id,name,resource,result)
             return result
         try:
             return core.unit_of_work.run(with_receipt)
@@ -53,21 +53,24 @@ def register_outcome_routes(app, core, identities, tenant, authenticate, record_
             if not core.customer_club.repository.member_exists(member):
                 raise LookupError("Unknown member")
             store.consent(member,body.allowed)
-        run(operation,store,request,"consent",member)
-        return {"allowed":body.allowed}
+            return {"allowed":body.allowed}
+        return run(operation,store,request,"consent",member)
 
     @app.post("/v1/outcomes/experiments/{exp}/lock", name="outcome_lock")
     def lock(exp: UUID, request: Request, store=Depends(authorize)):
-        run(lambda:store.lock(exp),store,request,"lock",exp)
-        return {"locked":True}
+        def operation():
+            store.lock(exp)
+            return {"locked":True}
+        return run(operation,store,request,"lock",exp)
 
     @app.post("/v1/outcomes/actions/{action}/simulate", name="outcome_simulate")
     def simulate(action: UUID, request: Request, store=Depends(authorize)):
-        return {"simulated":run(lambda:store.simulate(action),store,request,"simulate",action)}
+        return run(lambda:{"simulated":store.simulate(action)},store,request,"simulate",action)
 
     @app.get("/v1/outcomes/experiments/{exp}", name="outcome_evaluate")
     def evaluate(exp: UUID, request: Request, store=Depends(authorize)):
-        result=run(lambda:store.evaluate_verified(exp),store,request,"evaluate",exp)
-        # Exact rational money represented as strings; never float money.
-        net=result.get("incremental_net")
-        return {"status":result["status"],"incremental_net":str(net) if net is not None else None}
+        def operation():
+            result=store.evaluate_verified(exp)
+            net=result.get("incremental_net")
+            return {"status":result["status"],"incremental_net":str(net) if net is not None else None}
+        return run(operation,store,request,"evaluate",exp)

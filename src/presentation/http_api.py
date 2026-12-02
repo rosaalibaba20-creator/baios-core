@@ -58,6 +58,10 @@ _ROUTE_ACTIONS = {
     _RENEWALS_PATH: "renewals_list",
     _RENEWAL_METRICS_PATH: "renewals_metrics",
     _CONFIRM_PATH: "renewal_confirm",
+    ("/v1/outcomes/members/{member}/consent","POST"): "outcome_consent",
+    ("/v1/outcomes/experiments/{exp}/lock","POST"): "outcome_lock",
+    ("/v1/outcomes/actions/{action}/simulate","POST"): "outcome_simulate",
+    ("/v1/outcomes/experiments/{exp}","GET"): "outcome_evaluate",
 }
 _POLICY_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 

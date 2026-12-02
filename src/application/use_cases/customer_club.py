@@ -68,6 +68,8 @@ class CustomerClub:
         self, member_id: UUID, activity_id: UUID, kind: ActivityKind, *, request_id: UUID,
     ):
         """Shared activity and Outbox contract; caller owns the active unit of work."""
+        if not self.unit_of_work.is_active():
+            raise RuntimeError("Active unit of work required for activity")
         if kind not in ("purchase", "visit"):
             raise ValueError("Invalid activity kind")
         if not self.repository.member_exists(member_id):

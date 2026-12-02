@@ -253,3 +253,28 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
             "club_recommendation", decision, http_status,
         )
     assert club_container.outbox_repository.get_unprocessed() == []
+
+
+def test_shared_activity_requires_active_uow(club_container):
+    club=club_container.customer_club
+    run=club_container.unit_of_work.run
+    member=club.enroll("09000000991",None,consent=True,request_id=uuid4()).member_id
+    activity,request=uuid4(),uuid4()
+    def record():
+        return club.record_activity_in_transaction(member,activity,"visit",request_id=request)
+    with pytest.raises(RuntimeError,match="Active unit of work required"):
+        record()
+    assert club.history(member,limit=10,offset=0)==[]
+    def abort():
+        record()
+        raise RuntimeError("rollback")
+    with pytest.raises(RuntimeError,match="rollback"):
+        run(abort)
+    assert club.history(member,limit=10,offset=0)==[]
+    stored,event=run(record)
+    assert event is not None
+    repeated,replayed=run(record)
+    assert repeated==stored and replayed is None
+    events=[e for e in club_container.outbox_repository.get_unprocessed()
+            if e.event_type=="ClubActivityRecorded"]
+    assert len(events)==1 and events[0].request_id==request

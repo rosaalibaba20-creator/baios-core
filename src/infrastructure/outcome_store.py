@@ -222,6 +222,7 @@ class GovernedOutcomeStore(OutcomeStore):
                 operation text NOT NULL, resource uuid NOT NULL,
                 recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
                 PRIMARY KEY(tenant,request_id))""")
+            c.execute("ALTER TABLE in05_http_receipt ADD COLUMN IF NOT EXISTS result jsonb")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
                 tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
                 operation text NOT NULL, resource uuid NOT NULL,
@@ -494,22 +495,34 @@ class GovernedOutcomeStore(OutcomeStore):
             return {"status":"INCONCLUSIVE","reason":"missing_or_incomplete_evidence","incremental_net":None}
         return super().evaluate(exp,coverage_ref=r["reference"],costs_complete=True,_snapshot_started=True)
 
-    def record_http_receipt(self, request_id, operation, resource):
-        """Persist successful business outcome atomically; not actual HTTP delivery."""
+    def record_http_receipt(self, request_id, operation, resource, result):
+        """Bind the committed result to the authenticated actor and route decision."""
+        from uuid import uuid5, NAMESPACE_URL
+        from psycopg.types.json import Jsonb
         self.gate("owner","seller","reviewer")
+        permitted={"consent":{"owner","seller"},"lock":{"owner"},
+                   "simulate":{"owner"},"evaluate":{"owner","reviewer"}}
+        if self.role not in permitted.get(operation,set()) or not isinstance(result,dict):
+            raise PermissionError("Receipt operation denied")
+        core_role={"owner":"owner","seller":"writer","reviewer":"reader"}[self.role]
         with self.s.cursor() as c:
-            c.execute("""INSERT INTO in05_http_receipt(tenant,request_id,actor,operation,resource)
-                SELECT %s,request_id,%s,%s,%s FROM baios_access_audit
-                WHERE request_id=%s AND decision='allowed'""",
-                (self.tenant,self.actor,operation,resource,request_id))
-            if c.rowcount!=1:
-                raise ValueError("Missing authorized request")
+            c.execute("""SELECT actor_id,actor_kind,actor_role,action,decision
+                FROM baios_access_audit WHERE request_id=%s""",(request_id,))
+            access=c.fetchone()
+            if (not access or access["decision"]!="allowed" or access["actor_kind"]!="user"
+                or access["actor_role"]!=core_role or access["action"]!="outcome_"+operation
+                or not access["actor_id"]
+                or uuid5(NAMESPACE_URL,"baios-in05:"+access["actor_id"])!=self.actor):
+                raise PermissionError("Receipt access mismatch")
+            c.execute("""INSERT INTO in05_http_receipt(tenant,request_id,actor,operation,resource,result)
+                VALUES (%s,%s,%s,%s,%s,%s)""",
+                (self.tenant,request_id,self.actor,operation,resource,Jsonb(result)))
 
     def recover_http_receipt(self, request_id):
         """Operator-only reconciliation, without replay or fabrication of HTTP status."""
         self.gate("owner")
         with self.s.cursor() as c:
-            c.execute("""SELECT r.operation,r.resource,a.http_status
+            c.execute("""SELECT r.operation,r.resource,r.result,a.http_status
                 FROM in05_http_receipt r JOIN baios_access_audit a USING(request_id)
                 WHERE r.tenant=%s AND r.request_id=%s AND a.decision='allowed'""",
                 (self.tenant,request_id))
@@ -517,7 +530,7 @@ class GovernedOutcomeStore(OutcomeStore):
         if not row:
             return {"status":"UNKNOWN"}
         return {"status":"COMMITTED","operation":row["operation"],
-                "resource":str(row["resource"]),"http_status":row["http_status"]}
+                "resource":str(row["resource"]),"http_status":row["http_status"],"result":row["result"]}
 
     def verify_financial_trace(self, core, activity):
         """Independently reconcile immutable purchase, projection, Audit and Outbox."""
@@ -525,7 +538,7 @@ class GovernedOutcomeStore(OutcomeStore):
         if core.database_provider.session is not self.s:
             raise ValueError("Same Core session required")
         with self.s.cursor() as c:
-            c.execute("""SELECT p.activity,a.member_id,a.event_id
+            c.execute("""SELECT p.activity,p.source,p.sales,p.cogs,a.member_id,a.event_id
                 FROM in05_purchase p JOIN in05_activity a
                 ON a.tenant_id=p.tenant AND a.activity_id=p.activity
                 WHERE p.tenant=%s AND p.activity=%s AND a.kind='purchase'""",
@@ -537,13 +550,16 @@ class GovernedOutcomeStore(OutcomeStore):
             audit=c.fetchall()
         if not row or len(audit)!=1:
             return False
+        import json
         try:
-            req,event=audit[0]["detail"].split(";event:")
-            request_id=UUID(req.removeprefix("request:"))
-            event_id=UUID(event)
-        except (ValueError,AttributeError):
+            evidence=json.loads(audit[0]["detail"])
+            request_id=UUID(evidence["request_id"])
+            event_id=UUID(evidence["event_id"])
+        except (ValueError,TypeError,KeyError,AttributeError):
             return False
-        if str(row["event_id"])!=str(event_id):
+        if (str(row["event_id"])!=str(event_id)
+            or evidence!={"request_id":str(request_id),"event_id":str(event_id),
+                          "source":str(row["source"]),"sales":row["sales"],"cogs":row["cogs"]}):
             return False
         message=core.outbox_repository.get_by_id(str(event_id))
         return bool(message and message.request_id==request_id
@@ -562,7 +578,10 @@ class GovernedOutcomeStore(OutcomeStore):
         if event is not None:
             self.p.consume(event)
             self.purchase(activity,source,sales,cogs)
-            self._audit("financial_purchase",activity,"request:"+str(request_id)+";event:"+str(event.event_id))
+            import json
+            self._audit("financial_purchase",activity,json.dumps({
+                "request_id":str(request_id),"event_id":str(event.event_id),
+                "source":str(source),"sales":sales,"cogs":cogs},sort_keys=True))
             return True
         # Existing activity must already have a matching financial record.
         with self.s.cursor() as c:
