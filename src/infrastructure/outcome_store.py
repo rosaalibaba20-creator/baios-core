@@ -2,6 +2,7 @@
 from uuid import UUID
 from datetime import datetime, UTC
 from infrastructure.outcome_experiment_bridge import OutcomeExperimentBridge, ReconciledPurchase
+from infrastructure.outcome_migrations import apply_migrations, require_governed_schema
 
 
 class OutcomeStore:
@@ -51,6 +52,8 @@ class OutcomeStore:
               tenant uuid NOT NULL, experiment uuid NOT NULL, id uuid NOT NULL,
               amount bigint NOT NULL CHECK(amount>=0), PRIMARY KEY(tenant,id),
               FOREIGN KEY(tenant,experiment) REFERENCES in05_experiment(tenant,id))""")
+
+        apply_migrations(self.s, target=1)
 
     @staticmethod
     def money(*values):
@@ -141,7 +144,8 @@ class OutcomeStore:
             r=c.fetchone()
             if r["s"]+sales>p["sales"] or r["g"]+cogs>p["cogs"]:
                 raise ValueError("Refund exceeds purchase")
-            c.execute("INSERT INTO in05_refund VALUES (%s,%s,%s,%s,%s)",(self.tenant,activity,refund_id,sales,cogs))
+            c.execute("""INSERT INTO in05_refund(tenant,activity,id,sales,cogs,recorded_at)
+                VALUES (%s,%s,%s,%s,%s,clock_timestamp())""",(self.tenant,activity,refund_id,sales,cogs))
             return True
 
     def cost(self, exp, cost_id, amount):
@@ -169,13 +173,21 @@ class OutcomeStore:
                 raise LookupError("Unknown experiment")
             c.execute("SELECT member,arm FROM in05_assignment WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             assignments=[(r["member"],r["arm"]) for r in c.fetchall()]
+            c.execute("""SELECT 1 FROM in05_refund r JOIN in05_activity a
+                ON a.tenant_id=r.tenant AND a.activity_id=r.activity
+                JOIN in05_assignment x ON x.tenant=r.tenant AND x.member=a.member_id
+                WHERE r.tenant=%s AND x.experiment=%s AND a.occurred_at>=%s AND a.occurred_at<%s
+                  AND r.recorded_at IS NULL LIMIT 1""",(self.tenant,exp,e["starts"],e["ends"]))
+            if c.fetchone():
+                return {"status":"INCONCLUSIVE","reason":"legacy_refund_timestamp_unknown","incremental_net":None}
             c.execute("""SELECT p.activity,p.source,p.sales-coalesce(sum(r.sales),0) AS sales,
               p.cogs-coalesce(sum(r.cogs),0) AS cogs FROM in05_purchase p
               JOIN in05_activity a ON a.tenant_id=p.tenant AND a.activity_id=p.activity
               JOIN in05_assignment x ON x.tenant=p.tenant AND x.member=a.member_id
               LEFT JOIN in05_refund r ON r.tenant=p.tenant AND r.activity=p.activity
+                AND r.recorded_at < %s
               WHERE p.tenant=%s AND x.experiment=%s AND a.occurred_at>=%s AND a.occurred_at<%s
-              GROUP BY p.activity,p.source,p.sales,p.cogs""",(self.tenant,exp,e["starts"],e["ends"]))
+              GROUP BY p.activity,p.source,p.sales,p.cogs""",(e["ends"],self.tenant,exp,e["starts"],e["ends"]))
             facts=[ReconciledPurchase(r["activity"],r["source"],int(r["sales"]),int(r["cogs"])) for r in c.fetchall()]
             c.execute("SELECT coalesce(sum(amount),0) AS total FROM in05_cost WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             cost=int(c.fetchone()["total"]) if costs_complete is True else None
@@ -222,7 +234,6 @@ class GovernedOutcomeStore(OutcomeStore):
                 operation text NOT NULL, resource uuid NOT NULL,
                 recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
                 PRIMARY KEY(tenant,request_id))""")
-            c.execute("ALTER TABLE in05_http_receipt ADD COLUMN IF NOT EXISTS result jsonb")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_operation_audit (
                 tenant uuid NOT NULL, actor uuid NOT NULL, role text NOT NULL,
                 operation text NOT NULL, resource uuid NOT NULL,
@@ -238,6 +249,8 @@ class GovernedOutcomeStore(OutcomeStore):
                 PRIMARY KEY(tenant,experiment), FOREIGN KEY(tenant,experiment)
                 REFERENCES in05_experiment(tenant,id))""")
 
+        apply_migrations(self.s,target=2)
+
     def gate(self, *roles):
         from os import environ
         super().gate(*roles)
@@ -250,6 +263,7 @@ class GovernedOutcomeStore(OutcomeStore):
             row=c.fetchone()
         if not row or row["tenant"]!=self.tenant:
             raise PermissionError("Sandbox organization mismatch")
+        require_governed_schema(self.s)
 
     def register_synthetic_member(self, core, member, fixture_ref):
         """Trusted offline fixture provisioning only; never exposed through HTTP."""
@@ -419,9 +433,13 @@ class GovernedOutcomeStore(OutcomeStore):
             data.append(sorted(str(r["member_id"]) for r in c.fetchall()))
             data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in activities))
             ids=[r["activity_id"] for r in activities]
-            for table in ("in05_purchase","in05_refund"):
-                c.execute(f"SELECT * FROM {table} WHERE tenant=%s AND activity=ANY(%s::uuid[])",(self.tenant,ids))
-                data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            c.execute("SELECT * FROM in05_purchase WHERE tenant=%s AND activity=ANY(%s::uuid[])",(self.tenant,ids))
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
+            # The evidence cutoff matches the financial calculation. Unknown legacy
+            # timestamps are retained as evidence, never assigned a fabricated date.
+            c.execute("""SELECT * FROM in05_refund WHERE tenant=%s AND activity=ANY(%s::uuid[])
+                AND (recorded_at IS NULL OR recorded_at < %s)""",(self.tenant,ids,e["ends"]))
+            data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
             c.execute("SELECT * FROM in05_cost WHERE tenant=%s AND experiment=%s",(self.tenant,exp))
             data.append(sorted(json.dumps(r,sort_keys=True,default=str) for r in c.fetchall()))
             for table in ("in05_consent","in05_consent_proof","in05_fixture_member"):

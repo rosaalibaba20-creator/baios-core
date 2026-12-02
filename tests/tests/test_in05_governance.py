@@ -422,3 +422,24 @@ def test_financial_trace_detects_amount_and_source_tampering(trial):
     assert not run(verify)
     run(lambda:change(100,source))
     assert run(verify)
+
+
+def test_late_refund_preserves_cutoff_attestation(trial):
+    core,g,s,e,m=trial
+    run=core.unit_of_work.run
+    a,source,req=uuid4(),uuid4(),uuid4()
+    assert run(lambda:s.record_financial_purchase(core,m[0],a,source,100,60,req))
+    # Synthetic fixture only: close the observation immediately after the purchase.
+    def close_window():
+        with s.s.cursor() as c:
+            c.execute("SELECT occurred_at FROM in05_activity WHERE tenant_id=%s AND activity_id=%s",(s.tenant,a))
+            end=c.fetchone()["occurred_at"]+timedelta(microseconds=1)
+            c.execute("UPDATE in05_experiment SET ends=%s WHERE tenant=%s AND id=%s",(end,s.tenant,e))
+    run(close_window)
+    ref=uuid4()
+    reviewer=g.resolve("reader-synthetic")
+    run(lambda:s.register_synthetic_evidence(e,ref,costs_complete=True))
+    run(lambda:reviewer.attest(e,ref))
+    assert run(lambda:s.evaluate(e))["incremental_net"]==40
+    assert run(lambda:s.refund(a,uuid4(),20,10))
+    assert run(lambda:s.evaluate(e))["incremental_net"]==40

@@ -103,3 +103,56 @@ def test_role_and_scope(trial):
     with pytest.raises(ValueError):
         run(lambda:other.purchase(a,uuid4(),1,1))
     assert run(lambda:s.evaluate(e,coverage_ref=uuid4()))["status"]=="INCONCLUSIVE"
+
+
+def test_legacy_refund_migration_is_atomic_and_fail_closed(trial):
+    core,s,e,m,a,source=trial
+    run=core.unit_of_work.run
+    legacy=uuid4()
+    def old_schema():
+        with s.s.cursor() as c:
+            c.execute("ALTER TABLE in05_refund DROP COLUMN recorded_at")
+            c.execute("DELETE FROM in05_schema_migration WHERE version=1")
+            c.execute("INSERT INTO in05_refund VALUES (%s,%s,%s,10,5)",(s.tenant,a,legacy))
+    run(old_schema)
+    def abort_migration():
+        s.init()
+        raise RuntimeError("migration rollback")
+    with pytest.raises(RuntimeError,match="migration rollback"):
+        run(abort_migration)
+    def state():
+        with s.s.cursor() as c:
+            c.execute("SELECT count(*) AS n FROM in05_schema_migration")
+            versions=c.fetchone()["n"]
+            c.execute("""SELECT count(*) AS n FROM information_schema.columns
+                WHERE table_schema=current_schema() AND table_name='in05_refund' AND column_name='recorded_at'""")
+            columns=c.fetchone()["n"]
+            c.execute("SELECT sales,cogs FROM in05_refund WHERE tenant=%s AND id=%s",(s.tenant,legacy))
+            return versions,columns,c.fetchone()
+    assert run(state)==(0,0,{"sales":10,"cogs":5})
+    run(s.init)
+    run(s.init)
+    assert run(state)==(1,1,{"sales":10,"cogs":5})
+    result=run(lambda:s.evaluate(e,coverage_ref=uuid4(),costs_complete=True))
+    assert result["reason"]=="legacy_refund_timestamp_unknown"
+    assert result["incremental_net"] is None
+
+
+def test_refund_cutoff_excludes_boundary_and_late_entries(trial):
+    core,s,e,m,a,source=trial
+    run=core.unit_of_work.run
+    first,boundary,late=uuid4(),uuid4(),uuid4()
+    for ref,amount,cost in ((first,10,5),(boundary,20,10),(late,30,15)):
+        assert run(lambda:s.refund(a,ref,amount,cost))
+    def fixture_times():
+        with s.s.cursor() as c:
+            c.execute("SELECT ends FROM in05_experiment WHERE tenant=%s AND id=%s",(s.tenant,e))
+            end=c.fetchone()["ends"]
+            for ref,when in ((first,end-timedelta(microseconds=1)),(boundary,end),(late,end+timedelta(seconds=1))):
+                c.execute("UPDATE in05_refund SET recorded_at=%s WHERE tenant=%s AND id=%s",(when,s.tenant,ref))
+    run(fixture_times)
+    result=run(lambda:s.evaluate(e,coverage_ref=uuid4(),costs_complete=True))
+    assert result["incremental_net"]==35
+    assert not run(lambda:s.refund(a,boundary,20,10))
+    with pytest.raises(ValueError,match="Refund exceeds purchase"):
+        run(lambda:s.refund(a,uuid4(),41,1))
