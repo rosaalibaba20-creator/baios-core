@@ -23,3 +23,50 @@ class InMemoryConsentEvidenceRepository:
     def get(self, evidence_id: UUID) -> ConsentEvidence | None:
         with self.store.table("club_consent_evidence") as records:
             return records.get(evidence_id)
+
+
+class PostgresConsentEvidenceRepository:
+    """Requires migration 9 and the caller's active shared transaction."""
+    def __init__(self, session):
+        self.session = session
+
+    def append(self, evidence: ConsentEvidence) -> None:
+        if not isinstance(evidence, ConsentEvidence):
+            raise TypeError("ConsentEvidence required")
+        if not self.session.is_active():
+            raise RuntimeError("Consent evidence requires an active transaction")
+        from psycopg.errors import UniqueViolation, ForeignKeyViolation
+        try:
+            with self.session.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO baios_club_consent_evidence
+                        (evidence_id, member_id, purpose, policy_version, decision,
+                         recorded_at, actor_id, request_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (evidence.evidence_id, evidence.member_id, evidence.purpose,
+                     evidence.policy_version, evidence.decision, evidence.recorded_at,
+                     evidence.actor_id, evidence.request_id),
+                )
+        except UniqueViolation as error:
+            raise ValueError("Duplicate evidence identifier") from error
+        except ForeignKeyViolation as error:
+            raise ValueError("Unknown member") from error
+
+    def get(self, evidence_id: UUID) -> ConsentEvidence | None:
+        from datetime import UTC
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT evidence_id, member_id, purpose, policy_version, decision,
+                       recorded_at, actor_id, request_id
+                FROM baios_club_consent_evidence WHERE evidence_id = %s
+                """,
+                (evidence_id,),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        row["recorded_at"] = row["recorded_at"].astimezone(UTC)
+        return ConsentEvidence(**row)
