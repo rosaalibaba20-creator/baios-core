@@ -471,3 +471,44 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     assert json.loads(trace.stdout) == [{
         "message_id": pending.message_id, "processed": True, "dead_letter": False, "attempt_count": 1,
     }]
+
+
+def test_consent_evidence_survives_logical_backup_and_restore(backup_databases, tmp_path):
+    from domains.customer_club.consent_evidence import ConsentEvidence
+    from infrastructure.repositories.consent_evidence_repository import PostgresConsentEvidenceRepository
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    member = source.customer_club.enroll("09000000001", None, consent=True, request_id=uuid4())
+    legacy = source.customer_club.enroll("09000000002", None, consent=True, request_id=uuid4())
+    repo = PostgresConsentEvidenceRepository(source.database_provider.session)
+    granted = ConsentEvidence(uuid4(), member.member_id, "club_membership", "v1",
+                              "granted", datetime.now(UTC), "seller-01", uuid4())
+    withdrawn = ConsentEvidence(uuid4(), member.member_id, "club_membership", "v1",
+                                "withdrawn", datetime.now(UTC), "seller-01", uuid4())
+
+    def append_history():
+        repo.append(granted)
+        repo.append(withdrawn)
+
+    source.unit_of_work.run(append_history)
+    restore_database(source_url, target_url, tmp_path / "club-consent.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready()
+    restored = PostgresConsentEvidenceRepository(target.database_provider.session)
+    assert restored.get(granted.evidence_id) == granted
+    assert restored.get(withdrawn.evidence_id) == withdrawn
+    assert target.customer_club.lookup(member.mobile) == member
+    assert target.customer_club.lookup(legacy.mobile) == legacy
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT count(*) AS n FROM baios_club_consent_evidence")
+        assert cursor.fetchone()["n"] == 2
+        cursor.execute("SELECT count(*) AS n FROM baios_club_consent_evidence WHERE member_id = %s",
+                       (legacy.member_id,))
+        assert cursor.fetchone()["n"] == 0
+    assert migration_history(target) == migration_history(source)
+    migrate(target)
+    assert migration_history(target) == migration_history(source)
+    assert restored.get(granted.evidence_id) == granted
+    assert restored.get(withdrawn.evidence_id) == withdrawn
