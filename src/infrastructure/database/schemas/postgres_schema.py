@@ -105,7 +105,21 @@ _CLUB_CONSENT_EVIDENCE = (
     CREATE TABLE baios_club_consent_evidence (
         evidence_id uuid PRIMARY KEY CHECK (evidence_id <> '00000000-0000-0000-0000-000000000000'::uuid),
         member_id uuid NOT NULL REFERENCES baios_club_members (member_id),
-        purpose text NOT NULL CHECK (purpose ~ '^[a-z][a-z0-9_-]{0,63}
+        purpose text NOT NULL CHECK (purpose ~ '^[a-z][a-z0-9_-]{0,63}$'),
+        policy_version text NOT NULL CHECK (policy_version ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
+        decision text NOT NULL CHECK (decision IN ('granted', 'withdrawn')),
+        recorded_at timestamptz NOT NULL,
+        actor_id text NOT NULL CHECK (actor_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+        request_id uuid NOT NULL CHECK (request_id <> '00000000-0000-0000-0000-000000000000'::uuid)
+    )
+    """,
+    """
+    CREATE INDEX baios_club_consent_member_idx
+    ON baios_club_consent_evidence (member_id, recorded_at, evidence_id)
+    """,
+)
+
+_MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
     (3, _AUDIT_IDENTITIES),
