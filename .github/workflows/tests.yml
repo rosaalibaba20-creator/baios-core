@@ -2,7 +2,7 @@ name: BAIOS tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, lab/in05-outcome-integration, lab/in08-data-translator]
   push:
     branches: [main]
 
