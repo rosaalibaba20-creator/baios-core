@@ -152,7 +152,10 @@ def test_dead_letter_listing_pages_without_payload_or_error(postgres_url, monkey
     timestamp = datetime(2026, 11, 20, tzinfo=UTC)
     messages = [
         OutboxMessage(key, "synthetic", {"private": "payload"}, created_at=timestamp)
-        for key in ("second", "ignored-active", "first", "a-processed", "a-timestamp", "a-both")
+        for key in (
+            "second", "ignored-active", "first", "a-processed", "a-timestamp", "a-both",
+            "a-negative-attempts", "a-premature-dead-letter",
+        )
     ]
     for message in messages:
         if message.message_id != "ignored-active":
@@ -162,11 +165,17 @@ def test_dead_letter_listing_pages_without_payload_or_error(postgres_url, monkey
             message.processed = True
         if message.message_id in ("a-timestamp", "a-both"):
             message.processed_at = timestamp
+        if message.message_id == "a-negative-attempts":
+            message.attempt_count = -1
+        if message.message_id == "a-premature-dead-letter":
+            message.attempt_count = message.max_attempts - 1
         repo.save(message)
 
     counts = repo.get_status_counts()
     assert counts["dead_letter"] == 2
-    assert counts["stalled"] == 3
+    assert counts["stalled"] == 5
+    for event_id in ("a-negative-attempts", "a-premature-dead-letter"):
+        assert not repo.requeue_dead_letter(event_id)
     monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
     for offset, event_id in ((0, "first"), (1, "second")):
         monkeypatch.setattr(

@@ -109,6 +109,7 @@ class PostgresOutboxRepository:
                     WHEN processed AND dead_letter THEN 'stalled'
                     WHEN processed <> (processed_at IS NOT NULL) THEN 'stalled'
                     WHEN processed THEN 'processed'
+                    WHEN dead_letter AND (attempt_count < 0 OR attempt_count < max_attempts) THEN 'stalled'
                     WHEN dead_letter THEN 'dead_letter'
                     WHEN attempt_count < 0 OR attempt_count >= max_attempts THEN 'stalled'
                     WHEN attempt_count = 0 THEN 'pending'
@@ -222,6 +223,7 @@ class PostgresDeadLetterRepository:
                 SELECT message_id, created_at, attempt_count, max_attempts
                 FROM baios_outbox
                 WHERE dead_letter AND NOT processed AND processed_at IS NULL
+                    AND attempt_count >= 0 AND attempt_count >= max_attempts
                 ORDER BY created_at, message_id
                 LIMIT %s OFFSET %s
                 """,
