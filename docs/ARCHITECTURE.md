@@ -160,3 +160,12 @@ Integration: IN-05 Outcome Contract Engine only through versioned contracts afte
 
 ### Acceptance / governance
 For each stage: dedicated branch and draft PR, baseline plus new pytest, exact-head memory and real PostgreSQL CI, no skipped required tests, independent review before merge. Test Jalali/Gregorian boundaries, leap dates, timezone, duplicate scheduler/replay, failed atomic writes, cross-tenant access, opt-out between enqueue/send, no-PII payloads, expired offers, double redemption, tampered token, rate limits and cancellation. Record SHA/CI evidence and blockers; no direct main changes, auto-merge, real citizen data or production deployment. Scheduled automation must respect reviewed executable mission allowlist and dependency gates; do not insert an unsupported profile into runtime queue. Do not displace current Mission 50 or other approved work.
+
+
+---
+
+## BAIOS-AF-ADS-001 — App Factory & Advertising Network
+
+Owner-approved product direction, 2026-12-03. Planned, not production-ready. Preserve the existing Core and Customer Club pilot, IN-33 and Mission 50. See the [architecture addendum (FA)](BAIOS_App_Factory_Architecture_Addendum_v1.0_FA.md) and [integrated roadmap (FA)](BAIOS_PROJECT_ROADMAP_Updated_2026-12-03_FA.md).
+
+Shared PWA runtime, versioned per-business manifest and opt-in network advertising; Free/Pro, sponsorship, revenue sharing, loyalty, logistics and cross-business commerce are gated by the AF-01–AF-12 acceptance matrix. No direct table sharing, payment settlement, production activation or automated merge without the applicable gates. The roadmap is historical plus planned work, not current CI evidence.
