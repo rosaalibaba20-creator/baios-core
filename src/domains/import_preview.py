@@ -23,6 +23,9 @@ def timestamp(x,cal):
  else:
   require(cal=='GREGORIAN','UNKNOWN_CALENDAR'); require(re.fullmatch(r'\d{4}-\d{2}-\d{2}',s),'INVALID_DATE'); d=date.fromisoformat(s)
  return datetime(d.year,d.month,d.day,12,tzinfo=ZoneInfo('Asia/Tehran')).isoformat()
+def shared_string(shared, value):
+ require(isinstance(value,str) and re.fullmatch(r'[0-9]{1,10}',value),'INVALID_SHARED_STRING_INDEX')
+ index=int(value); require(index<len(shared),'INVALID_SHARED_STRING_INDEX'); return shared[index]
 def read_rows(path):
  p=Path(path);
  with p.open('rb') as f: b=f.read(5_000_001)
@@ -43,7 +46,7 @@ def read_rows(path):
     row=['']*9
     seen=set()
     for c in r.findall('m:c',NS):
-     col=re.match(r'([A-Z]+)',c.attrib['r'])[1]; require(len(col)==1 and col in 'ABCDEFGHI' and col not in seen,'COLUMN_LIMIT_OR_DUPLICATE'); seen.add(col); v=c.find('m:v',NS); val=v.text if v is not None else ''; typ=c.get('t'); val=shared[int(val)] if typ=='s' else ''.join(t.text or '' for t in c.findall('.//m:t',NS)) if typ=='inlineStr' else val
+     col=re.match(r'([A-Z]+)',c.attrib['r'])[1]; require(len(col)==1 and col in 'ABCDEFGHI' and col not in seen,'COLUMN_LIMIT_OR_DUPLICATE'); seen.add(col); v=c.find('m:v',NS); val=v.text if v is not None else ''; typ=c.get('t'); val=shared_string(shared,val) if typ=='s' else ''.join(t.text or '' for t in c.findall('.//m:t',NS)) if typ=='inlineStr' else val
      row[ord(col)-65]='=FORMULA' if c.find('m:f',NS) is not None else val
     rows.append(row)
  else: raise ValueError('UNSUPPORTED_FORMAT')
