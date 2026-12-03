@@ -494,15 +494,15 @@ def test_in05_logical_restore_and_full_projection_reconciliation(
     store=store_for(source)
     run=source.unit_of_work.run
     run(store.init)
-    now=datetime.now(UTC)
+    anchor = datetime.now(UTC)
     class Clock(datetime):
-        current=now-timedelta(days=2)
+        current = anchor - timedelta(days=2)
         @classmethod
         def now(cls,tz=None):
             return cls.current if tz is None else cls.current.astimezone(tz)
     monkeypatch.setattr(outcome_store,"datetime",Clock)
-    run(lambda:store.create(experiment,Clock.fromtimestamp((now-timedelta(days=1)).timestamp(),UTC),
-        Clock.fromtimestamp((now+timedelta(days=1)).timestamp(),UTC),"synthetic restore"))
+    run(lambda:store.create(experiment,Clock.fromtimestamp((anchor-timedelta(days=1)).timestamp(),UTC),
+        Clock.fromtimestamp((anchor+timedelta(days=1)).timestamp(),UTC),"synthetic restore"))
     members=[]
     for n in range(4):
         member=source.customer_club.enroll(f"091233338{n:02d}",None,consent=True,request_id=uuid4()).member_id
@@ -511,7 +511,7 @@ def test_in05_logical_restore_and_full_projection_reconciliation(
         run(lambda:store.consent(member,True))
         run(lambda:store.assign(experiment,member,"T" if n<2 else "C"))
     run(lambda:store.lock(experiment))
-    Clock.current=now
+    Clock.current = anchor
     runtime=SandboxProjectionRuntime(source,store)
     runtime.enable()
     purchase,request=uuid4(),uuid4()
