@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 from uuid import uuid4
 
@@ -101,6 +102,32 @@ def test_outbox_trace_keeps_the_same_event_through_dead_letter_and_requeue(
         **summary, "processed": True, "dead_letter": False,
         "attempt_count": event.max_attempts + 1,
     }]
+
+
+@pytest.mark.postgres
+def test_outbox_trace_times_out_under_a_table_lock_and_recovers(postgres_url, monkeypatch):
+    writer = Container(postgres_url)
+    request_id, pending = create_traceable_event(writer)
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    command = [sys.executable, "-m", "bootstrap.postgres_cli", "outbox-trace",
+               "--request-id", str(request_id)]
+
+    def run_trace():
+        return subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
+
+    with writer.database_provider.connection.connect() as blocker:
+        blocker.execute("LOCK TABLE baios_outbox IN ACCESS EXCLUSIVE MODE")
+        failed = run_trace()
+        assert (failed.returncode, failed.stdout) == (1, "")
+        assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
+
+    recovered = run_trace()
+    assert (recovered.returncode, recovered.stderr) == (0, "")
+    assert json.loads(recovered.stdout) == [{
+        "message_id": pending.message_id, "processed": False,
+        "dead_letter": False, "attempt_count": 0,
+    }]
+    assert vars(writer.outbox_repository.get_by_id(pending.message_id)) == vars(pending)
 
 
 @pytest.mark.postgres

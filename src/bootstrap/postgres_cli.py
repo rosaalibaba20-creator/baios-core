@@ -92,7 +92,7 @@ def main():
         if args.command == "process-outbox":
             parser.exit(1, "Outbox processing failed: PostgreSQL unavailable or the operation failed.\n")
         code = "database_unavailable" if isinstance(error, OperationalError) else "database_operation_failed"
-        if args.command == "outbox-status" and isinstance(error, QueryCanceled):
+        if args.command in ("outbox-status", "outbox-trace") and isinstance(error, QueryCanceled):
             code = "database_operation_failed"
         parser.exit(1, json.dumps({"error": code}) + "\n")
 

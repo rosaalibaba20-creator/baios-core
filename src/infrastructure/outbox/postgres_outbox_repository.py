@@ -81,7 +81,11 @@ class PostgresOutboxRepository:
             return [_message_from_row(row) for row in cursor]
 
     def trace_request(self, request_id: UUID) -> list[dict]:
-        with self.session.cursor() as cursor:
+        # CLI diagnostics must not wait indefinitely on a concurrent table lock.
+        open_cursor = (
+            self.session.cursor if self.session.is_active() else self.session.connection.probe_cursor
+        )
+        with open_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT message_id, processed, dead_letter, attempt_count
