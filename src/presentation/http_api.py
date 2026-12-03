@@ -4,7 +4,7 @@ import logging
 import os
 from datetime import UTC, date, datetime
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, status
 from fastapi.concurrency import run_in_threadpool
@@ -22,6 +22,7 @@ from application.use_cases.recommend_contract_follow_up import (
     FollowUpReason,
     assess_contract_follow_up,
 )
+from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from bootstrap.container import Container
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
@@ -46,7 +47,9 @@ _POLICIES_PATH = "/v1/insurance/policies"
 _RENEWALS_PATH = "/v1/insurance/renewals"
 _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
+_TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{action}"
 _ROUTE_ACTIONS = {
+    _TENANT_PERMISSION_PATH: "tenant_authorize",
     MEMBERS_PATH: "club_enroll",
     LOOKUP_PATH: "club_lookup",
     REPORT_PATH: "club_report",
@@ -243,6 +246,11 @@ def create_app(
         if credentials is not None:
             identity = authenticate_token(credentials.credentials, identities)
             if identity is not None:
+                # Tenant-scoped identities must never reach legacy unscoped repositories.
+                route = request.scope.get("route")
+                if identity.tenant_context is not None and getattr(route, "path", None) != _TENANT_PERMISSION_PATH:
+                    record_access(request, identity, "forbidden")
+                    raise HTTPException(403, detail="tenant_access_denied")
                 return identity
 
         record_access(request, None, "unauthenticated")
@@ -251,6 +259,27 @@ def create_app(
             detail="authentication_required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    @app.get(_TENANT_PERMISSION_PATH, status_code=204)
+    def check_tenant_permission(
+        request: Request,
+        resource_tenant: UUID,
+        action: str,
+        actor: Annotated[SandboxIdentity, Depends(authenticate)],
+    ) -> None:
+        # The URL identifies the target; the actor's authority comes only from server configuration.
+        try:
+            authorize_tenant_action(
+                actor.tenant_context,
+                actor_kind=actor.actor_kind,
+                role=actor.role,
+                resource_tenant=resource_tenant,
+                action=action,
+            )
+        except PermissionError:
+            record_access(request, actor, "forbidden")
+            raise HTTPException(403, detail="tenant_access_denied") from None
+        record_access(request, actor, "allowed")
 
     def authorize_read(
         request: Request, actor: Annotated[SandboxIdentity, Depends(authenticate)]
