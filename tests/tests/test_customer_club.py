@@ -255,6 +255,49 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
     assert club_container.outbox_repository.get_unprocessed() == []
 
 
+def test_memory_recommendation_keeps_one_snapshot_when_a_write_lands_between_reads(monkeypatch):
+    from contextlib import contextmanager
+    from datetime import date
+
+    from application.use_cases.recommend_club_follow_up import recommend_club_follow_up
+
+    club = Container(backend="memory").customer_club
+    repo = club.repository
+    member = Member(uuid4(), "+989000000009", None, datetime.fromisoformat("2026-11-18T08:00:00+00:00"))
+    repo.insert_member(member)
+    repo.insert_activity(Activity(
+        uuid4(), member.member_id, "visit", datetime.fromisoformat("2026-11-20T08:00:00+00:00"),
+    ))
+    previous_activity = Activity(
+        uuid4(), member.member_id, "purchase", datetime.fromisoformat("2026-11-19T08:00:00+00:00"),
+    )
+    table = repo.store.table
+    snapshots = 0
+
+    @contextmanager
+    def table_with_write_after_snapshot(name):
+        nonlocal snapshots
+        with table(name) as rows:
+            yield rows
+        if name == "club_members":
+            snapshots += 1
+            if snapshots == 1:
+                assert repo.insert_activity(previous_activity)[0]
+
+    day = date(2026, 11, 20)
+    # Commit at the read boundary without thread sleeps or operating-system scheduling.
+    with monkeypatch.context() as patch:
+        patch.setattr(repo.store, "table", table_with_write_after_snapshot)
+        before = recommend_club_follow_up(club, day, day)
+    after = recommend_club_follow_up(club, day, day)
+
+    assert before.reason == "insufficient_activity"
+    assert (before.returning_members, before.previous_returning_members) == (0, 0)
+    assert snapshots == 1
+    assert after.reason == "no_decline_in_returning_members"
+    assert (after.returning_members, after.previous_returning_members) == (1, 0)
+
+
 @pytest.mark.postgres
 def test_owner_recommendation_uses_one_snapshot_during_concurrent_registration(postgres_url, monkeypatch):
     from contextlib import contextmanager
