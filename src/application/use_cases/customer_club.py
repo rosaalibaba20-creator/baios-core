@@ -87,6 +87,10 @@ class CustomerClub:
         return stored, event
 
     def history(self, member_id: UUID, *, limit: int, offset: int) -> list[Activity]:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid history limit")
+        if type(offset) is not int or not 0 <= offset <= 2147483647:
+            raise ValueError("Invalid history offset")
         if not self.repository.member_exists(member_id):
             raise MemberNotFound
         return self.repository.list_activities(member_id, limit=limit, offset=offset)
