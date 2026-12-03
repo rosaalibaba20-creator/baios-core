@@ -134,6 +134,25 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
             "ALTER TABLE baios_outbox ALTER COLUMN processed_at SET NOT NULL",
             id="outbox-required-processed-at",
         ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN processed DROP NOT NULL",
+            id="outbox-nullable-processed",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN dead_letter DROP NOT NULL",
+            id="outbox-nullable-dead-letter",
+        ),
+        # The pending index predicate also requires booleans. Drop the index only in this isolated fixture.
+        pytest.param(
+            "DROP INDEX baios_outbox_pending_idx; "
+            "ALTER TABLE baios_outbox ALTER COLUMN processed TYPE text USING processed::text",
+            id="outbox-processed-type",
+        ),
+        pytest.param(
+            "DROP INDEX baios_outbox_pending_idx; "
+            "ALTER TABLE baios_outbox ALTER COLUMN dead_letter TYPE text USING dead_letter::text",
+            id="outbox-dead-letter-type",
+        ),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param(
             "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey",
