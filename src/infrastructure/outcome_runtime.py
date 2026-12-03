@@ -49,3 +49,62 @@ class SandboxProjectionRuntime:
                 total+=self.store.p.consume(event)
             return total
         return self.core.unit_of_work.run(replay)
+
+
+    def reconcile(self):
+        """Read-only full comparison for all registered fixtures in one snapshot.
+
+        Includes Core activity rows, their Outbox messages, and every tenant
+        projection row. A pending event is a gap until projected, not coverage.
+        No identifiers or customer payloads are returned in the report.
+        """
+        def check():
+            with self.store.s.cursor() as c:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            self.store.gate("owner","reviewer")
+            with self.store.s.cursor() as c:
+                c.execute("""SELECT a.activity_id,a.member_id,a.kind,a.recorded_at
+                    FROM baios_club_activities a JOIN in05_fixture_member f
+                    ON f.member=a.member_id WHERE f.tenant=%s""",(self.store.tenant,))
+                core={str(x["activity_id"]):x for x in c.fetchall()}
+                c.execute("""SELECT message_id,payload,created_at,processed,dead_letter
+                    FROM baios_outbox o WHERE event_type='ClubActivityRecorded'
+                    AND (EXISTS (SELECT 1 FROM in05_fixture_member f
+                        WHERE f.tenant=%s AND f.member::text=o.payload->>'member_id')
+                        OR o.payload->>'activity_id'=ANY(%s::text[]))""",
+                    (self.store.tenant,list(core)))
+                events=c.fetchall()
+                c.execute("""SELECT activity_id,event_id,member_id,kind,occurred_at
+                    FROM in05_activity WHERE tenant_id=%s""",(self.store.tenant,))
+                projection={str(x["activity_id"]):x for x in c.fetchall()}
+            grouped={}
+            for event in events:
+                grouped.setdefault(event["payload"].get("activity_id"),[]).append(event)
+            missing=set(core)-set(projection)
+            extra=set(projection)-set(core)
+            unmatched=set(grouped)-set(core)
+            invalid=0
+            pending=0
+            for key, activity in core.items():
+                matches=grouped.get(key,[])
+                if len(matches)!=1:
+                    invalid+=1
+                    continue
+                event=matches[0]
+                expected={"activity_id":key,"member_id":str(activity["member_id"]),"kind":activity["kind"]}
+                if event["payload"]!=expected or event["created_at"]!=activity["recorded_at"]:
+                    invalid+=1
+                    continue
+                if not event["processed"] or event["dead_letter"]:
+                    pending+=1
+                row=projection.get(key)
+                if row and (row["event_id"]!=event["message_id"] or
+                    row["member_id"]!=activity["member_id"] or row["kind"]!=activity["kind"] or
+                    row["occurred_at"]!=activity["recorded_at"]):
+                    invalid+=1
+            complete=not (missing or extra or unmatched or invalid or pending)
+            return {"status":"MATCHED" if complete else "INCONCLUSIVE",
+                "core":len(core),"outbox":len(events),"projection":len(projection),
+                "missing":len(missing),"extra":len(extra),"unmatched_events":len(unmatched),
+                "invalid":invalid,"pending_or_dead_letter":pending}
+        return self.core.unit_of_work.run(check)

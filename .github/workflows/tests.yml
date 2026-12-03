@@ -73,6 +73,12 @@ jobs:
               raise SystemExit(f"PostgreSQL CI skipped {len(skipped)} test(s)")
           PY
 
+      - name: IN-05 synthetic backup restore evidence
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+          BAIOS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python -m pytest -q -s tests/tests/test_postgres_restore.py::test_in05_logical_restore_and_full_projection_reconciliation
+
       - name: Install Chromium browser test dependencies
         run: |
           npm install --ignore-scripts --no-save --no-package-lock --prefix "$RUNNER_TEMP/baios-browser" playwright@1.62.1
