@@ -174,3 +174,9 @@
 - Team main همچنان `27243e84d9f00fb7395a8eec103f3150a97fd94e` است. SHA قبلی Core `82e17e0881ef7a1d8114281f4f8babe7a77a6574` فقط سابقهٔ آزمون است؛ پنجرهٔ قدیمی شروع/تأیید نشد. هیچ استقرار یا امتیاز تازه فقط بر پایهٔ Merge اعلام نمی‌شود. بعد: احراز CI جدید، سپس بازبینی شواهد جدول ۱۴ مرحله‌ای و تعیین مقصد پایدار استقرار.
 
 - **CI پس از Merge موفق:** [Run 47107786137](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47107786137) روی `426268280d1406170c85a923c178be3befbde3fb` رویداد push؛ ۳۰۹ حافظه، ۲۱۷ PostgreSQL و ۱ Chromium = ۵۲۷ موفق، صفر ناموفق. محصول در main است؛ محیط هدف پایدار و امتیاز ۵۰٪ هنوز تأیید نشده‌اند. کاربر برای معرفی مقصد آماده، در صورت وجود، مطلع شد. پایش در همان تسک ادامه دارد.
+
+## ۲۰۲۶-۱۲-۰۳: ساخت محیط GitHub staging
+
+- پیش از تغییر هیچ Environment موجود نبود. بنا بر درخواست مالک، [Environment پایدار staging](https://github.com/rosaalibaba20-creator/baios-core/deployments/activity_log?environments_filter=staging) ایجاد شد. اجرای [47109566551](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47109566551) از شاخهٔ مستقل `mission50/github-staging` (کامیت ورک‌فلو `e7fb436731f878953ad8bbae79d77a2ef9b78990`) فقط به تغییر همان فایل وابسته است، نه cron. ثبت Deployment شمارهٔ `8256404818` در GitHub وضعیت `success` دارد.
+- Checkout روی Core main دقیق `426268280d1406170c85a923c178be3befbde3fb` پین بود. بسته ساخته و نصب شد. HTTP روی loopback، Readiness پیش از Migration ۵۰۳ و بعد ۲۰۰؛ سه مورد هدفمند بازیابی PostgreSQL و مسیر CSV/XLSX با Tenant مصنوعی موفق، صفر Skip. هیچ Secret محیطی، اطلاعات مشتری، تغییر main/Watchdog، فراخوانی SOL یا اعتبار جدید اضافه نشد.
+- **تفاوت:** Environment و تاریخچهٔ اجرا پایدارند؛ runner و PostgreSQL این اجرا موقت بودند. برای Staging همیشه‌روشن با URL عملیاتی، به میزبان FastAPI و PostgreSQL پایدار نیاز است. این اجرا نه استقرار پایلوت بود و نه شواهد Native Schedule ۲۴ساعته، بنابراین به‌تنهایی تحقق ۵۰٪ رسمی اعلام نمی‌شود.
