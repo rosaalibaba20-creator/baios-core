@@ -14,6 +14,8 @@ class OutcomeIdentityGateway:
         self.core=core
         self.identities=dict(identities)
         self.tenant=UUID(str(tenant))
+        if self.tenant.int == 0:
+            raise ValueError("Nonzero tenant required")
 
     def resolve(self, token):
         identity=authenticate_token(token,self.identities)
