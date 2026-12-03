@@ -3,6 +3,8 @@ name: BAIOS tests
 on:
   pull_request:
     branches: [main, lab/in05-outcome-integration, lab/in08-data-translator]
+    # Retargeting an existing PR edits its base instead of opening a new PR.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
