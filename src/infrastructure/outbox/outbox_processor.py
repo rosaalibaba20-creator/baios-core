@@ -43,10 +43,12 @@ class OutboxProcessor:
         return self.process_batch(limit=limit).delivered
 
     def process_batch(self, *, limit: int | None = None) -> BatchResult:
-        if limit is not None and limit <= 0:
+        if limit is not None and (type(limit) is not int or limit <= 0):
             raise ValueError("Outbox batch size must be positive")
         if self.unit_of_work is None:
-            messages = islice(self.repository.get_unprocessed(), limit)
+            eligible = (message for message in self.repository.get_unprocessed()
+                        if message.can_retry())
+            messages = islice(eligible, limit)
             message_ids = (message.message_id for message in messages)
         else:
             message_ids = self.repository.get_pending_ids(limit=limit)
