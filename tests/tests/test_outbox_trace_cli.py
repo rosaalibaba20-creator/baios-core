@@ -11,6 +11,8 @@ from application.commands.create_contract import CreateContractCommand
 from bootstrap.container import Container
 from bootstrap.postgres_cli import main
 from domains.contracts.events.contract_created import ContractCreated
+from infrastructure.outbox.outbox_message import OutboxMessage
+from infrastructure.outbox.postgres_outbox_repository import PostgresDeadLetterRepository
 from infrastructure.security.access_audit_repository import PostgresAccessAuditRepository
 from presentation.http_api import create_app
 
@@ -211,3 +213,51 @@ def test_audit_trace_summarizes_http_decisions_without_identity(
         captured = capsys.readouterr()
         assert captured.err == ""
         assert json.loads(captured.out) == expected
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_dead_letter_page_preserves_transaction_cursor_when_active(active):
+    outbox = MagicMock()
+    session = outbox.session
+    session.is_active.return_value = active
+    selected = session.cursor if active else session.connection.probe_cursor
+    other = session.connection.probe_cursor if active else session.cursor
+    cursor = selected.return_value.__enter__.return_value
+    cursor.fetchall.return_value = []
+
+    assert PostgresDeadLetterRepository(outbox).list_summaries(limit=2, offset=4) == []
+    selected.assert_called_once_with()
+    other.assert_not_called()
+    assert cursor.execute.call_args.args[1] == (2, 4)
+
+
+@pytest.mark.postgres
+def test_dead_letter_page_fails_on_table_lock_and_recovers(postgres_url, monkeypatch):
+    writer = Container(postgres_url)
+    monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
+    dead = OutboxMessage(str(uuid4()), "synthetic", {"synthetic": "redacted"}, max_attempts=1)
+    dead.record_attempt()
+    dead.record_failure("synthetic failure")
+    writer.outbox_repository.save(dead)
+
+    command = [sys.executable, "-m", "bootstrap.postgres_cli",
+               "outbox-dead-letters", "--limit", "1"]
+
+    def run_page():
+        return subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
+
+    with writer.database_provider.connection.connect() as blocker:
+        blocker.execute("LOCK TABLE baios_outbox IN ACCESS EXCLUSIVE MODE")
+        failed = run_page()
+        assert (failed.returncode, failed.stdout) == (1, "")
+        assert json.loads(failed.stderr) == {"error": "database_operation_failed"}
+
+    recovered = run_page()
+    assert (recovered.returncode, recovered.stderr) == (0, "")
+    assert json.loads(recovered.stdout) == [{
+        "message_id": dead.message_id,
+        "created_at": dead.created_at.isoformat(),
+        "attempt_count": 1,
+        "max_attempts": 1,
+    }]
+    assert vars(writer.outbox_repository.get_by_id(dead.message_id)) == vars(dead)

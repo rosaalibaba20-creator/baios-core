@@ -217,7 +217,9 @@ class PostgresDeadLetterRepository:
             return [_message_from_row(row) for row in cursor]
 
     def list_summaries(self, *, limit: int, offset: int):
-        with self.outbox_repository.session.cursor() as cursor:
+        session = self.outbox_repository.session
+        cursor_factory = session.cursor if session.is_active() else session.connection.probe_cursor
+        with cursor_factory() as cursor:
             cursor.execute(
                 """
                 SELECT message_id, created_at, attempt_count, max_attempts
