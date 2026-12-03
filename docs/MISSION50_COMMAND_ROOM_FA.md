@@ -1,0 +1,46 @@
+# اتاق فرمان BAIOS MISSION 50
+
+این دفتر ثبت افزایشی است. ردیف‌های قدیمی حذف یا بازنویسی نمی‌شوند؛ نتیجهٔ تازه با زمان و SHA جدید اضافه می‌شود.
+
+## ۲۰۲۶-۱۲-۰۳، شروع M50-B01
+
+مبنای آزمون استقلال: Core `82e17e0881ef7a1d8114281f4f8babe7a77a6574` و AI Team `27243e84d9f00fb7395a8eec103f3150a97fd94e`. هیچ‌یک تغییر نکردند. اجرای محصول و شواهد Watchdog جای اجرای `schedule` را نمی‌گیرند.
+
+امتیاز رسمی: ۴۱٫۱٪ (۵۷۵÷۱۴=۴۱٫۰۷٪)، هدف ۵۰٪. دادهٔ آزمایشی، CI یا Draft امتیاز رسمی را خودکار تغییر نمی‌دهند. خرید اعتبار و مصرف SOL جدید در این نوبت: صفر؛ هزینهٔ واقعی صورتحساب GitHub مشاهده نشده است.
+
+| مأموریت | وضعیت | وابستگی و معیار پذیرش |
+| --- | --- | --- |
+| M50-B01 | CI_RUNNING | CI روی رأس هر بسته و آماده‌بودن پوشش پایدار هدف‌های آزمایشگاهی. شاهد زنده روی هدف آزمایشگاهی بعد از انتشار لازم است، نه برای آمادگی Draft. |
+| M50-B02 | PLANNED | B01؛ هویت سمت سرور، Tenant Context و RBAC با Deny by Default در لایهٔ Application. |
+| M50-B03 | PLANNED | B02؛ PostgreSQL ایزوله برای دو Tenant، Repository/Outbox/Audit و Migration بازگشت‌پذیر. |
+| M50-B04 | PLANNED | B03؛ باشگاه مشتریان آزمایشی با رضایت، اختیار نقش، گزارش و Audit. |
+| M50-B05 | PLANNED | B04؛ گردش امن ورودی ساختگی تا Ledger/Outcome Contract با Rollback/Replay. |
+| M50-B06 | PLANNED | B05؛ بازیابی Outbox بدون حذف پیام یا اثر تکراری در سناریوهای آزموده‌شده. |
+| M50-B07 | PLANNED | B06؛ گردش کار پایدار از درخواست تا تأیید، اجرا و Audit، قابل بازیابی بعد از Restart. |
+| M50-B08 | PLANNED | B07؛ سناریوی سرتاسری ساختگی و آزمون جداسازی و مجوزها. |
+| M50-B09 | PLANNED | B08؛ ممیزی، محاسبهٔ مدل ۱۴ مرحله‌ای و گزارش هدف ۵۰٪. |
+
+### شواهد بازبینی‌شدهٔ CI پیش از تغییر جدید PR #145
+
+| PR | شاخهٔ فرزند | SHA فرزند | GitHub Actions | حافظه | PostgreSQL | Chromium | ناموفق |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| [#120](https://github.com/rosaalibaba20-creator/baios-core/pull/120) | `lab/in05-outcome-integration` | `60c68d61dc4250dee0be268b2912071c4e76d61d` | [46993885073](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/46993885073) | 169 | 192 | 1 | ۰ |
+| [#121](https://github.com/rosaalibaba20-creator/baios-core/pull/121) | `lab/in08-data-translator` | `12fe6d9c1a7b20824fb3d8fdd421d87ad7e39c91` | [46738904623](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/46738904623) | 173 | 135 | 1 | ۰ |
+| [#136](https://github.com/rosaalibaba20-creator/baios-core/pull/136) | `mission50/01-tenant-context` | `bd424b539070ac4d13e26d8889b39c0e13c59f1f` | [47069212543](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47069212543) | 177 | 130 | 1 | ۰ |
+| [#137](https://github.com/rosaalibaba20-creator/baios-core/pull/137) | `mission50/02-role-policy` | `a8ddeb80e0a28a6e9c8b89062208be96e0aa0391` | [47069377482](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47069377482) | 183 | 130 | 1 | ۰ |
+| [#138](https://github.com/rosaalibaba20-creator/baios-core/pull/138) | `mission50/03-tenant-isolation` | `2279dcf4b2c52a7654cfa6e0c69e98150c02cbc8` | [47069503353](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47069503353) | 176 | 130 | 1 | ۰ |
+| [#139](https://github.com/rosaalibaba20-creator/baios-core/pull/139) | `mission50/04-shared-kernel` | `7720fdbdedd807cd49856376d0f87b1416bcd2be` | [47069645084](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47069645084) | 176 | 130 | 1 | ۰ |
+| [#140](https://github.com/rosaalibaba20-creator/baios-core/pull/140) | `mission50/05-in05-security` | `c99acd7ca8bf8b0c4c00c233089cd4539d26a3de` | [47070965778](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070965778) | 172 | 192 | 1 | ۰ |
+| [#141](https://github.com/rosaalibaba20-creator/baios-core/pull/141) | `mission50/06-in08-security` | `b5e795bd8bc40a03354ce1788b181619314ec35b` | [47070980066](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070980066) | 179 | 135 | 1 | ۰ |
+| [#142](https://github.com/rosaalibaba20-creator/baios-core/pull/142) | `mission50/07-outbox-guard` | `4b8795b2a821d464dbec0d2517f9794d3bf35b69` | [47070110187](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070110187) | 180 | 130 | 1 | ۰ |
+| [#143](https://github.com/rosaalibaba20-creator/baios-core/pull/143) | `mission50/08-workflow-state` | `db8aacab902944b43cba4a809a30564b233a73c4` | [47070243875](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070243875) | 219 | 130 | 1 | ۰ |
+| [#144](https://github.com/rosaalibaba20-creator/baios-core/pull/144) | `mission50/09-club-history` | `280aac5cdc90f3890f319bd4ecb7046ebe4dbb70` | [47070425764](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070425764) | 178 | 130 | 1 | ۰ |
+| [#145](https://github.com/rosaalibaba20-creator/baios-core/pull/145) | `mission50/b01-stacked-ci` | `d7afe466a8165d2f6f1cc174b843f1689d171c0a` | [47070571752](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47070571752) | 168 | 130 | 1 | ۰ |
+
+هر سه مسیر CI در GitHub موفق بودند. #140 و #141 اکنون به `main` هدف گرفته‌اند و ردیف‌های بالا برای همان اجراهاست، نه شاهد روی شاخهٔ آزمایشگاهی.
+
+### checkpoint پوشش پایدار
+
+- Draft [PR #145](https://github.com/rosaalibaba20-creator/baios-core/pull/145) روی `36ae987e5008170536e202dc5d42ad076aa3be45` پوشش رویداد ویرایش و تغییر هدف را اضافه کرد. تست ساختاری YAML، سه هدف مجاز، نبود `pull_request_target`، ثابت‌ماندن jobها، مجوز فقط خواندن و `persist-credentials: false` را بررسی کرد.
+- مانع عملیاتی: پوشش جدید هنوز در `main` و شاخه‌های آزمایشگاهی مستقر نیست؛ این قفل آگاهانه حفظ شد. معیار پذیرش طراحی از فعال‌سازی عملیاتی جداست.
+- اقدام بعد: نتیجهٔ CI رأس جدید #145 را ثبت کنید، بازبینی طرح و محدودیت انتشار را مستند کنید و پس از احراز آمادگی B01 بدون تغییر main مأموریت B02 را در Draft آغاز کنید.
