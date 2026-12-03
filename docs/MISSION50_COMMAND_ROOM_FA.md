@@ -141,3 +141,10 @@
 - [Draft #152](https://github.com/rosaalibaba20-creator/baios-core/pull/152)، شاخهٔ `mission50/b08-end-to-end`، رأس `1fe9197d20898de142d58e2ba55fdc5e00f3e10d`. ۵۰۵ تست محلی با PostgreSQL 16.2 موفق؛ انتظار برای CI رأس دقیق. این مرحله همچنان IN_PROGRESS است، نه ACCEPTED.
 - رفع تعارض در `create_app`: هر دو گزینهٔ opt-in برای Outcome و Club حفظ شدند؛ هیچ مسیر به‌صورت پیش‌فرض فعال نشد. Scopeدار از Outcome تک‌سازمانی و مسیرهای قدیمی منع می‌شود؛ تست HTTP واقعی ۴۰۳ را ثبت کرد.
 - قدم نخست برای نوبت بعد: Draft #152 را ادامه بدهید. Gateway scoped باید عضو و فعالیت را با همان Tenant معتبر از Club بردارد؛ نگاشت را از body یا header قبول نکند و legacy را برای هویت Scoped باز نکند. پورت Scopeدار، فعالیت/رسید را در همان نشست PostgreSQL و Outbox مناسب ثبت کند. واردکردن Ledger، پردازش Outbox، Outcome و Workflow روی همان شناسهٔ کسب‌وکار در یک تست اجرا شوند. #148 و #151 نباید تغییر کنند و هیچ کپی عضو Legacy نسازید. B09 وابسته است.
+
+### B08: مسیر واقعی، در انتظار CI رأس جدید
+
+- CI checkpoint قبلی [47084754598](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47084754598): حافظه ۲۹۱، PostgreSQL ۲۱۴، Chromium ۱ موفق؛ این شاهد فقط برای ترکیب اولیه است.
+- [Draft #152](https://github.com/rosaalibaba20-creator/baios-core/pull/152) اکنون روی `1b8a8220e6065f0ed39b386b9b87f7426bda73de` است. در PostgreSQL 16.2 مجموعهٔ محلی ۵۰۶ آزمون موفق داشت؛ پس از پارامتری‌کردن، هر دو تکرار متمرکز مسیر CSV و XLSX نیز موفق بودند. [CI رأس فعلی 47087658622](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47087658622) در جریان است.
+- مسیر در همان Tenant: ثبت عضو از HTTP، رضایت مجزای ارزیابی، تحویل دفتر مالی، خرید معتبر با IN-05، تأیید Outbox اتمیک، Workflow با مالک مستقل و بازیابی پس از Restart، گزارش و Audit. قطع پس از نوشتن Projection rollback شد و تحویل مجدد بدون تکرار موفق بود. هویت کسب‌وکار دوم گزارش/خرید اول را نمی‌بیند؛ حالت legacy نمی‌تواند دادهٔ scoped را باز کند. هیچ عضو یا پیام Legacy ساخته نشد. استقرار و پوشش بیشتر از یک سازمان برای IN-05 ادعا نمی‌شود.
+- وضعیت **CI_RUNNING**؛ پس از بررسی نتیجهٔ هر شاخهٔ آزمون روی همین SHA، پذیرش B08 و سپس B09. درصد رسمی ۴۱٫۱٪؛ هیچ ادغام، هزینهٔ SOL یا تغییر main.
