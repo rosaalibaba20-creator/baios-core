@@ -36,6 +36,10 @@ class InMemoryCustomerClubRepository:
             )
         return entries[offset:offset + limit]
 
+    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+        result, = self.reports((starts_at, ends_at))
+        return result
+
     def reports(self, *periods: tuple[datetime, datetime]) -> list[ClubReport]:
         with self.store.table("club_members") as members, self.store.table("club_activities") as activities:
             earliest = {}
@@ -131,6 +135,10 @@ class PostgresCustomerClubRepository:
                 (member_id, limit, offset),
             )
             return [_activity_from_row(row) for row in cursor]
+
+    def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
+        result, = self.reports((starts_at, ends_at))
+        return result
 
     def reports(self, *periods: tuple[datetime, datetime]) -> list[ClubReport]:
         # Both periods must use the same PostgreSQL statement snapshot.

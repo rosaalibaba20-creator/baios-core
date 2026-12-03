@@ -255,6 +255,30 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
     assert club_container.outbox_repository.get_unprocessed() == []
 
 
+def test_single_period_repository_report_stays_compatible_with_multi_period(club_container):
+    from datetime import UTC, date, timedelta
+
+    club = club_container.customer_club
+    repo = club.repository
+    start = datetime(2026, 11, 19, 20, 30, tzinfo=UTC)
+    end = start + timedelta(days=1)
+    member = Member(uuid4(), "+989000000009", None, start - timedelta(seconds=1))
+
+    def seed():
+        repo.insert_member(member)
+        repo.insert_activity(Activity(uuid4(), member.member_id, "visit", start - timedelta(seconds=1)))
+        repo.insert_activity(Activity(uuid4(), member.member_id, "purchase", start))
+        repo.insert_activity(Activity(uuid4(), member.member_id, "visit", end))
+
+    club_container.unit_of_work.run(seed)
+    selected = repo.report(start, end)
+    before, again, after = repo.reports((start - timedelta(days=1), start), (start, end), (end, end + timedelta(days=1)))
+    assert selected == again == club.report(date(2026, 11, 20), date(2026, 11, 20))
+    assert (selected.new_members, selected.purchases, selected.visits, selected.returning_members) == (0, 1, 0, 1)
+    assert (before.new_members, before.visits, before.returning_members) == (1, 1, 0)
+    assert (after.new_members, after.visits, after.returning_members) == (0, 1, 1)
+
+
 def test_memory_recommendation_keeps_one_snapshot_when_a_write_lands_between_reads(monkeypatch):
     from contextlib import contextmanager
     from datetime import date
