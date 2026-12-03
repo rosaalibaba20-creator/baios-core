@@ -38,7 +38,7 @@ python -m bootstrap.postgres_cli outbox-status
 
 برای پیدا کردن شناسه، در همان محیط دستور
 `python -m bootstrap.postgres_cli outbox-dead-letters --limit 20 --offset 0`
-را اجرا کنید. خروجی JSON فقط شناسه، زمان ایجاد و شمار و سقف تلاش را دارد. ترتیب از قدیمی‌ترین پیام است.
+را اجرا کنید. خروجی JSON فقط شناسه، زمان ایجاد و شمار و سقف تلاش را دارد. ترتیب از قدیمی‌ترین پیام است. پیام‌هایی که هم پرچم Dead Letter و هم نشانهٔ تحویل دارند، فقط در شمارندهٔ `stalled` گزارش می‌شوند و در این فهرست جای نمی‌گیرند.
 
 خطاهای PostgreSQL در `init-db` و فرمان‌های بررسی یا بازصف Outbox با کد خروج ۱ و یک کد خطا در stderr گزارش می‌شوند. `database_not_configured` به تنظیم نشانی، `database_unavailable` به بررسی دسترسی، و `database_operation_failed` به بررسی schema یا عملیات نیاز دارد. جزئیات اتصال و خطای خام در خروجی قرار نمی‌گیرند.
 

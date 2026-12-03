@@ -221,7 +221,7 @@ class PostgresDeadLetterRepository:
                 """
                 SELECT message_id, created_at, attempt_count, max_attempts
                 FROM baios_outbox
-                WHERE dead_letter
+                WHERE dead_letter AND NOT processed AND processed_at IS NULL
                 ORDER BY created_at, message_id
                 LIMIT %s OFFSET %s
                 """,
