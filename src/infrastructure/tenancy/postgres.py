@@ -109,6 +109,16 @@ class PostgresTenantRepository:
                 (self._context.tenant_id, message_id, key.resource_id, event_type),
             )
 
+    def add_event_envelope(self, key, message_id, event_type, request_id, payload, created_at):
+        self._context.require_tenant(key.tenant_id)
+        with self._session.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO baios_tenant_outbox
+                       (tenant_id, message_id, resource_id, event_type, request_id, payload, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (self._context.tenant_id, message_id, key.resource_id, event_type, request_id, Jsonb(payload), created_at),
+            )
+
     def get_outbox_event(self, message_id: UUID) -> dict | None:
         with self._session.cursor() as cursor:
             cursor.execute(
