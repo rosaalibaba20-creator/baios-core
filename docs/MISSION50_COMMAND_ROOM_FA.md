@@ -58,3 +58,9 @@
 - [PR #146](https://github.com/rosaalibaba20-creator/baios-core/pull/146)، شاخهٔ `mission50/b02-auth-wiring`، رأس `71359d44e09d25fe0b3a67e23b351db12651ee05` و [CI 47073119265](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47073119265). وضعیت: CI_RUNNING.
 - آزمون محلی حافظه: ۱۹۸ موفق، صفر ناموفق، ۱۳۱ مورد PostgreSQL برای CI. در اجرای نخست آزمون باشگاه به اشتباه GET فرستاد و ۴۰۵ گرفت؛ روش تست با POST مطابق قرارداد اصلاح شد و کل حافظه سبز شد. هیچ سناریو حذف یا Skip نشد.
 - بازبینی: شناخت نقش و Tenant فقط از هویت معتبر سمت سرور، رأس تصمیم در Application، پاسخ ۴۰۳ یکسان برای درخواست خارج از Tenant یا نقش، ثبت Audit و ممنوعیت دسترسی هویت Tenantدار به مسیرهای دادهٔ بدون Scope. بدون تغییر main، Migration یا دادهٔ واقعی. این PR هنوز جداسازی ردیف‌های محصولِ B03 را تأمین نمی‌کند.
+
+## ۲۰۲۶-۱۲-۰۳، پذیرش B02 در Sandbox و شروع B03
+
+- **B02: ACCEPTED در مرز هویت و مجوز Sandbox.** [CI 47073119265](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47073119265) روی `71359d44e09d25fe0b3a67e23b351db12651ee05`: ۱۹۸ حافظه، ۱۳۱ PostgreSQL بدون Skip، یک Chromium؛ ۳۳۰ موفق، صفر ناموفق. Draft #146 با Core main قفل‌شده سازگار است. پذیرش شواهد به معنای ادغام، عرضه یا جداسازی فیزیکی ردیف‌ها نیست.
+- **B03: IN_PROGRESS.** مبنا B02 و کلید مرکب پیشنهادی در [#138](https://github.com/rosaalibaba20-creator/baios-core/pull/138). پیش از اتصال باشگاه، یک فضای PostgreSQL آزمایشی افزایشی، با کلید مرکب Tenant/منبع و بازیابی و rollback آزموده‌شده، بسازید. Repo فقط از TenantContext معتبر تغذیه شود؛ دو Tenant با شناسهٔ منبع یکسان باید داده‌های مستقل داشته باشند. جداسازی Outbox و Audit در همین مأموریت الزامی است؛ B04 قبل از احراز B03 شروع نشود. آزمون بدون دادهٔ واقعی و بدون تغییر main؛ شاخهٔ بعد `mission50/b03-postgres-isolation`.
+- امتیاز رسمی: ۴۱٫۱٪. انتشار، پایلوت، یا قابلیت عملیاتی روی main ادعا نشده است.
