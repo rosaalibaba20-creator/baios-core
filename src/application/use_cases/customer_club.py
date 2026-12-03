@@ -84,8 +84,16 @@ class CustomerClub:
         return self.repository.list_activities(member_id, limit=limit, offset=offset)
 
     def report(self, from_date: date, to_date: date) -> ClubReport:
-        if from_date > to_date or to_date == date.max:
-            raise ValueError("Invalid report dates")
-        starts_at = datetime.combine(from_date, time.min, tzinfo=_REPORT_TIME_ZONE)
-        ends_at = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=_REPORT_TIME_ZONE)
-        return self.repository.report(starts_at, ends_at)
+        return self.repository.report(*_report_bounds(from_date, to_date))
+
+    def reports(self, *periods: tuple[date, date]) -> list[ClubReport]:
+        bounds = [_report_bounds(*period) for period in periods]
+        return self.repository.reports(*bounds)
+
+
+def _report_bounds(from_date: date, to_date: date) -> tuple[datetime, datetime]:
+    if from_date > to_date or to_date == date.max:
+        raise ValueError("Invalid report dates")
+    starts_at = datetime.combine(from_date, time.min, tzinfo=_REPORT_TIME_ZONE)
+    ends_at = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=_REPORT_TIME_ZONE)
+    return starts_at, ends_at

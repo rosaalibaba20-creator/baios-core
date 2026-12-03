@@ -239,7 +239,7 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
         def report_unavailable(*_args):
             raise OperationalError("synthetic report failure")
 
-        monkeypatch.setattr(club_container.customer_club, "report", report_unavailable)
+        monkeypatch.setattr(club_container.customer_club, "reports", report_unavailable)
         failed = client.get(api, params=date_params, headers=owner)
         assert failed.status_code == 503
         assert failed.json() == {"detail": "database_unavailable"}
@@ -253,3 +253,112 @@ def test_owner_recommendation_compares_activity_and_audits_access(club_container
             "club_recommendation", decision, http_status,
         )
     assert club_container.outbox_repository.get_unprocessed() == []
+
+
+def test_single_period_repository_report_stays_compatible_with_multi_period(club_container):
+    from datetime import UTC, date, timedelta
+
+    club = club_container.customer_club
+    repo = club.repository
+    start = datetime(2026, 11, 19, 20, 30, tzinfo=UTC)
+    end = start + timedelta(days=1)
+    member = Member(uuid4(), "+989000000009", None, start - timedelta(seconds=1))
+
+    def seed():
+        repo.insert_member(member)
+        repo.insert_activity(Activity(uuid4(), member.member_id, "visit", start - timedelta(seconds=1)))
+        repo.insert_activity(Activity(uuid4(), member.member_id, "purchase", start))
+        repo.insert_activity(Activity(uuid4(), member.member_id, "visit", end))
+
+    club_container.unit_of_work.run(seed)
+    selected = repo.report(start, end)
+    before, again, after = repo.reports((start - timedelta(days=1), start), (start, end), (end, end + timedelta(days=1)))
+    assert selected == again == club.report(date(2026, 11, 20), date(2026, 11, 20))
+    assert (selected.new_members, selected.purchases, selected.visits, selected.returning_members) == (0, 1, 0, 1)
+    assert (before.new_members, before.visits, before.returning_members) == (1, 1, 0)
+    assert (after.new_members, after.visits, after.returning_members) == (0, 1, 1)
+
+
+def test_memory_recommendation_keeps_one_snapshot_when_a_write_lands_between_reads(monkeypatch):
+    from contextlib import contextmanager
+    from datetime import date
+
+    from application.use_cases.recommend_club_follow_up import recommend_club_follow_up
+
+    club = Container(backend="memory").customer_club
+    repo = club.repository
+    member = Member(uuid4(), "+989000000009", None, datetime.fromisoformat("2026-11-18T08:00:00+00:00"))
+    repo.insert_member(member)
+    repo.insert_activity(Activity(
+        uuid4(), member.member_id, "visit", datetime.fromisoformat("2026-11-20T08:00:00+00:00"),
+    ))
+    previous_activity = Activity(
+        uuid4(), member.member_id, "purchase", datetime.fromisoformat("2026-11-19T08:00:00+00:00"),
+    )
+    table = repo.store.table
+    snapshots = 0
+
+    @contextmanager
+    def table_with_write_after_snapshot(name):
+        nonlocal snapshots
+        with table(name) as rows:
+            yield rows
+        if name == "club_members":
+            snapshots += 1
+            if snapshots == 1:
+                assert repo.insert_activity(previous_activity)[0]
+
+    day = date(2026, 11, 20)
+    # Commit at the read boundary without thread sleeps or operating-system scheduling.
+    with monkeypatch.context() as patch:
+        patch.setattr(repo.store, "table", table_with_write_after_snapshot)
+        before = recommend_club_follow_up(club, day, day)
+    after = recommend_club_follow_up(club, day, day)
+
+    assert before.reason == "insufficient_activity"
+    assert (before.returning_members, before.previous_returning_members) == (0, 0)
+    assert snapshots == 1
+    assert after.reason == "no_decline_in_returning_members"
+    assert (after.returning_members, after.previous_returning_members) == (1, 0)
+
+
+@pytest.mark.postgres
+def test_owner_recommendation_uses_one_snapshot_during_concurrent_registration(postgres_url, monkeypatch):
+    from contextlib import contextmanager
+    from datetime import date
+
+    from application.use_cases.recommend_club_follow_up import recommend_club_follow_up
+
+    reader = Container(postgres_url)
+    writer = Container(postgres_url).customer_club.repository
+    member = Member(uuid4(), "+989000000009", None, datetime.fromisoformat("2026-11-18T08:00:00+00:00"))
+    writer.insert_member(member)
+    writer.insert_activity(Activity(
+        uuid4(), member.member_id, "visit", datetime.fromisoformat("2026-11-20T08:00:00+00:00"),
+    ))
+    previous_activity = Activity(
+        uuid4(), member.member_id, "purchase", datetime.fromisoformat("2026-11-19T08:00:00+00:00"),
+    )
+    session = reader.customer_club.repository.session
+    open_cursor = session.cursor
+    reads = 0
+
+    @contextmanager
+    def cursor_with_concurrent_commit():
+        nonlocal reads
+        with open_cursor() as cursor:
+            yield cursor
+        reads += 1
+        if reads == 1:
+            assert writer.insert_activity(previous_activity)[0]
+
+    day = date(2026, 11, 20)
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "cursor", cursor_with_concurrent_commit)
+        before = recommend_club_follow_up(reader.customer_club, day, day)
+    after = recommend_club_follow_up(reader.customer_club, day, day)
+
+    assert before.reason == "insufficient_activity"
+    assert reads == 1
+    assert (after.returning_members, after.previous_returning_members) == (1, 0)
+    assert after.reason == "no_decline_in_returning_members"

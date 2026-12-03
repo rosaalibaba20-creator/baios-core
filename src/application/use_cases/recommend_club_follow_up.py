@@ -30,8 +30,7 @@ def recommend_club_follow_up(
 
     previous_from = from_date - timedelta(days=days)
     previous_to = from_date - timedelta(days=1)
-    current = club.report(from_date, to_date)
-    previous = club.report(previous_from, previous_to)
+    current, previous = club.reports((from_date, to_date), (previous_from, previous_to))
     if current.purchases + current.visits == 0 or previous.purchases + previous.visits == 0:
         reason = "insufficient_activity"
     elif current.returning_members < previous.returning_members:
