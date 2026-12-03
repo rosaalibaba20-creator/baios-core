@@ -392,6 +392,17 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     recommendation_path = "/v1/customer-club/recommendation"
     report_dates = {"from_date": "2026-01-15", "to_date": "2026-01-15"}
     expected_report = dict(report_dates, new_members=0, purchases=0, visits=1, returning_members=1)
+    owner_only_paths = {report_path: "club_report", recommendation_path: "club_recommendation"}
+
+    def seller_denials(client):
+        requests = {}
+        for path, action in owner_only_paths.items():
+            denied = client.get(path, params=report_dates, headers=seller)
+            assert denied.status_code == 403
+            assert denied.json() == {"detail": "owner_permission_required"}
+            requests[action] = denied.headers["X-Request-ID"]
+        return requests
+
     expected_recommendation = dict(
         report_dates, previous_from_date="2026-01-14", previous_to_date="2026-01-14",
         returning_members=1, previous_returning_members=0, reason="no_decline_in_returning_members",
@@ -423,6 +434,7 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
         recommendation = client.get(recommendation_path, params=report_dates, headers=owner)
         assert recommendation.status_code == 200
         assert recommendation.json() == expected_recommendation
+        source_denials = seller_denials(client)
     recommendation_request = recommendation.headers["X-Request-ID"]
     pending, = source.outbox_repository.get_unprocessed()
 
@@ -443,8 +455,8 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
         recommendation = client.get(recommendation_path, params=report_dates, headers=owner)
         assert recommendation.status_code == 200
         assert recommendation.json() == expected_recommendation
-        for path in (report_path, recommendation_path):
-            assert client.get(path, params=report_dates, headers=seller).status_code == 403
+        target_denials = seller_denials(client)
+    assert len(set(source_denials.values()) | set(target_denials.values())) == 4
     # The backup must preserve delivery markers, not just hide already-delivered rows from the worker.
     assert target.processed_event_repository.get_all() == delivered_ids
     restored, = target.outbox_repository.get_unprocessed()
@@ -471,6 +483,13 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     assert json.loads(a1_audit.stdout) == {
         "action": "club_recommendation", "decision": "allowed", "http_status": 200,
     }
+    for denials in (source_denials, target_denials):
+        for action, request_id in denials.items():
+            decision = run_cli("audit-trace", "--request-id", request_id)
+            assert (decision.returncode, decision.stderr) == (0, "")
+            assert json.loads(decision.stdout) == {
+                "action": action, "decision": "forbidden", "http_status": None,
+            }
     trace = run_cli("outbox-trace", *trace_arguments)
     assert trace.returncode == 0
     assert json.loads(trace.stdout) == [{
