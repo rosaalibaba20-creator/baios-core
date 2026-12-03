@@ -215,6 +215,26 @@ def test_http_create_read_and_error_mapping(caplog):
     assert CONTRACT["contract_id"] not in caplog.text
 
 
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+@pytest.mark.parametrize("field", ["contract_id", "customer_id"])
+def test_http_rejects_blank_contract_identifiers_without_side_effects(backend, field, request):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    event_deliveries = []
+    container.bus.subscribe(ContractCreated, event_deliveries.append)
+    data = {**CONTRACT, field: " \t "}
+    with client_for(container) as client:
+        rejected = client.post("/v1/contracts", json=data, headers=WRITER)
+        assert rejected.status_code == 422
+        assert rejected.json() == {"detail": f"{field} must contain non-whitespace text."}
+    audit = container.repository_provider.access_audit_repository
+    decision = audit.get_by_request_id(UUID(rejected.headers["X-Request-ID"]))
+    assert (decision.action, decision.decision, decision.http_status) == ("create", "allowed", 422)
+    assert container.get_contract_use_case.execute(data["contract_id"]) is None
+    assert container.outbox_repository.get_unprocessed() == []
+    assert event_deliveries == []
+
+
 @pytest.mark.postgres
 def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monkeypatch, caplog):
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([USER, WRITING_SERVICE]))
