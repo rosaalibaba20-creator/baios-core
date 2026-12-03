@@ -64,3 +64,10 @@
 - **B02: ACCEPTED در مرز هویت و مجوز Sandbox.** [CI 47073119265](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47073119265) روی `71359d44e09d25fe0b3a67e23b351db12651ee05`: ۱۹۸ حافظه، ۱۳۱ PostgreSQL بدون Skip، یک Chromium؛ ۳۳۰ موفق، صفر ناموفق. Draft #146 با Core main قفل‌شده سازگار است. پذیرش شواهد به معنای ادغام، عرضه یا جداسازی فیزیکی ردیف‌ها نیست.
 - **B03: IN_PROGRESS.** مبنا B02 و کلید مرکب پیشنهادی در [#138](https://github.com/rosaalibaba20-creator/baios-core/pull/138). پیش از اتصال باشگاه، یک فضای PostgreSQL آزمایشی افزایشی، با کلید مرکب Tenant/منبع و بازیابی و rollback آزموده‌شده، بسازید. Repo فقط از TenantContext معتبر تغذیه شود؛ دو Tenant با شناسهٔ منبع یکسان باید داده‌های مستقل داشته باشند. جداسازی Outbox و Audit در همین مأموریت الزامی است؛ B04 قبل از احراز B03 شروع نشود. آزمون بدون دادهٔ واقعی و بدون تغییر main؛ شاخهٔ بعد `mission50/b03-postgres-isolation`.
 - امتیاز رسمی: ۴۱٫۱٪. انتشار، پایلوت، یا قابلیت عملیاتی روی main ادعا نشده است.
+
+### B03: Draft و CI جداسازی PostgreSQL
+
+- [PR #147](https://github.com/rosaalibaba20-creator/baios-core/pull/147)، `mission50/b03-postgres-isolation`، رأس `7daccc022b110733e05294e79af03b01668dc1bd` و [CI 47074082136](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47074082136). وضعیت: CI_RUNNING.
+- ۲۰۶ تست حافظه و سه آزمون متمرکز PostgreSQL 16.2 روی تغییرِ نهاییِ محلی موفق بودند. پیش از افزودن سناریوی آخر Rollback، مجموعهٔ کامل ۳۳۹ قبولی داشت. CI نتیجهٔ مجموعه روی SHA دقیق را ثبت می‌کند.
+- دو Tenant یک شناسهٔ منبع، رویداد و درخواست داشته‌اند؛ داده‌ها جدا خوانده شدند. دسترسی و تغییر خارج از Scope رد شد، FK ترکیبی Outbox به منبع خارجی اجازه نداد، بازگردانی schema خالی موفق و بازگردانی schema دارای داده رد شد. شکست ساختگی هر سه نوشتن منبع/Outbox/Audit را اتمیک Rollback کرد.
+- scope هنوز opt-in آزمایشگاهی است؛ Worker، مهاجرت دادهٔ موجود، و دسترسی مستقیم کاربران PostgreSQL با RLS در این Draft پوشش داده نشده‌اند. هیچ داده یا محیط واقعی تغییر نکرد. مرحلهٔ بعد پس از CI و بازبینی: B04 سناریوی واقعی باشگاه در Sandbox.
