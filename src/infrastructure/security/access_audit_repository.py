@@ -70,7 +70,10 @@ class PostgresAccessAuditRepository:
             )
 
     def get_by_request_id(self, request_id: UUID) -> AccessDecision | None:
-        with self.session.cursor() as cursor:
+        open_cursor = (
+            self.session.cursor if self.session.is_active() else self.session.connection.probe_cursor
+        )
+        with open_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT request_id, action, actor_role, decision, occurred_at,

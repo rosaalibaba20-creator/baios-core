@@ -81,7 +81,11 @@ class PostgresOutboxRepository:
             return [_message_from_row(row) for row in cursor]
 
     def trace_request(self, request_id: UUID) -> list[dict]:
-        with self.session.cursor() as cursor:
+        # CLI diagnostics must not wait indefinitely on a concurrent table lock.
+        open_cursor = (
+            self.session.cursor if self.session.is_active() else self.session.connection.probe_cursor
+        )
+        with open_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT message_id, processed, dead_letter, attempt_count
@@ -107,7 +111,9 @@ class PostgresOutboxRepository:
                 """
                 SELECT CASE
                     WHEN processed AND dead_letter THEN 'stalled'
+                    WHEN processed <> (processed_at IS NOT NULL) THEN 'stalled'
                     WHEN processed THEN 'processed'
+                    WHEN dead_letter AND (attempt_count < 0 OR attempt_count < max_attempts) THEN 'stalled'
                     WHEN dead_letter THEN 'dead_letter'
                     WHEN attempt_count < 0 OR attempt_count >= max_attempts THEN 'stalled'
                     WHEN attempt_count = 0 THEN 'pending'
@@ -130,7 +136,8 @@ class PostgresOutboxRepository:
             cursor.execute(
                 """
                 SELECT message_id FROM baios_outbox
-                WHERE NOT processed AND NOT dead_letter AND attempt_count < max_attempts
+                WHERE NOT processed AND NOT dead_letter AND processed_at IS NULL
+                    AND attempt_count < max_attempts
                     AND attempt_count >= 0
                 ORDER BY created_at, message_id
                 LIMIT %s
@@ -172,6 +179,7 @@ class PostgresOutboxRepository:
                 """
                 SELECT * FROM baios_outbox
                 WHERE message_id = %s AND NOT processed AND NOT dead_letter
+                    AND processed_at IS NULL
                     AND attempt_count >= 0 AND attempt_count < max_attempts
                 FOR UPDATE SKIP LOCKED
                 """,
@@ -213,12 +221,15 @@ class PostgresDeadLetterRepository:
             return [_message_from_row(row) for row in cursor]
 
     def list_summaries(self, *, limit: int, offset: int):
-        with self.outbox_repository.session.cursor() as cursor:
+        session = self.outbox_repository.session
+        cursor_factory = session.cursor if session.is_active() else session.connection.probe_cursor
+        with cursor_factory() as cursor:
             cursor.execute(
                 """
                 SELECT message_id, created_at, attempt_count, max_attempts
                 FROM baios_outbox
-                WHERE dead_letter
+                WHERE dead_letter AND NOT processed AND processed_at IS NULL
+                    AND attempt_count >= 0 AND attempt_count >= max_attempts
                 ORDER BY created_at, message_id
                 LIMIT %s OFFSET %s
                 """,

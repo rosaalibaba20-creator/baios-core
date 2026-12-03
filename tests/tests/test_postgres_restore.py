@@ -471,3 +471,124 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     assert json.loads(trace.stdout) == [{
         "message_id": pending.message_id, "processed": True, "dead_letter": False, "attempt_count": 1,
     }]
+
+
+def test_in05_logical_restore_and_full_projection_reconciliation(
+    backup_databases, tmp_path, monkeypatch,
+):
+    from datetime import timedelta
+    from hashlib import sha256
+    from time import monotonic
+    from infrastructure.outcome_projection import OutcomeProjection
+    from infrastructure.outcome_store import GovernedOutcomeStore
+    from infrastructure.outcome_runtime import SandboxProjectionRuntime
+    from infrastructure import outcome_store
+
+    monkeypatch.setenv("BAIOS_IN05_SYNTHETIC_ONLY","1")
+    source_url,target_url=backup_databases
+    source=Container(source_url)
+    migrate(source)
+    tenant,actor,experiment=uuid4(),uuid4(),uuid4()
+    def store_for(container):
+        return GovernedOutcomeStore(OutcomeProjection(container.database_provider.session,tenant),actor,"owner")
+    store=store_for(source)
+    run=source.unit_of_work.run
+    run(store.init)
+    anchor = datetime.now(UTC)
+    class Clock(datetime):
+        current = anchor - timedelta(days=2)
+        @classmethod
+        def now(cls,tz=None):
+            return cls.current if tz is None else cls.current.astimezone(tz)
+    monkeypatch.setattr(outcome_store,"datetime",Clock)
+    run(lambda:store.create(experiment,Clock.fromtimestamp((anchor-timedelta(days=1)).timestamp(),UTC),
+        Clock.fromtimestamp((anchor+timedelta(days=1)).timestamp(),UTC),"synthetic restore"))
+    members=[]
+    for n in range(4):
+        member=source.customer_club.enroll(f"091233338{n:02d}",None,consent=True,request_id=uuid4()).member_id
+        members.append(member)
+        run(lambda:store.register_synthetic_member(source,member,uuid4()))
+        run(lambda:store.consent(member,True))
+        run(lambda:store.assign(experiment,member,"T" if n<2 else "C"))
+    run(lambda:store.lock(experiment))
+    Clock.current = anchor
+    runtime=SandboxProjectionRuntime(source,store)
+    runtime.enable()
+    purchase,request=uuid4(),uuid4()
+    assert run(lambda:store.record_financial_purchase(source,members[0],purchase,uuid4(),100,60,request))
+    assert run(lambda:store.refund(purchase,uuid4(),10,5))
+    source.outbox_processor.process_pending()
+    runtime.disable()
+    missed=uuid4()
+    source.customer_club.record_activity(members[2],uuid4(),"visit",request_id=missed)
+    source.outbox_processor.process_pending()
+    runtime.enable()
+    gap=runtime.reconcile()
+    assert gap["status"]=="INCONCLUSIVE" and gap["missing"]==1
+    message_id=source.outbox_repository.trace_request(missed)[0]["message_id"]
+    assert runtime.replay_processed([message_id])==1
+    assert runtime.replay_processed([message_id])==0
+    baseline=runtime.reconcile()
+    assert baseline=={"status":"MATCHED","core":2,"outbox":2,"projection":2,
+        "missing":0,"extra":0,"unmatched_events":0,"invalid":0,"pending_or_dead_letter":0}
+    # Detect a payload mismatch even though the row counts remain equal.
+    def corrupt(kind):
+        with store.s.cursor() as c:
+            c.execute("UPDATE in05_activity SET kind=%s WHERE tenant_id=%s AND activity_id=%s",
+                (kind,tenant,purchase))
+    run(lambda:corrupt("visit"))
+    assert runtime.reconcile()["invalid"]==1
+    run(lambda:corrupt("purchase"))
+    assert runtime.reconcile()==baseline
+    reviewer=GovernedOutcomeStore(OutcomeProjection(source.database_provider.session,tenant),uuid4(),"reviewer")
+    ref=uuid4()
+    run(lambda:store.register_synthetic_evidence(experiment,ref,costs_complete=True))
+    run(lambda:reviewer.attest(experiment,ref))
+    result=run(lambda:store.evaluate(experiment))
+    assert result["incremental_net"]==35
+    pending=uuid4()
+    source.customer_club.record_activity(members[1],uuid4(),"visit",request_id=pending)
+    pending_id=source.outbox_repository.trace_request(pending)[0]["message_id"]
+    assert runtime.reconcile()["missing"]==1
+    assert runtime.reconcile()["pending_or_dead_letter"]==1
+    def snapshot(container):
+        tables=("in05_schema_migration","in05_single_organization","in05_fixture_member",
+            "in05_experiment","in05_assignment","in05_consent","in05_consent_audit",
+            "in05_consent_proof","in05_activity","in05_purchase","in05_refund",
+            "in05_cost","in05_evidence","in05_sandbox_evidence","in05_operation_audit",
+            "in05_http_receipt","in05_action","baios_club_members","baios_club_activities",
+            "baios_outbox","baios_processed_events","baios_access_audit","baios_schema_migrations")
+        with container.database_provider.session.cursor() as c:
+            return {table:read_table(c,table) for table in tables}
+    def read_table(cursor,table):
+        cursor.execute(sql.SQL("SELECT to_jsonb(t)::text AS row FROM {} t ORDER BY 1").format(sql.Identifier(table)))
+        return [r["row"] for r in cursor.fetchall()]
+    origin=snapshot(source)
+    archive=tmp_path/"in05-synthetic.dump"
+    with psycopg.connect(target_url) as conn:
+        assert conn.execute("SELECT to_regclass('in05_activity')").fetchone()==(None,)
+    started=monotonic()
+    restore_database(source_url,target_url,archive)
+    elapsed=monotonic()-started
+    digest=sha256(archive.read_bytes()).hexdigest()
+    target=Container(target_url)
+    recovered=store_for(target)
+    assert snapshot(target)==origin
+    target.unit_of_work.run(recovered.init)
+    assert snapshot(target)==origin
+    recovery=SandboxProjectionRuntime(target,recovered)
+    recovery.enable()
+    assert recovery.reconcile()==runtime.reconcile()
+    assert target.unit_of_work.run(lambda:recovered.evaluate(experiment))==result
+    assert target.outbox_processor.process_pending()==1
+    assert target.outbox_processor.process_pending()==0
+    final=recovery.reconcile()
+    assert final==dict(baseline,core=3,outbox=3,projection=3)
+    assert target.outbox_repository.get_by_id(pending_id).processed
+    assert not source.outbox_repository.get_by_id(pending_id).processed
+    assert target.unit_of_work.run(lambda:recovered.evaluate(experiment))["status"]=="INCONCLUSIVE"
+    print("IN05_RESTORE_EVIDENCE "+json.dumps({"archive_sha256":digest,
+        "archive_bytes":archive.stat().st_size,"dump_restore_seconds":round(elapsed,3),
+        "matched_tables":len(origin),"before_restore":baseline,"after_recovery":final,
+        "gap_detected":True,"tamper_detected":True,"net_before_restore":35,
+        "pending_processed_once":True,"source_unchanged":True},sort_keys=True))

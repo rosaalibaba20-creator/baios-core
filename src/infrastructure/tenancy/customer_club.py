@@ -1,0 +1,177 @@
+"""PostgreSQL backing for the opt-in tenant Customer Club Sandbox."""
+
+from datetime import UTC
+from uuid import UUID
+
+from domains.customer_club.membership import Member
+from domains.customer_club.report import ClubReport
+from infrastructure.repositories.customer_club_repository import _activity_from_row
+from infrastructure.tenancy.postgres import PostgresTenantRepository
+from shared.tenant_resource_scope import TenantResourceKey
+
+
+_SCHEMA = (
+    """
+    CREATE TABLE baios_tenant_club_members (
+        tenant_id uuid NOT NULL,
+        member_id uuid NOT NULL,
+        mobile text NOT NULL CHECK (mobile ~ '^[+]989[0-9]{9}$'),
+        first_name text,
+        joined_at timestamptz NOT NULL,
+        PRIMARY KEY (tenant_id, member_id),
+        UNIQUE (tenant_id, mobile)
+    )
+    """,
+    """
+    CREATE TABLE baios_tenant_club_activities (
+        tenant_id uuid NOT NULL,
+        activity_id uuid NOT NULL,
+        member_id uuid NOT NULL,
+        kind text NOT NULL CHECK (kind IN ('purchase', 'visit')),
+        recorded_at timestamptz NOT NULL,
+        PRIMARY KEY (tenant_id, activity_id),
+        FOREIGN KEY (tenant_id, member_id)
+            REFERENCES baios_tenant_club_members (tenant_id, member_id)
+    )
+    """,
+    """
+    CREATE INDEX baios_tenant_club_history_idx
+        ON baios_tenant_club_activities (tenant_id, member_id, recorded_at DESC, activity_id DESC)
+    """,
+    """
+    CREATE INDEX baios_tenant_club_reporting_idx
+        ON baios_tenant_club_activities (tenant_id, recorded_at)
+    """,
+    """
+    ALTER TABLE baios_tenant_outbox
+        ADD COLUMN request_id uuid,
+        ADD COLUMN payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN created_at timestamptz
+    """,
+)
+
+
+def create_tenant_club_schema(session):
+    if not session.is_active():
+        raise RuntimeError("Tenant Club migrations require an active transaction")
+    with session.cursor() as cursor:
+        for statement in _SCHEMA:
+            cursor.execute(statement)
+
+
+class PostgresTenantClubRepository:
+    def __init__(self, session, context):
+        self.session = session
+        self.scope = PostgresTenantRepository(session, context)
+        self.tenant_id = context.tenant_id
+
+    def insert_member(self, member):
+        if not self.session.is_active():
+            raise RuntimeError("Tenant enrollment requires an active transaction")
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_tenant_club_members (tenant_id, member_id, mobile, first_name, joined_at)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (tenant_id, mobile) DO NOTHING
+                """,
+                (self.tenant_id, member.member_id, member.mobile, member.first_name, member.joined_at),
+            )
+            if cursor.rowcount:
+                self.scope.insert_resource(TenantResourceKey(self.tenant_id, member.member_id), {"kind": "club_member"})
+                return member
+        return self.get_by_mobile(member.mobile)
+
+    def get_by_mobile(self, mobile):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT member_id, mobile, first_name, joined_at
+                FROM baios_tenant_club_members WHERE tenant_id = %s AND mobile = %s
+                """,
+                (self.tenant_id, mobile),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        row["joined_at"] = row["joined_at"].astimezone(UTC)
+        return Member(**row)
+
+    def member_exists(self, member_id):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM baios_tenant_club_members WHERE tenant_id = %s AND member_id = %s",
+                (self.tenant_id, member_id),
+            )
+            return cursor.fetchone() is not None
+
+    def insert_activity(self, activity):
+        if not self.session.is_active():
+            raise RuntimeError("Tenant activity requires an active transaction")
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_tenant_club_activities (tenant_id, activity_id, member_id, kind, recorded_at)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (tenant_id, activity_id) DO NOTHING
+                """,
+                (self.tenant_id, activity.activity_id, activity.member_id, activity.kind, activity.recorded_at),
+            )
+            if cursor.rowcount:
+                return True, activity
+            cursor.execute(
+                """
+                SELECT activity_id, member_id, kind, recorded_at
+                FROM baios_tenant_club_activities WHERE tenant_id = %s AND activity_id = %s
+                """,
+                (self.tenant_id, activity.activity_id),
+            )
+            return False, _activity_from_row(cursor.fetchone())
+
+    def list_activities(self, member_id, *, limit, offset):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT activity_id, member_id, kind, recorded_at
+                FROM baios_tenant_club_activities WHERE tenant_id = %s AND member_id = %s
+                ORDER BY recorded_at DESC, activity_id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (self.tenant_id, member_id, limit, offset),
+            )
+            return [_activity_from_row(row) for row in cursor]
+
+
+    def report(self, starts_at, ends_at):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT count(*) FROM baios_tenant_club_members
+                     WHERE tenant_id = %(tenant)s AND joined_at >= %(start)s AND joined_at < %(end)s) AS new_members,
+                    count(*) FILTER (WHERE activity.kind = 'purchase') AS purchases,
+                    count(*) FILTER (WHERE activity.kind = 'visit') AS visits,
+                    count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
+                        SELECT 1 FROM baios_tenant_club_activities AS earlier
+                        WHERE earlier.tenant_id = activity.tenant_id AND earlier.member_id = activity.member_id
+                          AND earlier.recorded_at < activity.recorded_at
+                    )) AS returning_members
+                FROM baios_tenant_club_activities AS activity
+                WHERE activity.tenant_id = %(tenant)s AND activity.recorded_at >= %(start)s
+                  AND activity.recorded_at < %(end)s
+                """,
+                {"tenant": self.tenant_id, "start": starts_at, "end": ends_at},
+            )
+            return ClubReport(**cursor.fetchone())
+
+
+class TenantClubOutbox:
+    def __init__(self, scope, tenant_id):
+        self.scope = scope
+        self.tenant_id = tenant_id
+
+    def save(self, message):
+        self.scope.add_event_envelope(
+            TenantResourceKey(self.tenant_id, UUID(message.payload["member_id"])),
+            UUID(message.message_id), message.event_type, message.request_id, message.payload, message.created_at,
+        )

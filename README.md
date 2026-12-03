@@ -38,7 +38,7 @@ python -m bootstrap.postgres_cli outbox-status
 
 برای پیدا کردن شناسه، در همان محیط دستور
 `python -m bootstrap.postgres_cli outbox-dead-letters --limit 20 --offset 0`
-را اجرا کنید. خروجی JSON فقط شناسه، زمان ایجاد و شمار و سقف تلاش را دارد. ترتیب از قدیمی‌ترین پیام است.
+را اجرا کنید. خروجی JSON فقط شناسه، زمان ایجاد و شمار و سقف تلاش را دارد. ترتیب از قدیمی‌ترین پیام است. پیام‌هایی که هم پرچم Dead Letter و هم نشانهٔ تحویل دارند، فقط در شمارندهٔ `stalled` گزارش می‌شوند و در این فهرست جای نمی‌گیرند.
 
 خطاهای PostgreSQL در `init-db` و فرمان‌های بررسی یا بازصف Outbox با کد خروج ۱ و یک کد خطا در stderr گزارش می‌شوند. `database_not_configured` به تنظیم نشانی، `database_unavailable` به بررسی دسترسی، و `database_operation_failed` به بررسی schema یا عملیات نیاز دارد. جزئیات اتصال و خطای خام در خروجی قرار نمی‌گیرند.
 
@@ -135,7 +135,7 @@ python -m pytest -q -m postgres tests/tests/test_postgres_restore.py -k failed_l
 `python -m bootstrap.postgres_cli outbox-trace --request-id <uuid>`
 استفاده کنید. خروجی فقط شناسهٔ پیام، وضعیت پردازش، وضعیت Dead Letter و شمار تلاش‌ها را دارد. درخواست بدون رویداد متناظر، آرایهٔ خالی برمی‌گرداند.
 
-با دسترسی محلی به PostgreSQL، برای دیدن نتیجهٔ Audit از روی همان شناسهٔ پاسخ، فرمان `python -m bootstrap.postgres_cli audit-trace --request-id <uuid>` را اجرا کنید. خروجی فقط `action`، `decision` و `http_status` را دارد. برای شناسهٔ ثبت‌نشده خروجی `null` است. تصمیم‌های ردشده کد HTTP ذخیره‌شده ندارند و مقدار `http_status` آن‌ها `null` است.
+با دسترسی محلی به PostgreSQL، برای دیدن نتیجهٔ Audit از روی همان شناسهٔ پاسخ، فرمان `python -m bootstrap.postgres_cli audit-trace --request-id <uuid>` را اجرا کنید. خروجی فقط `action`، `decision` و `http_status` را دارد. برای شناسهٔ ثبت‌نشده خروجی `null` است. تصمیم‌های ردشده کد HTTP ذخیره‌شده ندارند و مقدار `http_status` آن‌ها `null` است. فرمان مستقل از اتصال فقط‌خواندنی با مهلت دوثانیه‌ای پرس‌وجو استفاده می‌کند و پس از رفع قفل، همان شناسه دوباره قابل بررسی است.
 
 ### باشگاه مشتریان آزمایشی
 

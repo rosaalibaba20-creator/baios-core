@@ -139,3 +139,29 @@ def test_outbox_processor_ignores_processed_messages():
         dispatcher.events
     ) == 0
     # هیچ Event جدیدی نباید منتشر شود
+
+
+def test_limited_memory_batch_uses_slots_only_for_retryable_messages():
+    repository = InMemoryOutboxRepository()
+    dispatcher = SpyDispatcher()
+    processor = OutboxProcessor(repository, dispatcher)
+    payload = {"contract_id": "synthetic-batch-contract"}
+
+    stamped = OutboxMessage("synthetic-stamped", "ContractCreated", payload)
+    stamped.processed_at = stamped.created_at
+    exhausted = OutboxMessage("synthetic-exhausted", "ContractCreated", payload)
+    exhausted.attempt_count = exhausted.max_attempts
+    dead_letter = OutboxMessage("synthetic-dead-letter", "ContractCreated", payload)
+    dead_letter.dead_letter = True
+    ineligible = (stamped, exhausted, dead_letter)
+    before = {message.message_id: vars(message).copy() for message in ineligible}
+    healthy = OutboxMessage("synthetic-healthy", "ContractCreated", payload)
+    for message in (*ineligible, healthy):
+        repository.save(message)
+
+    batch = processor.process_batch(limit=1)
+
+    assert (batch.selected, batch.delivered, batch.not_delivered) == (1, 1, 0)
+    assert [event.event_id for event in dispatcher.events] == [healthy.message_id]
+    assert all(vars(repository.get_by_id(message_id)) == snapshot
+               for message_id, snapshot in before.items())

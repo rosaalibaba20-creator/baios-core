@@ -3,13 +3,14 @@ from itertools import islice
 from threading import RLock
 
 from domains.contracts.events.contract_created import ContractCreated
+from domains.import_events import SyntheticImportRecorded
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
 
 
 _EVENT_TYPES = {
     event.event_type: event for event in (
-        ContractCreated, RenewalFollowUpRecorded, ClubMemberEnrolled, ClubActivityRecorded,
+        ContractCreated, RenewalFollowUpRecorded, ClubMemberEnrolled, ClubActivityRecorded, SyntheticImportRecorded,
     )
 }
 
@@ -42,10 +43,12 @@ class OutboxProcessor:
         return self.process_batch(limit=limit).delivered
 
     def process_batch(self, *, limit: int | None = None) -> BatchResult:
-        if limit is not None and limit <= 0:
+        if limit is not None and (type(limit) is not int or limit <= 0):
             raise ValueError("Outbox batch size must be positive")
         if self.unit_of_work is None:
-            messages = islice(self.repository.get_unprocessed(), limit)
+            eligible = (message for message in self.repository.get_unprocessed()
+                        if message.can_retry())
+            messages = islice(eligible, limit)
             message_ids = (message.message_id for message in messages)
         else:
             message_ids = self.repository.get_pending_ids(limit=limit)
