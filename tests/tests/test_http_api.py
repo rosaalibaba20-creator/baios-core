@@ -235,6 +235,38 @@ def test_http_rejects_blank_contract_identifiers_without_side_effects(backend, f
     assert event_deliveries == []
 
 
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def test_identifier_validation_keeps_exact_keys_and_old_records_readable(backend, request):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    deliveries = []
+    container.bus.subscribe(ContractCreated, deliveries.append)
+    legacy = {**CONTRACT, "contract_id": "  ", "customer_id": " "}
+    row = Contract(legacy["title"], legacy["start_date"], legacy["end_date"], legacy["customer_id"])
+    row.id = legacy["contract_id"]
+    container.contract_repository.save(row)
+    current = {**CONTRACT, "contract_id": " C/HTTP ", "customer_id": " CU-TEST "}
+
+    with client_for(container) as client:
+        read_legacy = client.get("/v1/contracts", params={"contract_id": legacy["contract_id"]}, headers=READER)
+        assert read_legacy.status_code == 200
+        assert read_legacy.json() == legacy
+        for response in (
+            client.post("/v1/contracts", json=current, headers=WRITER),
+            client.post("/v1/contracts", json=current, headers=WRITER),
+            client.get("/v1/contracts", params={"contract_id": current["contract_id"]}, headers=READER),
+        ):
+            assert response.status_code == 200
+            assert response.json() == current
+        assert client.get("/v1/contracts", params=LOOKUP, headers=READER).status_code == 404
+
+    if backend == "postgres":
+        event, = container.outbox_repository.get_unprocessed()
+        assert event.payload == {"contract_id": current["contract_id"]}
+    else:
+        assert [event.contract_id for event in deliveries] == [current["contract_id"]]
+
+
 @pytest.mark.postgres
 def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monkeypatch, caplog):
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([USER, WRITING_SERVICE]))
