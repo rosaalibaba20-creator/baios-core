@@ -166,3 +166,9 @@
 
 - [نامزد دقیق](https://github.com/rosaalibaba20-creator/baios-core/tree/mission50/staging-candidate) در محیط ابری ایزوله از wheel نصب و با PostgreSQL 16.2 واقعاً اجرا شد. Readiness پس از Migration و Restore از ۵۰۳ به ۲۰۰ رسید. جداسازی نقش و Tenant، گزارش پس از Restore، Audit و رکوردهای Outbox تأیید شدند؛ Worker در دو دور به‌ترتیب ۱ و ۰ پیام تحویل داد.
 - [نتیجه و رادار ۱۴ مرحله‌ای](MISSION50_STAGING_AND_RADAR_FA.md). رسمی ۴۱٫۱٪، نه ۵۰٪؛ GitHub Environment/Deployment موجود قابل مشاهده نبود و Native روی نسخهٔ مبنا هنوز مشاهده نشد. Main دو مخزن و آزمون استقلال تغییر نکردند.
+
+## ۲۰۲۶-۱۲-۰۳، ۱۶:۰۹:۳۰ تهران: ادغام یک‌باره با مجوز صریح مالک
+
+- مالک فقط برای ادغام [#153](https://github.com/rosaalibaba20-creator/baios-core/pull/153) در Core main پیش از شروع استقلال ۲۴ساعته موافقت کرد؛ این استثنا به ادغام بعدی، استقرار عملیاتی، تغییر Watchdog یا برنامهٔ بومی سرایت نمی‌کند.
+- GitHub ادغام را در ۱۲:۳۹:۳۰ UTC تأیید کرد. main اکنون `426268280d1406170c85a923c178be3befbde3fb` است؛ Git tree `e9b7a504900faa912ba046c86f216cb5bfdc74a5` دقیقاً با رأس دارای ۵۲۷ تست و [نامزد بازیابی‌شده](https://github.com/rosaalibaba20-creator/baios-core/tree/mission50/staging-candidate) برابر است. [CI رویداد push روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47107786137) در جریان است. ادغام از نوع یک‌باره است، نه فعال‌کردن auto-merge.
+- Team main همچنان `27243e84d9f00fb7395a8eec103f3150a97fd94e` است. SHA قبلی Core `82e17e0881ef7a1d8114281f4f8babe7a77a6574` فقط سابقهٔ آزمون است؛ پنجرهٔ قدیمی شروع/تأیید نشد. هیچ استقرار یا امتیاز تازه فقط بر پایهٔ Merge اعلام نمی‌شود. بعد: احراز CI جدید، سپس بازبینی شواهد جدول ۱۴ مرحله‌ای و تعیین مقصد پایدار استقرار.
