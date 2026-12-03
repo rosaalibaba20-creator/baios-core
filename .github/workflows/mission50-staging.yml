@@ -1,0 +1,80 @@
+name: BAIOS staging verification
+
+on:
+  push:
+    branches: [mission50/github-staging]
+    paths: ['.github/workflows/mission50-staging.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: Verify installed Core in staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: staging
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: baios_test
+          POSTGRES_PASSWORD: baios_test
+          POSTGRES_DB: baios_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U baios_test -d baios_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 426268280d1406170c85a923c178be3befbde3fb
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Build and install the exact release wheel
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '426268280d1406170c85a923c178be3befbde3fb'
+          python -m pip wheel --no-deps . --wheel-dir "$RUNNER_TEMP/baios-wheel"
+          sha256sum "$RUNNER_TEMP"/baios-wheel/*.whl
+          python -m pip install "$RUNNER_TEMP"/baios-wheel/*.whl -r requirements.txt
+          python -c 'import presentation.http_api as api; assert "site-packages" in api.__file__'
+      - name: Exercise the live loopback HTTP service on the installed wheel
+        env:
+          BAIOS_DATABASE_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+        run: |
+          set -euo pipefail
+          export BAIOS_SANDBOX_READ_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export BAIOS_SANDBOX_WRITE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          python -m uvicorn presentation.http_api:create_app --factory --host 127.0.0.1 --port 51807 --no-access-log &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:51807/health/live >/dev/null; then break; fi
+            sleep 1
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:51807/health/ready)" = 503
+          python -m bootstrap.postgres_cli init-db
+          python -m bootstrap.postgres_cli init-db
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:51807/health/ready)" = 200
+          printf 'Installed Core: Readiness 503 before migration, 200 after migration.\n'
+      - name: Verify PostgreSQL restore and the scoped synthetic journey
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+          BAIOS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python -m pytest -q -o pythonpath= -m postgres \
+            tests/tests/test_mission50_synthetic_journey.py \
+            tests/tests/test_postgres_restore.py -k 'synthetic_tenant_journey or customer_club_restore' \
+            --junitxml=staging.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+          cases = ElementTree.parse("staging.xml").findall(".//testcase")
+          assert len(cases) == 3, f"Expected 3 staging cases, found {len(cases)}"
+          assert not any(case.find("skipped") is not None for case in cases)
+          PY
