@@ -128,6 +128,20 @@ class PostgresTenantClubRepository:
             )
             return False, _activity_from_row(cursor.fetchone())
 
+    def list_activities(self, member_id, *, limit, offset):
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT activity_id, member_id, kind, recorded_at
+                FROM baios_tenant_club_activities WHERE tenant_id = %s AND member_id = %s
+                ORDER BY recorded_at DESC, activity_id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (self.tenant_id, member_id, limit, offset),
+            )
+            return [_activity_from_row(row) for row in cursor]
+
+
     def report(self, starts_at, ends_at):
         with self.session.cursor() as cursor:
             cursor.execute(

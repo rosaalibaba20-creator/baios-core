@@ -49,6 +49,9 @@ class SyntheticImportStore:
         self.core=core
         self.session=core.database_provider.session
         self.tenant=UUID(str(tenant))
+        scope=getattr(core,"outcome_scope",None)
+        if scope is not None:
+            scope.require_tenant(self.tenant)
 
     def active(self):
         if not self.session.is_active():

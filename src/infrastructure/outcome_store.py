@@ -201,6 +201,9 @@ class GovernedOutcomeStore(OutcomeStore):
         super().__init__(projection,actor,role)
         self.p.require_registered_fixture=True
 
+    def _scope_mode(self):
+        return "tenant_club" if getattr(self, "_outcome_scope", None) is not None else "legacy"
+
     def init(self):
         self._initializing=True
         try:
@@ -210,10 +213,16 @@ class GovernedOutcomeStore(OutcomeStore):
         with self.s.cursor() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS in05_single_organization (
                 singleton boolean PRIMARY KEY CHECK(singleton), tenant uuid NOT NULL)""")
-            c.execute("INSERT INTO in05_single_organization VALUES (true,%s) ON CONFLICT DO NOTHING",(self.tenant,))
-            c.execute("SELECT tenant FROM in05_single_organization WHERE singleton=true")
-            if c.fetchone()["tenant"]!=self.tenant:
+            c.execute("""ALTER TABLE in05_single_organization ADD COLUMN IF NOT EXISTS
+                scope_mode text NOT NULL DEFAULT 'legacy' CHECK (scope_mode IN ('legacy','tenant_club'))""")
+            c.execute("""INSERT INTO in05_single_organization (singleton,tenant,scope_mode)
+                VALUES (true,%s,%s) ON CONFLICT DO NOTHING""",(self.tenant,self._scope_mode()))
+            c.execute("SELECT tenant,scope_mode FROM in05_single_organization WHERE singleton=true")
+            organization=c.fetchone()
+            if organization["tenant"]!=self.tenant:
                 raise PermissionError("Sandbox organization mismatch")
+            if organization["scope_mode"]!=self._scope_mode():
+                raise PermissionError("Sandbox Outcome scope mode mismatch")
             c.execute("""CREATE TABLE IF NOT EXISTS in05_fixture_member (
                 tenant uuid NOT NULL, member uuid NOT NULL, fixture_ref uuid NOT NULL,
                 actor uuid NOT NULL, registered timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -259,17 +268,25 @@ class GovernedOutcomeStore(OutcomeStore):
         if getattr(self,"_initializing",False):
             return
         with self.s.cursor() as c:
-            c.execute("SELECT tenant FROM in05_single_organization WHERE singleton=true")
+            c.execute("""SELECT tenant, COALESCE(to_jsonb(o)->>'scope_mode','legacy') AS scope_mode
+                FROM in05_single_organization o WHERE singleton=true""")
             row=c.fetchone()
         if not row or row["tenant"]!=self.tenant:
             raise PermissionError("Sandbox organization mismatch")
+        if row["scope_mode"]!=self._scope_mode():
+            raise PermissionError("Sandbox Outcome scope mode mismatch")
         require_governed_schema(self.s)
+
+    def _require_core_port(self, core):
+        if core.database_provider.session is not self.s:
+            raise ValueError("Same Core session required")
+        if getattr(core, "outcome_scope", None) != getattr(self, "_outcome_scope", None):
+            raise PermissionError("Scoped Outcome port required")
 
     def register_synthetic_member(self, core, member, fixture_ref):
         """Trusted offline fixture provisioning only; never exposed through HTTP."""
         self.gate("owner")
-        if core.database_provider.session is not self.s:
-            raise ValueError("Same Core session required")
+        self._require_core_port(core)
         if not core.customer_club.repository.member_exists(member):
             raise LookupError("Unknown fixture member")
         if core.customer_club.repository.list_activities(member,limit=1,offset=0):
@@ -553,8 +570,7 @@ class GovernedOutcomeStore(OutcomeStore):
     def verify_financial_trace(self, core, activity):
         """Independently reconcile immutable purchase, projection, Audit and Outbox."""
         self.gate("owner","reviewer")
-        if core.database_provider.session is not self.s:
-            raise ValueError("Same Core session required")
+        self._require_core_port(core)
         with self.s.cursor() as c:
             c.execute("""SELECT p.activity,p.source,p.sales,p.cogs,a.member_id,a.event_id
                 FROM in05_purchase p JOIN in05_activity a
@@ -587,8 +603,7 @@ class GovernedOutcomeStore(OutcomeStore):
 
     def record_financial_purchase(self, core, member, activity, source, sales, cogs, request_id):
         self.gate("owner","seller")
-        if core.database_provider.session is not self.s:
-            raise ValueError("Same Core session required")
+        self._require_core_port(core)
         self._require_fixture(member)
         self.money(sales,cogs)
         stored,event=core.customer_club.record_activity_in_transaction(
