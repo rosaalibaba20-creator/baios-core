@@ -135,3 +135,9 @@
 - **B07: ACCEPTED در Sandbox.** [CI 47083942146](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47083942146) روی `821017a7dfa9797ffb694d1d52016553243b3a67`، حافظه ۲۵۲، PostgreSQL بدون Skip ۲۰۸، Chromium یک، مجموع ۴۶۱ موفق و صفر ناموفق. گردش ثابت داخلی با تأیید معتبر اجرا شد و با restart و کارگر هم‌زمان رسید تکراری نساخت.
 - **B08: IN_PROGRESS.** ترکیب #148 با #151 انجام و تعارض HTTP در دو گزینهٔ جدا رفع شد؛ هویت Tenantدار با Gate قدیمی رد می‌شود. تست متمرکز PostgreSQL این مرز را تأیید کرد. مرحلهٔ بعد پیوند واقعی Member همان Tenant از Club به IN-05 با port و Gateway scoped؛ هیچ کپی از عضو در جدول Legacy و هیچ مجوز شبیه‌سازی‌شدهٔ بی‌اعتبار مجاز نیست. بعد، همان تراکنش مصنوعی را به Ledger/Outbox، Workflow و گزارش/Audit برسانید.
 - امتیاز رسمی ۴۱٫۱٪، main تغییر نکرد و عرضه یا استقرار نشده است.
+
+### B08: checkpoint ادغام مسیرها
+
+- [Draft #152](https://github.com/rosaalibaba20-creator/baios-core/pull/152)، شاخهٔ `mission50/b08-end-to-end`، رأس `1fe9197d20898de142d58e2ba55fdc5e00f3e10d`. ۵۰۵ تست محلی با PostgreSQL 16.2 موفق؛ انتظار برای CI رأس دقیق. این مرحله همچنان IN_PROGRESS است، نه ACCEPTED.
+- رفع تعارض در `create_app`: هر دو گزینهٔ opt-in برای Outcome و Club حفظ شدند؛ هیچ مسیر به‌صورت پیش‌فرض فعال نشد. Scopeدار از Outcome تک‌سازمانی و مسیرهای قدیمی منع می‌شود؛ تست HTTP واقعی ۴۰۳ را ثبت کرد.
+- قدم نخست برای نوبت بعد: Draft #152 را ادامه بدهید. Gateway scoped باید عضو و فعالیت را با همان Tenant معتبر از Club بردارد؛ نگاشت را از body یا header قبول نکند و legacy را برای هویت Scoped باز نکند. پورت Scopeدار، فعالیت/رسید را در همان نشست PostgreSQL و Outbox مناسب ثبت کند. واردکردن Ledger، پردازش Outbox، Outcome و Workflow روی همان شناسهٔ کسب‌وکار در یک تست اجرا شوند. #148 و #151 نباید تغییر کنند و هیچ کپی عضو Legacy نسازید. B09 وابسته است.
