@@ -5,6 +5,9 @@ import re
 from dataclasses import dataclass
 from hashlib import sha256
 from secrets import compare_digest
+from uuid import UUID
+
+from shared.tenant_context import TenantContext
 
 
 @dataclass(frozen=True)
@@ -12,6 +15,7 @@ class SandboxIdentity:
     role: str
     actor_id: str | None = None
     actor_kind: str | None = None
+    tenant_context: TenantContext | None = None
 
 
 def credential_digest(token: str) -> bytes:
@@ -29,7 +33,8 @@ def configured_identities(config: str) -> dict[bytes, SandboxIdentity]:
     identities = {}
     actor_ids = set()
     for entry in entries:
-        if not isinstance(entry, dict) or entry.keys() != {"id", "kind", "role", "token"}:
+        required = {"id", "kind", "role", "token"}
+        if not isinstance(entry, dict) or entry.keys() not in (required, required | {"tenant_id"}):
             raise RuntimeError("Invalid BAIOS Sandbox identity entry")
         actor_id, kind, role, token = (entry[key] for key in ("id", "kind", "role", "token"))
         if (
@@ -43,11 +48,22 @@ def configured_identities(config: str) -> dict[bytes, SandboxIdentity]:
         ):
             raise RuntimeError("Invalid BAIOS Sandbox identity entry")
 
+        tenant_context = None
+        if "tenant_id" in entry:
+            tenant_id = entry["tenant_id"]
+            if not isinstance(tenant_id, str):
+                raise RuntimeError("Invalid BAIOS Sandbox tenant scope")
+            try:
+                tenant_context = TenantContext(UUID(tenant_id), UUID(actor_id))
+            except ValueError:
+                raise RuntimeError("Invalid BAIOS Sandbox tenant scope") from None
+            actor_id = str(tenant_context.actor_id)
+
         digest = credential_digest(token)
         if actor_id in actor_ids or digest in identities:
             raise RuntimeError("Use distinct BAIOS Sandbox identity IDs and credentials")
         actor_ids.add(actor_id)
-        identities[digest] = SandboxIdentity(role, actor_id, kind)
+        identities[digest] = SandboxIdentity(role, actor_id, kind, tenant_context)
     return identities
 
 

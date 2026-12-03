@@ -21,6 +21,8 @@ class OutcomeIdentityGateway:
         identity=authenticate_token(token,self.identities)
         if not identity or not identity.actor_id:
             raise PermissionError("Authentication required")
+        if identity.tenant_context is not None:
+            raise PermissionError("Scoped identity requires a scoped Outcome adapter")
         roles={("user","owner"):"owner",("user","writer"):"seller",
                ("user","reader"):"reviewer",("service","reader"):"agent"}
         role=roles.get((identity.actor_kind,identity.role))
