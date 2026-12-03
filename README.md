@@ -135,7 +135,7 @@ python -m pytest -q -m postgres tests/tests/test_postgres_restore.py -k failed_l
 `python -m bootstrap.postgres_cli outbox-trace --request-id <uuid>`
 استفاده کنید. خروجی فقط شناسهٔ پیام، وضعیت پردازش، وضعیت Dead Letter و شمار تلاش‌ها را دارد. درخواست بدون رویداد متناظر، آرایهٔ خالی برمی‌گرداند.
 
-با دسترسی محلی به PostgreSQL، برای دیدن نتیجهٔ Audit از روی همان شناسهٔ پاسخ، فرمان `python -m bootstrap.postgres_cli audit-trace --request-id <uuid>` را اجرا کنید. خروجی فقط `action`، `decision` و `http_status` را دارد. برای شناسهٔ ثبت‌نشده خروجی `null` است. تصمیم‌های ردشده کد HTTP ذخیره‌شده ندارند و مقدار `http_status` آن‌ها `null` است.
+با دسترسی محلی به PostgreSQL، برای دیدن نتیجهٔ Audit از روی همان شناسهٔ پاسخ، فرمان `python -m bootstrap.postgres_cli audit-trace --request-id <uuid>` را اجرا کنید. خروجی فقط `action`، `decision` و `http_status` را دارد. برای شناسهٔ ثبت‌نشده خروجی `null` است. تصمیم‌های ردشده کد HTTP ذخیره‌شده ندارند و مقدار `http_status` آن‌ها `null` است. فرمان مستقل از اتصال فقط‌خواندنی با مهلت دوثانیه‌ای پرس‌وجو استفاده می‌کند و پس از رفع قفل، همان شناسه دوباره قابل بررسی است.
 
 ### باشگاه مشتریان آزمایشی
 
