@@ -407,7 +407,10 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
             activity_path, json={"activity_id": str(uuid4()), "kind": "purchase"}, headers=seller,
         )
         assert earlier.status_code == 200
+        delivered_ids = {message.message_id for message in source.outbox_repository.get_unprocessed()}
+        assert len(delivered_ids) == 2
         assert source.outbox_processor.process_pending() == 2
+        assert source.processed_event_repository.get_all() == delivered_ids
         current_time = datetime(2026, 1, 15, 12, tzinfo=UTC)
         recorded = client.post(
             activity_path, json={"activity_id": str(uuid4()), "kind": "visit"}, headers=seller,
@@ -442,6 +445,8 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
         assert recommendation.json() == expected_recommendation
         for path in (report_path, recommendation_path):
             assert client.get(path, params=report_dates, headers=seller).status_code == 403
+    # The backup must preserve delivery markers, not just hide already-delivered rows from the worker.
+    assert target.processed_event_repository.get_all() == delivered_ids
     restored, = target.outbox_repository.get_unprocessed()
     assert (restored.message_id, restored.request_id) == (pending.message_id, activity_request)
     assert restored.payload == {
@@ -487,7 +492,7 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     first_pass = run_cli(*worker_args)
     assert first_pass.returncode == 0
     assert json.loads(first_pass.stdout) == {"selected": 1, "delivered": 1, "not_delivered": 0}
-    assert target.processed_event_repository.exists(pending.message_id)
+    assert target.processed_event_repository.get_all() == delivered_ids | {pending.message_id}
     second_pass = run_cli(*worker_args)
     assert second_pass.returncode == 0
     assert json.loads(second_pass.stdout) == {"selected": 0, "delivered": 0, "not_delivered": 0}
