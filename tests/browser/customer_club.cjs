@@ -34,8 +34,37 @@ async function run() {
     await page.locator("#lookup").click();
     await waitFor("عضو پیدا شد.");
     assert.equal(await page.locator("#member-name").textContent(), "عضو آزمایشی");
+    // Commit the visit in PostgreSQL, but discard its HTTP response at the browser.
+    const activityEndpoint = (url) =>
+      url.pathname.startsWith("/v1/customer-club/members/") && url.pathname.endsWith("/activities");
+    const visitAttempts = [];
+    await page.route(activityEndpoint, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      visitAttempts.push(route.request().postDataJSON());
+      if (visitAttempts.length === 1) {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        assert.equal((await response.json()).activity_id, visitAttempts[0].activity_id);
+        await route.abort();
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.locator("#visit").click();
+    await waitFor("ارتباط با بایوس برقرار نشد. دوباره تلاش کنید.");
+    await page.locator("#purchase").click();
+    await waitFor("ابتدا فعالیتی را که ثبت آن ناموفق بود دوباره بفرستید.");
+    assert.equal(visitAttempts.length, 1);
     await page.locator("#visit").click();
     await waitFor("مراجعه ثبت شد.");
+    await page.unroute(activityEndpoint);
+    assert.equal(visitAttempts.length, 2);
+    assert.equal(visitAttempts[0].kind, "visit");
+    assert.deepEqual(visitAttempts[1], visitAttempts[0]);
     assert.equal(await page.locator("#history li").count(), 2);
 
     await page.locator("#show-owner").click();
