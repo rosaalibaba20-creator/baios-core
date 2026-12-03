@@ -45,6 +45,37 @@ async function run() {
     for (const id of ["new-members", "purchases", "visits", "returning-members"]) {
       assert.equal(await page.locator("#" + id).textContent(), "۱", id);
     }
+    await page.locator("#show-seller").click();
+    await page.locator("#show-owner").click();
+    assert.equal(await page.locator("#report").isVisible(), false);
+    assert.equal(await page.locator("#owner-status").textContent(), "");
+
+    // Delay a synthetic report until the operator changes panels and returns.
+    let releaseReport;
+    let reportStarted;
+    const mayReturn = new Promise((resolve) => { releaseReport = resolve; });
+    const requested = new Promise((resolve) => { reportStarted = resolve; });
+    await page.route((url) => url.pathname === "/v1/customer-club/report", async (route) => {
+      reportStarted();
+      await mayReturn;
+      await route.fulfill({
+        json: { new_members: 1, purchases: 1, visits: 1, returning_members: 1 },
+      });
+    }, { times: 1 });
+    const reportButton = page.getByRole("button", { name: "دریافت گزارش" });
+    await reportButton.click();
+    try {
+      await page.getByText("در حال دریافت گزارش…", { exact: true }).waitFor();
+      await requested;
+      await page.locator("#show-seller").click();
+      await page.locator("#show-owner").click();
+    } finally {
+      releaseReport();
+    }
+    await page.waitForFunction(() => !document.getElementById("owner-controls").disabled);
+    assert.equal(await page.locator("#report").isVisible(), false);
+    assert.equal(await page.locator("#owner-status").textContent(), "");
+
     await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
     await waitFor("پیشنهاد آماده است.");
     const recommendation = page.locator("#recommendation");
