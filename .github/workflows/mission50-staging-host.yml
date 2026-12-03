@@ -1,0 +1,30 @@
+name: BAIOS persistent-staging package
+
+on:
+  push:
+    branches: [mission50/github-staging]
+    paths: ['deploy/staging/**', '.github/workflows/mission50-staging-host.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Launch and verify isolated host package
+        run: |
+          set -euo pipefail
+          python3 deploy/staging/init_env.py
+          compose() { docker compose --env-file deploy/staging/.staging.env -f deploy/staging/compose.yml "$@"; }
+          trap 'compose down --volumes' EXIT
+          compose up --build --detach --wait --wait-timeout 100
+          python3 deploy/staging/probe.py write
+          compose down
+          compose up --detach --wait --wait-timeout 100
+          python3 deploy/staging/probe.py verify
