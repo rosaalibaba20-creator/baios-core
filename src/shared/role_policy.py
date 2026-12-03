@@ -4,7 +4,7 @@ from types import MappingProxyType
 _GRANTS = MappingProxyType({
     ('user', 'reader'): frozenset({'member.lookup'}),
     ('user', 'writer'): frozenset({'member.lookup', 'member.enroll', 'activity.record'}),
-    ('user', 'owner'): frozenset({'report.aggregate'}),
+    ('user', 'owner'): frozenset({'report.aggregate', 'app_factory.preview'}),
 })
 
 
