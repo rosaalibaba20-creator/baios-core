@@ -32,6 +32,7 @@ from presentation.customer_club_api import (
     register_customer_club_routes,
 )
 from presentation.customer_club_ui import register_customer_club_ui
+from presentation.app_factory_api import PREVIEW_PATH, register_app_factory_routes
 from presentation.sandbox_identity import (
     SandboxIdentity,
     authenticate_token,
@@ -50,6 +51,7 @@ _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{action}"
 _ROUTE_ACTIONS = {
+    PREVIEW_PATH: "app_factory.preview",
     _TENANT_PERMISSION_PATH: "tenant_authorize",
     MEMBERS_PATH: "club_enroll",
     LOOKUP_PATH: "club_lookup",
@@ -148,6 +150,7 @@ def create_app(
     write_token: str | None = None,
     outcome_tenant: str | None = None,
     enable_tenant_club: bool = False,
+    app_factory_entitlements=None,
 ) -> FastAPI:
     identity_config = os.getenv("BAIOS_SANDBOX_IDENTITIES")
     if identity_config is not None:
@@ -176,6 +179,8 @@ def create_app(
     tenant_paths = {_TENANT_PERMISSION_PATH}
     if enable_tenant_club:
         tenant_paths.update(TENANT_CLUB_ROUTES)
+    if app_factory_entitlements is not None:
+        tenant_paths.add(PREVIEW_PATH)
     app = FastAPI(title="BAIOS Contract Sandbox")
     bearer = HTTPBearer(auto_error=False)
 
@@ -484,6 +489,8 @@ def create_app(
         register_outcome_routes(app, container, identities, outcome_tenant, authenticate, record_access)
     if enable_tenant_club:
         register_tenant_club_routes(app, container, authenticate)
+    if app_factory_entitlements is not None:
+        register_app_factory_routes(app, authenticate, record_access, app_factory_entitlements)
     return app
 
 
