@@ -8,7 +8,7 @@ const timestamp = new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeSty
 const errors = {
   authentication_required: "کلید دسترسی را بررسی کنید.",
   write_permission_required: "این کلید اجازهٔ ثبت ندارد.",
-  owner_permission_required: "گزارش به کلید مالک نیاز دارد.",
+  owner_permission_required: "برای گزارش و پیشنهاد، کلید مالک را وارد کنید.",
   read_permission_required: "این کلید اجازهٔ مشاهدهٔ عضو را ندارد.",
   invalid_mobile: "شماره را با قالب ۰۹ یا ‎+۹۸ وارد کنید.",
   membership_consent_required: "موافقت مشتری برای عضویت را ثبت کنید.",
@@ -71,7 +71,10 @@ function show(panel) {
   }
 }
 
-element("show-seller").addEventListener("click", () => show("seller"));
+element("show-seller").addEventListener("click", () => {
+  resetOwnerView();
+  show("seller");
+});
 element("show-owner").addEventListener("click", () => show("owner"));
 
 function sellerToken() { return element("seller-token").value; }
@@ -172,14 +175,19 @@ const parts = Object.fromEntries(
 );
 element("from-date").value = element("to-date").value = `${parts.year}-${parts.month}-${parts.day}`;
 
-element("owner-controls").addEventListener("input", () => {
+let ownerViewVersion = 0;
+function resetOwnerView() {
+  ownerViewVersion += 1;
   element("report").hidden = true;
   element("recommendation").hidden = true;
   message("owner-status", "");
-});
+}
+element("owner-controls").addEventListener("input", resetOwnerView);
 element("report-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const controls = element("owner-controls");
+  if (controls.disabled) return;
+  const viewVersion = ownerViewVersion;
   controls.disabled = true;
   element("report").hidden = true;
   element("recommendation").hidden = true;
@@ -191,6 +199,7 @@ element("report-form").addEventListener("submit", async (event) => {
     });
     if (wantsRecommendation) {
       const result = await request("recommendation?" + period, element("owner-token").value);
+      if (viewVersion !== ownerViewVersion) return;
       const summary = element("recommendation");
       summary.textContent = recommendations[result.reason] +
         ` بازهٔ انتخابی: ${number.format(result.returning_members)} عضو برگشتی. ` +
@@ -201,13 +210,14 @@ element("report-form").addEventListener("submit", async (event) => {
       return;
     }
     const report = await request("report?" + period, element("owner-token").value);
+    if (viewVersion !== ownerViewVersion) return;
     for (const key of ["new_members", "purchases", "visits", "returning_members"]) {
       element(key.replaceAll("_", "-")).textContent = number.format(report[key]);
     }
     element("report").hidden = false;
     message("owner-status", "گزارش آماده است.");
   } catch (error) {
-    message("owner-status", error.message, true);
+    if (viewVersion === ownerViewVersion) message("owner-status", error.message, true);
   } finally {
     controls.disabled = false;
   }
