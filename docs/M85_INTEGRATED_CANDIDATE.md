@@ -1,0 +1,3 @@
+# M85 integrated candidate — 2026-12-04
+
+Base: 10c3fd4cd48d58db9e4912be95ba988df88d36af. Candidate changes from #159, #127, #160, #161. PR127 test_customer_club.py reconciled by inserting only its consent test into current main, retaining newer tests. Other PR127 paths verified identical to original base before copying. No overlapping candidate paths. Prior CI #47359016325: 330 memory, 225 PostgreSQL, 1 browser. #47359165083: 309 memory, 218 PostgreSQL, 1 browser. Integrated exact-head CI required. Migration 9, synthetic restore, tenant isolation and consent boundary are laboratory evidence only; persistent consent API enforcement, independent review, production acceptance remain open. No merge authorization.
