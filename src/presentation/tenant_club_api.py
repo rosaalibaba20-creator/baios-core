@@ -1,6 +1,8 @@
 """Opt-in Tenant Club Sandbox routes, backed by explicitly scoped PostgreSQL."""
 
 from datetime import date
+from pydantic import BaseModel, ConfigDict
+from application.use_cases.tenant_consent import TenantConsent, ConsentConflict, POLICY_VERSION
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -18,9 +20,18 @@ PREFIX = "/v1/sandbox/tenant-club"
 MEMBERS = PREFIX + "/members"
 LOOKUP = MEMBERS + "/lookup"
 ACTIVITIES = MEMBERS + "/{member_id}/activities"
+WITHDRAW = MEMBERS + "/{member_id}/consent/withdraw"
 REPORT = PREFIX + "/report"
-TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT))
+TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW))
 
+
+class TenantEnrollRequest(EnrollMemberRequest):
+    policy_version: str = POLICY_VERSION
+    operation_id: UUID | None = None
+
+class WithdrawRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: UUID
 
 def register_tenant_club_routes(app, container, authenticate):
     def authorize(action):
@@ -38,18 +49,31 @@ def register_tenant_club_routes(app, container, authenticate):
                 repository.scope.record_audit(request.state.request_id, action + ":forbidden")
                 raise HTTPException(403, detail="tenant_access_denied") from None
             repository.scope.record_audit(request.state.request_id, action + ":allowed")
+            request.state.consent_actor_id = context.actor_id
             return CustomerClub(repository, container.unit_of_work, TenantClubOutbox(repository.scope, context.tenant_id))
         return dependency
 
     @app.post(MEMBERS)
-    def enroll(body: EnrollMemberRequest, request: Request,
+    def enroll(body: TenantEnrollRequest, request: Request,
                club=Depends(authorize("member.enroll"))) -> MemberResponse:
         try:
-            return MemberResponse.model_validate(club.enroll(**body.model_dump(), request_id=request.state.request_id))
+            return MemberResponse.model_validate(TenantConsent(club).enroll(**body.model_dump(), request_id=request.state.request_id, actor_id=request.state.consent_actor_id))
         except MembershipConsentRequired as error:
             raise HTTPException(422, detail="membership_consent_required") from error
+        except ConsentConflict as error:
+            raise HTTPException(409, detail="consent_operation_conflict") from error
         except ValueError as error:
             raise HTTPException(422, detail="invalid_mobile") from error
+
+    @app.post(WITHDRAW, status_code=204)
+    def withdraw(member_id: UUID, body: WithdrawRequest, request: Request,
+                 club=Depends(authorize("consent.withdraw"))) -> None:
+        try:
+            TenantConsent(club).withdraw(member_id, body.operation_id, request.state.consent_actor_id, request.state.request_id)
+        except MemberNotFound as error:
+            raise HTTPException(404, detail="club_member_not_found") from error
+        except ConsentConflict as error:
+            raise HTTPException(409, detail="consent_operation_conflict") from error
 
     @app.post(LOOKUP)
     def lookup(body: LookupMemberRequest, club=Depends(authorize("member.lookup"))) -> MemberResponse:
@@ -66,10 +90,12 @@ def register_tenant_club_routes(app, container, authenticate):
                  club=Depends(authorize("activity.record"))) -> ActivityResponse:
         try:
             return ActivityResponse.model_validate(
-                club.record_activity(member_id, **body.model_dump(), request_id=request.state.request_id),
+                TenantConsent(club).activity(member_id, **body.model_dump(), request_id=request.state.request_id),
             )
         except MemberNotFound as error:
             raise HTTPException(404, detail="club_member_not_found") from error
+        except MembershipConsentRequired as error:
+            raise HTTPException(403, detail="membership_consent_required") from error
         except ActivityConflict as error:
             raise HTTPException(409, detail="club_activity_conflict") from error
 

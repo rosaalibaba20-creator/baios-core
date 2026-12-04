@@ -34,7 +34,8 @@ def initialize(url):
                 cursor.execute("SELECT version FROM baios_staging_schema WHERE version = 1")
                 if cursor.fetchone() is not None:
                     cursor.execute("""
-                        SELECT to_regclass('public.baios_tenant_club_members') AS members,
+                        SELECT to_regclass('public.baios_tenant_club_consent') AS consent,
+                               to_regclass('public.baios_tenant_club_members') AS members,
                                to_regclass('public.baios_tenant_club_activities') AS activities,
                                to_regclass('public.baios_tenant_outbox') AS outbox,
                                to_regclass('public.baios_tenant_audit') AS audit,

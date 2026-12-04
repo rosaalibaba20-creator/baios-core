@@ -43,6 +43,27 @@ _SCHEMA = (
         ON baios_tenant_club_activities (tenant_id, recorded_at)
     """,
     """
+    CREATE TABLE baios_tenant_club_consent (
+        tenant_id uuid NOT NULL,
+        operation_id uuid NOT NULL,
+        member_id uuid NOT NULL,
+        actor_id uuid NOT NULL,
+        request_id uuid NOT NULL,
+        purpose text NOT NULL CHECK (purpose = 'club_membership'),
+        policy_version text NOT NULL CHECK (policy_version = 'sandbox-v1'),
+        decision text NOT NULL CHECK (decision IN ('granted', 'withdrawn')),
+        sequence bigint GENERATED ALWAYS AS IDENTITY,
+        recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY (tenant_id, operation_id),
+        FOREIGN KEY (tenant_id, member_id)
+            REFERENCES baios_tenant_club_members (tenant_id, member_id)
+    )
+    """,
+    """
+    CREATE INDEX baios_tenant_club_consent_latest
+        ON baios_tenant_club_consent (tenant_id, member_id, sequence DESC)
+    """,
+    """
     ALTER TABLE baios_tenant_outbox
         ADD COLUMN request_id uuid,
         ADD COLUMN payload jsonb NOT NULL DEFAULT '{}'::jsonb,
