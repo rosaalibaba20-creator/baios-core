@@ -70,3 +70,61 @@ def test_legacy_tenant_upgrade_does_not_infer_consent(postgres_url):
         assert cur.fetchone()["n"]==0
         cur.execute("SELECT count(*) AS n FROM baios_tenant_club_members WHERE tenant_id=%s AND member_id=%s",(tenant,member))
         assert cur.fetchone()["n"]==1
+
+
+@pytest.mark.postgres
+def test_withdrawal_serializes_concurrent_activity(postgres_url, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from uuid import UUID
+    from application.use_cases.tenant_consent import TenantConsent
+    from application.use_cases.customer_club import CustomerClub, MembershipConsentRequired
+    from infrastructure.tenancy.customer_club import PostgresTenantClubRepository, TenantClubOutbox
+    from shared.tenant_context import TenantContext
+
+    core = Container(postgres_url)
+    session = core.database_provider.session
+    core.unit_of_work.run(lambda: create_tenant_schema(session))
+    core.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    context = TenantContext(uuid4(), uuid4())
+
+    def service():
+        local = Container(postgres_url)
+        repo = PostgresTenantClubRepository(local.database_provider.session, context)
+        return TenantConsent(CustomerClub(repo, local.unit_of_work, TenantClubOutbox(repo.scope, context.tenant_id)))
+
+    consent = service()
+    member = consent.enroll("09000000063", None, consent=True, request_id=uuid4(),
+                            actor_id=context.actor_id, policy_version="sandbox-v1", operation_id=uuid4())
+    locked, attempted, release = Event(), Event(), Event()
+    original_append = TenantConsent._append
+    original_lock = TenantConsent._lock
+
+    def append(self, *args):
+        original_append(self, *args)
+        if args[2] == "withdrawn":
+            locked.set()
+            assert release.wait(10)
+
+    def lock(self, member_id):
+        if self is activity_service:
+            attempted.set()
+        original_lock(self, member_id)
+
+    activity_service = service()
+    monkeypatch.setattr(TenantConsent, "_append", append)
+    monkeypatch.setattr(TenantConsent, "_lock", lock)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        withdrawal = pool.submit(consent.withdraw, member.member_id, uuid4(), context.actor_id, uuid4())
+        try:
+            assert locked.wait(10)
+            activity = pool.submit(activity_service.activity, member.member_id, uuid4(), "visit", uuid4())
+            assert attempted.wait(10)
+        finally:
+            release.set()
+        withdrawal.result(timeout=15)
+        with pytest.raises(MembershipConsentRequired):
+            activity.result(timeout=15)
+    with session.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM baios_tenant_club_activities WHERE tenant_id=%s", (context.tenant_id,))
+        assert cur.fetchone()["n"] == 0
