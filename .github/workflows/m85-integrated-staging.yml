@@ -2,8 +2,7 @@ name: M85 integrated synthetic staging
 
 on:
   push:
-    branches: [mission85/mvp-integrated-staging]
-    paths: ['deploy/staging/**', '.github/workflows/m85-integrated-staging.yml', 'src/**', 'tests/**']
+    branches: [mission85/mvp-acceptance-evidence]
 
 permissions:
   contents: read

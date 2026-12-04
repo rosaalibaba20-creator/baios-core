@@ -1,0 +1,3 @@
+# M85 MVP technical acceptance candidate
+
+Parent PR164 05e1b3272ad514cb2c7e2d837d9aa816d38f6f13; Compose CI 47370606714 passed, including credential reuse, restart persistence, separate-volume logical restore, deduplication and two-tenant report checks. PR163 CI 47369769956: 340 memory, 227 PostgreSQL, 1 Chromium passed. New branch reruns full suites and targeted JUnit reports on exact push SHA, plus Compose rehearsal. No runtime changes. HOLD pending exact-head CI and independent review, real host acceptance, persistent consent enforcement and withdrawal, eight-component L4 signoff. No merge or real customer data.
