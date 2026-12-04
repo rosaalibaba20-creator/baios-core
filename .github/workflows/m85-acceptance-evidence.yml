@@ -2,7 +2,7 @@ name: M85 exact-head acceptance evidence
 
 on:
   push:
-    branches: [mission85/mvp-acceptance-evidence]
+    branches: [mission85/consent-lifecycle]
 
 permissions:
   contents: read
@@ -122,12 +122,13 @@ jobs:
           python -m pytest -v tests/tests/test_postgres_restore.py::test_consent_evidence_survives_logical_backup_and_restore --junitxml=evidence/consent-restore.xml
           python -m pytest -v tests/tests/test_postgres_restore.py::test_in05_logical_restore_and_full_projection_reconciliation --junitxml=evidence/in05-restore.xml
           python -m pytest -v tests/tests/test_mission50_tenant_authorization.py tests/tests/test_mission50_tenant_postgres.py tests/tests/test_mission50_tenant_club.py tests/tests/test_m85_tenant_reconciliation.py -m postgres --junitxml=evidence/tenant-isolation.xml
+          python -m pytest -v tests/tests/test_m85_consent_lifecycle.py tests/tests/test_postgres_restore.py::test_m85_tenant_withdrawal_survives_restore --junitxml=evidence/consent-lifecycle.xml
           export NODE_PATH="$RUNNER_TEMP/baios-browser/node_modules"
           python -m pytest -v tests/browser/customer_club_browser.py --junitxml=evidence/chromium.xml
           python - <<'PY'
           from pathlib import Path
           from xml.etree import ElementTree
-          for name in ("migration9", "consent-restore", "in05-restore", "tenant-isolation", "chromium"):
+          for name in ("migration9", "consent-restore", "in05-restore", "tenant-isolation", "chromium", "consent-lifecycle"):
               cases = ElementTree.parse(Path("evidence") / (name + ".xml")).findall(".//testcase")
               assert cases and not any(c.find(tag) is not None for c in cases for tag in ("skipped", "failure", "error")), name
               print(f"M85 {name}: {len(cases)} PASS")

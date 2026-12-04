@@ -2,7 +2,7 @@ name: M85 integrated synthetic staging
 
 on:
   push:
-    branches: [mission85/mvp-acceptance-evidence]
+    branches: [mission85/consent-lifecycle]
 
 permissions:
   contents: read

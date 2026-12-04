@@ -633,3 +633,35 @@ def test_consent_evidence_survives_logical_backup_and_restore(backup_databases, 
     assert migration_history(target) == migration_history(source)
     assert restored.get(granted.evidence_id) == granted
     assert restored.get(withdrawn.evidence_id) == withdrawn
+
+
+def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from infrastructure.tenancy.customer_club import create_tenant_club_schema
+    from presentation.tenant_club_api import MEMBERS
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(session))
+    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    actor = {"id": str(uuid4()), "tenant_id": str(uuid4()), "role": "writer",
+             "kind": "user", "token": "synthetic-" + str(uuid4())}
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([actor]))
+    headers = {"Authorization": "Bearer " + actor["token"]}
+    grant = {"mobile": "09000000061", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}
+    with TestClient(create_app(source, enable_tenant_club=True)) as client:
+        response = client.post(MEMBERS, json=grant, headers=headers)
+        assert response.status_code == 200
+        path = MEMBERS + "/" + response.json()["member_id"]
+        withdrawal = {"operation_id": str(uuid4())}
+        assert client.post(path + "/consent/withdraw", json=withdrawal, headers=headers).status_code == 204
+    restore_database(source_url, target_url, tmp_path / "m85-consent.dump")
+    target = Container(target_url)
+    with TestClient(create_app(target, enable_tenant_club=True)) as client:
+        assert client.post(path + "/consent/withdraw", json=withdrawal, headers=headers).status_code == 204
+        assert client.post(MEMBERS, json=grant, headers=headers).status_code == 200
+        assert client.post(path + "/activities", json={"activity_id": str(uuid4()), "kind": "visit"}, headers=headers).status_code == 403
+    with target.database_provider.session.cursor() as cur:
+        cur.execute("SELECT decision FROM baios_tenant_club_consent ORDER BY sequence")
+        assert [row["decision"] for row in cur.fetchall()] == ["granted", "withdrawn"]
