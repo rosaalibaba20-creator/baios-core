@@ -1,0 +1,47 @@
+name: M85 integrated synthetic staging
+
+on:
+  push:
+    branches: [mission85/mvp-acceptance-evidence]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Launch and verify isolated host package
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s deploy/staging -p 'test_init_env.py' -v
+          python3 deploy/staging/init_env.py
+          python3 deploy/staging/init_env.py
+          compose() { docker compose --env-file deploy/staging/.staging.env -f deploy/staging/compose.yml "$@"; }
+          restore_project() { BAIOS_STAGING_PORT=8181 compose --project-name baios-staging-restore "$@"; }
+          umask 077
+          backup=$(mktemp)
+          cleanup() {
+            restore_project down --volumes || true
+            compose down --volumes || true
+            rm -f -- "$backup"
+          }
+          trap cleanup EXIT
+          compose up --build --detach --wait --wait-timeout 100
+          python3 deploy/staging/probe.py write
+          compose down
+          compose up --detach --wait --wait-timeout 100
+          python3 deploy/staging/probe.py verify
+          # Only fixture data is backed up. Restore to a distinct project and empty volume.
+          compose exec -T db pg_dump --format=custom --no-owner --no-privileges -U baios_staging -d baios_staging > "$backup"
+          test -s "$backup"
+          restore_project up --detach --wait --wait-timeout 100 db
+          restore_project exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U baios_staging -d baios_staging < "$backup"
+          restore_project up --build --detach --wait --wait-timeout 100 api
+          python3 deploy/staging/probe.py verify --port 8181
+          echo 'Synthetic backup restored into a separate Compose volume; tenant checks passed.'

@@ -61,8 +61,13 @@ function clearMember() {
   element("more-history").hidden = true;
 }
 
-element("mobile").addEventListener("input", clearMember);
-element("seller-token").addEventListener("input", clearMember);
+function resetSellerContext() {
+  element("consent").checked = false;
+  clearMember();
+}
+
+element("mobile").addEventListener("input", resetSellerContext);
+element("seller-token").addEventListener("input", resetSellerContext);
 
 function show(panel) {
   for (const name of ["seller", "owner"]) {
