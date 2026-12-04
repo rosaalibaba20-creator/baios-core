@@ -1,0 +1,41 @@
+name: baios-staging
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baios_staging
+      POSTGRES_DB: baios_staging
+      POSTGRES_PASSWORD: ${BAIOS_STAGING_DB_PASSWORD:?Run init_env.py before starting}
+    volumes:
+      - staging-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "baios_staging", "-d", "baios_staging"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/staging/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BAIOS_STAGING_DB_PASSWORD: ${BAIOS_STAGING_DB_PASSWORD:?Run init_env.py before starting}
+      BAIOS_SANDBOX_IDENTITIES: ${BAIOS_SANDBOX_IDENTITIES:?Run init_env.py before starting}
+    ports:
+      - "127.0.0.1:${BAIOS_STAGING_PORT:-8180}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=2).close()"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  staging-db:
