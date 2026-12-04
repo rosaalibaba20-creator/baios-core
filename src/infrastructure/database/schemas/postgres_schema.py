@@ -146,6 +146,17 @@ def postgres_schema_is_ready(cursor) -> bool:
         """
         SELECT (
             pg_typeof((NULL::baios_outbox).payload) = 'jsonb'::regtype
+            AND pg_typeof((NULL::baios_outbox).created_at) = 'timestamptz'::regtype
+            AND pg_typeof((NULL::baios_outbox).processed_at) = 'timestamptz'::regtype
+            AND pg_typeof((NULL::baios_outbox).processed) = 'bool'::regtype
+            AND pg_typeof((NULL::baios_outbox).dead_letter) = 'bool'::regtype
+            AND NOT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_attribute AS outbox_column
+                WHERE outbox_column.attrelid = 'baios_outbox'::regclass
+                  AND outbox_column.attname IN ('created_at', 'processed_at', 'processed', 'dead_letter')
+                  AND outbox_column.attnotnull <> (outbox_column.attname <> 'processed_at')
+            )
             AND pg_typeof((NULL::baios_insurance_policies).policy_id) = 'text'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).start_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype

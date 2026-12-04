@@ -116,6 +116,43 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
     [
         pytest.param("ALTER TABLE baios_access_audit DROP COLUMN http_status", id="missing-audit-outcome"),
         pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN created_at TYPE timestamp "
+            "USING created_at AT TIME ZONE 'UTC'",
+            id="outbox-created-at-missing-time-zone",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN processed_at TYPE timestamp "
+            "USING processed_at AT TIME ZONE 'UTC'",
+            id="outbox-processed-at-missing-time-zone",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN created_at DROP NOT NULL",
+            id="outbox-nullable-created-at",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN processed_at SET NOT NULL",
+            id="outbox-required-processed-at",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN processed DROP NOT NULL",
+            id="outbox-nullable-processed",
+        ),
+        pytest.param(
+            "ALTER TABLE baios_outbox ALTER COLUMN dead_letter DROP NOT NULL",
+            id="outbox-nullable-dead-letter",
+        ),
+        # The pending index predicate also requires booleans. Drop the index only in this isolated fixture.
+        pytest.param(
+            "DROP INDEX baios_outbox_pending_idx; "
+            "ALTER TABLE baios_outbox ALTER COLUMN processed TYPE text USING processed::text",
+            id="outbox-processed-type",
+        ),
+        pytest.param(
+            "DROP INDEX baios_outbox_pending_idx; "
+            "ALTER TABLE baios_outbox ALTER COLUMN dead_letter TYPE text USING dead_letter::text",
+            id="outbox-dead-letter-type",
+        ),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param(
             "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey",
