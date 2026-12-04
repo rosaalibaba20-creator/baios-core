@@ -33,6 +33,8 @@ class CustomerClub:
     def enroll(
         self, mobile: str, first_name: str | None, *, consent: bool, request_id: UUID,
     ) -> Member:
+        if consent is not True:
+            raise MembershipConsentRequired
         return self.unit_of_work.run(lambda: self.enroll_in_transaction(mobile, first_name, consent=consent, request_id=request_id))
 
     def enroll_in_transaction(self, mobile, first_name, *, consent, request_id):
