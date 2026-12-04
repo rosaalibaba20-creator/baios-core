@@ -100,6 +100,25 @@ _CLUB_ACTIVITIES = (
     """,
 )
 
+_CLUB_CONSENT_EVIDENCE = (
+    """
+    CREATE TABLE baios_club_consent_evidence (
+        evidence_id uuid PRIMARY KEY CHECK (evidence_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+        member_id uuid NOT NULL REFERENCES baios_club_members (member_id),
+        purpose text NOT NULL CHECK (purpose ~ '^[a-z][a-z0-9_-]{0,63}$'),
+        policy_version text NOT NULL CHECK (policy_version ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
+        decision text NOT NULL CHECK (decision IN ('granted', 'withdrawn')),
+        recorded_at timestamptz NOT NULL,
+        actor_id text NOT NULL CHECK (actor_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+        request_id uuid NOT NULL CHECK (request_id <> '00000000-0000-0000-0000-000000000000'::uuid)
+    )
+    """,
+    """
+    CREATE INDEX baios_club_consent_member_idx
+    ON baios_club_consent_evidence (member_id, recorded_at, evidence_id)
+    """,
+)
+
 _MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
@@ -109,6 +128,7 @@ _MIGRATIONS = (
     (6, _INSURANCE_POLICIES),
     (7, _CLUB_MEMBERS),
     (8, _CLUB_ACTIVITIES),
+    (9, _CLUB_CONSENT_EVIDENCE),
 )
 
 
@@ -128,7 +148,9 @@ def postgres_schema_is_ready(cursor) -> bool:
                a.actor_id, a.actor_kind, a.http_status,
                i.policy_id, i.start_date, i.end_date, i.followed_up_at, i.followed_up_by,
                m.member_id, m.mobile, m.first_name, m.joined_at,
-               ca.activity_id, ca.member_id, ca.kind, ca.recorded_at
+               ca.activity_id, ca.member_id, ca.kind, ca.recorded_at,
+               ce.evidence_id, ce.member_id, ce.purpose, ce.policy_version,
+               ce.decision, ce.recorded_at, ce.actor_id, ce.request_id
         FROM baios_contracts AS c
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
@@ -136,7 +158,10 @@ def postgres_schema_is_ready(cursor) -> bool:
         CROSS JOIN baios_insurance_policies AS i
         CROSS JOIN baios_club_members AS m
         CROSS JOIN baios_club_activities AS ca
+        CROSS JOIN baios_club_consent_evidence AS ce
         WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
+          AND ce.evidence_id = NULL::uuid AND ce.member_id = NULL::uuid
+          AND ce.request_id = NULL::uuid
         LIMIT 0
         """
     )
