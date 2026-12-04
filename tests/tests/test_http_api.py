@@ -215,6 +215,58 @@ def test_http_create_read_and_error_mapping(caplog):
     assert CONTRACT["contract_id"] not in caplog.text
 
 
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+@pytest.mark.parametrize("field", ["contract_id", "customer_id"])
+def test_http_rejects_blank_contract_identifiers_without_side_effects(backend, field, request):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    event_deliveries = []
+    container.bus.subscribe(ContractCreated, event_deliveries.append)
+    data = {**CONTRACT, field: " \t "}
+    with client_for(container) as client:
+        rejected = client.post("/v1/contracts", json=data, headers=WRITER)
+        assert rejected.status_code == 422
+        assert rejected.json() == {"detail": f"{field} must contain non-whitespace text."}
+    audit = container.repository_provider.access_audit_repository
+    decision = audit.get_by_request_id(UUID(rejected.headers["X-Request-ID"]))
+    assert (decision.action, decision.decision, decision.http_status) == ("create", "allowed", 422)
+    assert container.get_contract_use_case.execute(data["contract_id"]) is None
+    assert container.outbox_repository.get_unprocessed() == []
+    assert event_deliveries == []
+
+
+@pytest.mark.parametrize("backend", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
+def test_identifier_validation_keeps_exact_keys_and_old_records_readable(backend, request):
+    url = request.getfixturevalue("postgres_url") if backend == "postgres" else None
+    container = Container(url) if url else Container(backend="memory")
+    deliveries = []
+    container.bus.subscribe(ContractCreated, deliveries.append)
+    legacy = {**CONTRACT, "contract_id": "  ", "customer_id": " "}
+    row = Contract(legacy["title"], legacy["start_date"], legacy["end_date"], legacy["customer_id"])
+    row.id = legacy["contract_id"]
+    container.contract_repository.save(row)
+    current = {**CONTRACT, "contract_id": " C/HTTP ", "customer_id": " CU-TEST "}
+
+    with client_for(container) as client:
+        read_legacy = client.get("/v1/contracts", params={"contract_id": legacy["contract_id"]}, headers=READER)
+        assert read_legacy.status_code == 200
+        assert read_legacy.json() == legacy
+        for response in (
+            client.post("/v1/contracts", json=current, headers=WRITER),
+            client.post("/v1/contracts", json=current, headers=WRITER),
+            client.get("/v1/contracts", params={"contract_id": current["contract_id"]}, headers=READER),
+        ):
+            assert response.status_code == 200
+            assert response.json() == current
+        assert client.get("/v1/contracts", params=LOOKUP, headers=READER).status_code == 404
+
+    if backend == "postgres":
+        event, = container.outbox_repository.get_unprocessed()
+        assert event.payload == {"contract_id": current["contract_id"]}
+    else:
+        assert [event.contract_id for event in deliveries] == [current["contract_id"]]
+
+
 @pytest.mark.postgres
 def test_postgres_sandbox_identity_audit_and_outbox_recovery(postgres_url, monkeypatch, caplog):
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([USER, WRITING_SERVICE]))
