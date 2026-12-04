@@ -3,7 +3,7 @@ name: BAIOS persistent-staging package
 on:
   push:
     branches: [mission50/github-staging]
-    paths: ['deploy/staging/**', '.github/workflows/mission50-staging-host.yml']
+    paths: ['pyproject.toml', 'deploy/staging/**', '.github/workflows/mission50-staging-host.yml']
 
 permissions:
   contents: read
