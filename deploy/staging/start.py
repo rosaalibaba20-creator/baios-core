@@ -7,7 +7,7 @@ import psycopg
 import uvicorn
 from bootstrap.container import Container
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
-from infrastructure.tenancy.customer_club import create_tenant_club_schema
+from infrastructure.tenancy.customer_club import create_tenant_club_schema, upgrade_tenant_consent_schema
 from infrastructure.tenancy.postgres import create_tenant_schema
 from presentation.http_api import create_app
 from presentation.sandbox_identity import configured_identities
@@ -33,6 +33,7 @@ def initialize(url):
                 )""")
                 cursor.execute("SELECT version FROM baios_staging_schema WHERE version = 1")
                 if cursor.fetchone() is not None:
+                    upgrade_tenant_consent_schema(session)
                     cursor.execute("""
                         SELECT to_regclass('public.baios_tenant_club_consent') AS consent,
                                to_regclass('public.baios_tenant_club_members') AS members,

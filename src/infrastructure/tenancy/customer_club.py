@@ -80,6 +80,21 @@ def create_tenant_club_schema(session):
             cursor.execute(statement)
 
 
+def upgrade_tenant_consent_schema(session):
+    """Upgrade known legacy tenant schema under caller-owned migration lock.
+    Never infer consent from existing membership.
+    """
+    if not session.is_active():
+        raise RuntimeError("Active migration transaction required")
+    with session.cursor() as cursor:
+        cursor.execute("LOCK TABLE baios_tenant_club_members IN ACCESS EXCLUSIVE MODE")
+        cursor.execute("SELECT to_regclass('public.baios_tenant_club_consent') AS consent")
+        if cursor.fetchone()["consent"] is None:
+            for statement in _SCHEMA:
+                if "CREATE TABLE baios_tenant_club_consent" in statement or "CREATE INDEX baios_tenant_club_consent_latest" in statement:
+                    cursor.execute(statement)
+
+
 class PostgresTenantClubRepository:
     def __init__(self, session, context):
         self.session = session

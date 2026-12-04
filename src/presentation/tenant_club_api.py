@@ -26,7 +26,7 @@ TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW))
 
 
 class TenantEnrollRequest(EnrollMemberRequest):
-    policy_version: str = POLICY_VERSION
+    policy_version: str | None = None
     operation_id: UUID | None = None
 
 class WithdrawRequest(BaseModel):
