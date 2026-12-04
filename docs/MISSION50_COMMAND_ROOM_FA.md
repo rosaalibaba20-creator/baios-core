@@ -209,3 +209,9 @@
 
 - [Core Run 47246474350](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47246474350)، ساعت ۰۱:۴۷:۳۹ UTC، رویداد `schedule`، تلاش اول، روی main دقیق `10c3fd4cd48d58db9e4912be95ba988df88d36af`. `verify` و [`stage`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47246474350/job/144750965428) موفق بودند. Stage گزارش کرد نامزد منتظر استقرار وجود نداشت؛ این شاهد تحویل رویداد بومی است، نه پردازش نامزد یا انتشار محصول.
 - تا ۰۵:۳۰ تهران، روی Team main `04e8a3301caf13548131b7ca91d7e7221eb5c20e` هنوز هیچ `schedule` مشاهده نشد. بنابراین پنجرهٔ مشترک ۲۴ساعته شروع نشده و زمان پایان ندارد. پایش ادامه دارد؛ Core main، Team main، cron، Watchdog و مصرف SOL در این بازبینی تغییر نکردند.
+
+## ۲۰۲۶-۱۲-۰۴، ۰۹:۰۰ تهران: راه‌اندازی تکرارپذیر بستهٔ Staging
+
+- [Draft PR #158](https://github.com/rosaalibaba20-creator/baios-core/pull/158)، رأس `123929e49293a33b34b023f1048c990c8300446d`: اجرای دوبارهٔ آماده‌سازی، فایل محلیِ خصوصیِ قبلی را بدون تغییر استفاده می‌کند. فایل قابل خواندن برای دیگران، لینک و فایل خالی رد شدند. سه آزمون واقعی فایل روی Linux و اجرای دوبارهٔ دستور در پوشهٔ موقت موفق بود؛ از رمز یا دادهٔ واقعی استفاده نشد و مقداری در لاگ چاپ نشد.
+- [CI بسته روی همین کامیت](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47274304100) در حال اجراست؛ نتیجه باید روی همان SHA تأیید شود. این تغییر بستهٔ مستقل Staging است، نه استقرار روی میزبان مداوم. پیشرفت رسمی ۴۱٫۱٪ باقی است؛ هاست پایدار مجاز هنوز احراز نشده.
+- Core هنوز فقط [اجرای بومی پیشین](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47246474350) را روی پین جدید دارد. [Run 47270626612](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47270626612) از نوع `workflow_dispatch` است و جزو پنجره نیست. برای Team روی پین جاری بومی ثبت نشده است؛ پنجرهٔ مشترک آغاز نشده. main، Watchdog و cron تغییر نکردند.
