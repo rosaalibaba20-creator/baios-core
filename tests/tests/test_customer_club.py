@@ -27,7 +27,7 @@ def test_enrollment_requires_consent_and_reuses_existing_member(club_container, 
     app = create_app(club_container, read_token="club-reader", write_token="club-writer")
     writer = {"Authorization": "Bearer club-writer"}
     with TestClient(app) as client:
-        data = {"mobile": "۰۹۰۰۰۰۰۰۰۰۱", "first_name": " نمونه ", "consent": True}
+        data = {"mobile": "۰۹۰۰۰۰۰۰۰۰۱", "first_name": " نمونه ", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}
         assert client.post(MEMBERS_PATH, json=data).status_code == 401
         assert client.post(MEMBERS_PATH, json=data, headers={"Authorization": "Bearer club-reader"}).status_code == 403
         assert client.post(MEMBERS_PATH, json=dict(data, consent=False), headers=writer).json() == {
@@ -45,6 +45,47 @@ def test_enrollment_requires_consent_and_reuses_existing_member(club_container, 
     assert event.payload == {"member_id": first.json()["member_id"]}
     assert str(event.request_id) == first.headers["X-Request-ID"]
     assert club_container.outbox_processor.process_pending() == 1
+
+
+def test_http_requires_explicit_consent_without_creating_member_or_event(club_container, monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    writer = {"Authorization": "Bearer club-writer"}
+    app = create_app(club_container, read_token="club-reader", write_token="club-writer")
+    data = {"mobile": "09000000001", "first_name": "Synthetic", "policy_version": "sandbox-v1", "operation_id": str(uuid4())}
+    audit = club_container.repository_provider.access_audit_repository
+    outbox = club_container.outbox_repository
+    club = club_container.customer_club
+
+    with TestClient(app) as client:
+        for body, detail in (
+            (data, "invalid_request"),
+            (dict(data, consent=None), "invalid_request"),
+            (dict(data, consent=1), "invalid_request"),
+            (dict(data, consent="true"), "invalid_request"),
+            (dict(data, consent=False), "membership_consent_required"),
+        ):
+            rejected = client.post(MEMBERS_PATH, json=body, headers=writer)
+            assert rejected.status_code == 422
+            assert rejected.json() == {"detail": detail}
+            record = audit.get_by_request_id(UUID(rejected.headers["X-Request-ID"]))
+            assert (record.action, record.decision, record.http_status) == ("club_enroll", "allowed", 422)
+            assert club.lookup(data["mobile"]) is None
+            assert outbox.get_unprocessed() == []
+
+        accepted = client.post(MEMBERS_PATH, json=dict(data, consent=True), headers=writer)
+        assert accepted.status_code == 200
+        event, = outbox.get_unprocessed()
+        assert str(event.request_id) == accepted.headers["X-Request-ID"]
+        assert event.payload == {"member_id": accepted.json()["member_id"]}
+
+        rejected_replay = client.post(
+            MEMBERS_PATH, json=dict(data, mobile="+989000000001", consent=False), headers=writer,
+        )
+        assert rejected_replay.status_code == 422
+        assert rejected_replay.json() == {"detail": "membership_consent_required"}
+        remaining, = outbox.get_unprocessed()
+        assert remaining.message_id == event.message_id
+        assert str(remaining.request_id) == accepted.headers["X-Request-ID"]
 
 
 def test_concurrent_enrollment_commits_one_member_and_one_event(club_container):
@@ -80,7 +121,7 @@ def test_lookup_activity_history_and_idempotency(club_container, monkeypatch):
     writer = {"Authorization": "Bearer club-writer"}
     reader = {"Authorization": "Bearer club-reader"}
     with TestClient(app) as client:
-        member = client.post(MEMBERS_PATH, json={"mobile": "09000000004", "consent": True}, headers=writer).json()
+        member = client.post(MEMBERS_PATH, json={"mobile": "09000000004", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=writer).json()
         found = client.post(MEMBERS_PATH + "/lookup", json={"mobile": "+۹۸۹۰۰۰۰۰۰۰۰۴"}, headers=reader)
         assert found.json() == member
         history = f"{MEMBERS_PATH}/{member['member_id']}/activities"

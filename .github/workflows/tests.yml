@@ -30,7 +30,15 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -e . -r requirements.txt
       - name: Run tests without PostgreSQL
-        run: python -m pytest -q -m "not postgres"
+        run: |
+          python -m pytest -q -m "not postgres" --junitxml=memory-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse("memory-results.xml").findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Memory CI requires executed tests without skips")
+          PY
 
   postgres:
     name: PostgreSQL integration tests
@@ -84,4 +92,11 @@ jobs:
           BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
         run: |
           export NODE_PATH="$RUNNER_TEMP/baios-browser/node_modules"
-          python -m pytest -q tests/browser/customer_club_browser.py
+          python -m pytest -q tests/browser/customer_club_browser.py --junitxml=browser-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse("browser-results.xml").findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Browser CI requires executed tests without skips")
+          PY

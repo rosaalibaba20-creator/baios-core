@@ -1,0 +1,145 @@
+name: M85 exact-head acceptance evidence
+
+on:
+  push:
+    branches: [mission85/consent-lifecycle]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  memory:
+    name: Memory tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e . -r requirements.txt
+      - name: Run tests without PostgreSQL
+        run: |
+          python -m pytest -q -m "not postgres" --junitxml=memory-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse("memory-results.xml").findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Memory CI requires executed tests without skips")
+          PY
+
+      - name: Upload memory JUnit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m85-memory-junit
+          path: memory-results.xml
+          if-no-files-found: error
+
+  postgres:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: baios_test
+          POSTGRES_PASSWORD: baios_test
+          POSTGRES_DB: baios_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U baios_test -d baios_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e . -r requirements.txt
+      - name: Run PostgreSQL tests without skips
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+          BAIOS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          : "${BAIOS_TEST_POSTGRES_URL:?PostgreSQL test connection URL is required}"
+          python -m pytest -q -m postgres --junitxml=postgres-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          report = ElementTree.parse("postgres-results.xml")
+          skipped = report.findall(".//testcase/skipped")
+          if skipped:
+              raise SystemExit(f"PostgreSQL CI skipped {len(skipped)} test(s)")
+          PY
+
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock --prefix "$RUNNER_TEMP/baios-browser" playwright@1.62.1
+          "$RUNNER_TEMP/baios-browser/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+      - name: Rehearse Customer Club in Chromium
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/baios-browser/node_modules"
+          python -m pytest -q tests/browser/customer_club_browser.py --junitxml=browser-results.xml
+          python - <<'PY'
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse("browser-results.xml").findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Browser CI requires executed tests without skips")
+          PY
+
+      - name: Targeted acceptance evidence
+        env:
+          BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
+          BAIOS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pytest -v tests/tests/test_postgres_schema.py tests/tests/test_consent_evidence_postgres.py -m postgres --junitxml=evidence/migration9.xml
+          python -m pytest -v tests/tests/test_postgres_restore.py::test_consent_evidence_survives_logical_backup_and_restore --junitxml=evidence/consent-restore.xml
+          python -m pytest -v tests/tests/test_postgres_restore.py::test_in05_logical_restore_and_full_projection_reconciliation --junitxml=evidence/in05-restore.xml
+          python -m pytest -v tests/tests/test_mission50_tenant_authorization.py tests/tests/test_mission50_tenant_postgres.py tests/tests/test_mission50_tenant_club.py tests/tests/test_m85_tenant_reconciliation.py -m postgres --junitxml=evidence/tenant-isolation.xml
+          python -m pytest -v tests/tests/test_m85_consent_lifecycle.py tests/tests/test_postgres_restore.py::test_m85_tenant_withdrawal_survives_restore --junitxml=evidence/consent-lifecycle.xml
+          export NODE_PATH="$RUNNER_TEMP/baios-browser/node_modules"
+          python -m pytest -v tests/browser/customer_club_browser.py --junitxml=evidence/chromium.xml
+          python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for name in ("migration9", "consent-restore", "in05-restore", "tenant-isolation", "chromium", "consent-lifecycle"):
+              cases = ElementTree.parse(Path("evidence") / (name + ".xml")).findall(".//testcase")
+              assert cases and not any(c.find(tag) is not None for c in cases for tag in ("skipped", "failure", "error")), name
+              print(f"M85 {name}: {len(cases)} PASS")
+          PY
+      - name: Upload acceptance JUnit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m85-postgres-browser-junit
+          path: |
+            postgres-results.xml
+            browser-results.xml
+            evidence/*.xml
+          if-no-files-found: error
