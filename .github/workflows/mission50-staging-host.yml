@@ -20,6 +20,8 @@ jobs:
       - name: Launch and verify isolated host package
         run: |
           set -euo pipefail
+          python3 -m unittest discover -s deploy/staging -p 'test_init_env.py' -v
+          python3 deploy/staging/init_env.py
           python3 deploy/staging/init_env.py
           compose() { docker compose --env-file deploy/staging/.staging.env -f deploy/staging/compose.yml "$@"; }
           trap 'compose down --volumes' EXIT
