@@ -35,6 +35,27 @@ jobs:
           trap cleanup EXIT
           compose up --build --detach --wait --wait-timeout 100
           python3 deploy/staging/probe.py write
+          # Interrupt the test database without restarting the API.
+          api_id=$(compose ps -q api)
+          test -n "$api_id"
+          api_started=$(docker inspect --format '{{.State.StartedAt}}' "$api_id")
+          status() {
+            curl --noproxy '*' --silent --show-error --max-time 8 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:8180/health/$1"
+          }
+          compose stop --timeout 10 db
+          test "$(status live)" = 200
+          test "$(status ready)" = 503
+          echo 'Database outage: API liveness 200 and readiness 503.'
+          compose up --detach --wait --wait-timeout 100 db
+          for i in $(seq 1 12); do
+            if [ "$(status ready)" = 200 ]; then break; fi
+            sleep 2
+          done
+          test "$(status ready)" = 200
+          test "$(compose ps -q api)" = "$api_id"
+          test "$(docker inspect --format '{{.State.StartedAt}}' "$api_id")" = "$api_started"
+          python3 deploy/staging/probe.py verify
+          echo 'Database recovered; unchanged API process is ready and tenant data checks passed.'
           compose down
           compose up --detach --wait --wait-timeout 100
           python3 deploy/staging/probe.py verify
