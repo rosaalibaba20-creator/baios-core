@@ -24,6 +24,12 @@ class InMemoryConsentEvidenceRepository:
         with self.store.table("club_consent_evidence") as records:
             return records.get(evidence_id)
 
+    def latest(self, member_id, purpose, policy_version):
+        with self.store.table("club_consent_evidence") as records:
+            return max((e for e in records.values() if
+                        (e.member_id,e.purpose,e.policy_version)==(member_id,purpose,policy_version)),
+                       key=lambda e:(e.recorded_at,e.evidence_id), default=None)
+
 
 class PostgresConsentEvidenceRepository:
     """Requires migration 9 and the caller's active shared transaction."""
@@ -70,3 +76,11 @@ class PostgresConsentEvidenceRepository:
             return None
         row["recorded_at"] = row["recorded_at"].astimezone(UTC)
         return ConsentEvidence(**row)
+
+    def latest(self, member_id, purpose, policy_version):
+        with self.session.cursor() as cursor:
+            cursor.execute("""SELECT evidence_id FROM baios_club_consent_evidence
+                WHERE member_id=%s AND purpose=%s AND policy_version=%s
+                ORDER BY recorded_at DESC,evidence_id DESC LIMIT 1""",(member_id,purpose,policy_version))
+            row=cursor.fetchone()
+        return self.get(row["evidence_id"]) if row else None

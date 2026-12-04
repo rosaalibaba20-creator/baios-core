@@ -40,6 +40,8 @@ async function run() {
       { mobile: "۰۹۰۰۰۰۰۰۰۰۷", consent: true },
     ]);
 
+    assert.equal(enrollments[0].policy_version, "sandbox-v1");
+    assert.match(enrollments[0].operation_id, /^[0-9a-f-]{36}$/);
     await page.locator("#mobile").fill("09000000007");
     await page.locator("#lookup").click();
     await waitFor("عضو پیدا شد.");
@@ -65,6 +67,11 @@ async function run() {
     await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
     await waitFor("پیشنهاد آماده است.");
     assert.match(await page.locator("#recommendation").textContent(), /در هر دو بازه باید فعالیت ثبت شده باشد/);
+    await page.locator("#show-seller").click();
+    await page.locator("#withdraw-consent").click();
+    await waitFor("رضایت لغو شد.");
+    await page.locator("#purchase").click();
+    await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log("Customer Club browser rehearsal passed");

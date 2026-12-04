@@ -24,6 +24,8 @@ const recommendations = {
 };
 const historyLimit = 25;
 let member = null;
+let enrollmentOperation = null;
+let withdrawalOperation = null;
 let activityRequest = null;
 let historyOffset = 0;
 
@@ -43,6 +45,7 @@ async function request(path, token, options = {}) {
   } catch {
     throw new Error("ارتباط با بایوس برقرار نشد. دوباره تلاش کنید.");
   }
+  if (response.status === 204) return {};
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     const detail = data?.detail;
@@ -62,6 +65,8 @@ function clearMember() {
 }
 
 function resetSellerContext() {
+  enrollmentOperation = null;
+  withdrawalOperation = null;
   element("consent").checked = false;
   clearMember();
 }
@@ -127,11 +132,16 @@ function findMember(enroll) {
       payload.consent = element("consent").checked;
       if (!payload.consent) throw new Error(errors.membership_consent_required);
       payload.first_name = element("first-name").value || null;
+      payload.policy_version = "sandbox-v1";
+      enrollmentOperation ??= crypto.randomUUID();
+      payload.operation_id = enrollmentOperation;
     }
     clearMember();
     member = await request(enroll ? "members" : "members/lookup", sellerToken(), {
       method: "POST", body: JSON.stringify(payload),
     });
+    enrollmentOperation = null;
+    withdrawalOperation = null;
     element("first-name").value = "";
     element("consent").checked = false;
     element("member-name").textContent = member.first_name || "عضو باشگاه";
@@ -141,6 +151,17 @@ function findMember(enroll) {
   });
 }
 
+element("withdraw-consent").addEventListener("click", () => sellerAction(async () => {
+  if (!member) throw new Error("ابتدا مشتری را پیدا کنید.");
+  withdrawalOperation ??= crypto.randomUUID();
+  await request(`members/${member.member_id}/consent/withdraw`, sellerToken(), {
+    method: "POST", body: JSON.stringify({operation_id: withdrawalOperation}),
+  });
+  withdrawalOperation = null;
+  activityRequest = null;
+  element("consent").checked = false;
+  return "رضایت لغو شد.";
+}));
 element("lookup").addEventListener("click", () => findMember(false));
 element("enroll").addEventListener("click", () => findMember(true));
 element("more-history").addEventListener("click", () => sellerAction(async () => {

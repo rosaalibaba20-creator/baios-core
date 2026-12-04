@@ -391,7 +391,7 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     report_dates = {"from_date": "2026-01-15", "to_date": "2026-01-15"}
     with TestClient(create_app(source)) as client:
         enrolled = client.post(
-            members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True}, headers=seller,
+            members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=seller,
         )
         assert enrolled.status_code == 200
         member = enrolled.json()

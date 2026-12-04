@@ -28,7 +28,7 @@ from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
-    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH,
+    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH, WITHDRAW_PATH,
     register_customer_club_routes,
 )
 from presentation.customer_club_ui import register_customer_club_ui
@@ -52,6 +52,7 @@ _TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{ac
 _ROUTE_ACTIONS = {
     _TENANT_PERMISSION_PATH: "tenant_authorize",
     MEMBERS_PATH: "club_enroll",
+    WITHDRAW_PATH: "club_consent_withdraw",
     LOOKUP_PATH: "club_lookup",
     REPORT_PATH: "club_report",
     RECOMMENDATION_PATH: "club_recommendation",
