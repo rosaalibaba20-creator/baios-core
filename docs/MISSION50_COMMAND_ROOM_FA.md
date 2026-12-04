@@ -254,3 +254,9 @@
 
 - [CI محصول 47388025079](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47388025079)، رویداد `pull_request`، روی رأس دقیق `ff0e00e085155755e0c853e19de460aa0e6d06bd`، در تلاش اول موفق شد: ۳۱۲ حافظه، ۲۱۷ PostgreSQL بدون Skip، ۱ Chromium؛ مجموع ۵۳۰ آزمون موفق. [CI جداگانهٔ بسته](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47388012207) نیز روی همین نسخه، قطع و بازگشت PostgreSQL بدون راه‌اندازی دوبارهٔ API و بازیابی پشتیبان در volume جدا را تأیید کرد.
 - قدم بعدی اجرای همین بسته روی میزبان پایدار مجاز است. شواهد آزمایشگاهی جانشین میزبان یا تأیید میدانی نیستند؛ پیشرفت رسمی ۴۱٫۱٪ و شرط تداوم بومی همچنان محقق نشده است. هیچ تغییری در main، GitHub Schedule یا Watchdog انجام نشد.
+
+## ۲۰۲۶-۱۲-۰۴، ۲۳:۰۰ تهران: تأیید تلاش اول اجرای بومی دوم Team
+
+- [Team run 47403552789](https://github.com/rosaalibaba20-creator/baios-ai-team/actions/runs/47403552789)، ایجاد و شروع ثبت‌شدهٔ Run در ۱۸:۵۹:۳۷ UTC (۲۲:۲۹:۳۷ تهران)، روی پین `04e8a3301caf13548131b7ca91d7e7221eb5c20e`، رویداد `schedule` و تلاش اول. verify و [cycle](https://github.com/rosaalibaba20-creator/baios-ai-team/actions/runs/47403552789/job/145288386306) موفق شدند. آزمون migration مخصوص PR در این رویداد اجرا نمی‌شود.
+- فاصلهٔ ثبت Run از بومی قبلی Team، ۸:۵۸:۳۳ بود. [بومی Core](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47345892504) همان اجرای ۱۷:۰۹:۲۱ تهران است؛ [پشتیبان 47405471393](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47405471393) از نوع `workflow_dispatch` است و مستقل از شمارش بومی گزارش می‌شود. هیچ‌یک از اجراهای جدید پنجرهٔ ردشده را باز نمی‌کنند.
+- لاگ cycle صف را `idle`، اجرای چهار نقش را سابقهٔ موفق، و Roadmap را به‌شکل ۱ تکمیل، ۷ غیرفعال و ۱۰ وابسته به گیت خارجی نشان داد. نه اجرای نقش تازه و نه انتشار تازه تأیید نشد. مانع میزبان پایدار و امتیاز رسمی ۴۱٫۱٪ تغییر نکردند.
