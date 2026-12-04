@@ -39,7 +39,7 @@ def check(condition, message):
 base = "/v1/sandbox/tenant-club"
 check(request(owner, "/health/ready")[0] == 200, "Service not ready")
 if args.mode == "write":
-    status, member = request(seller, base + "/members", {"mobile": "09000000060", "consent": True})
+    status, member = request(seller, base + "/members", {"mobile": "09000000060", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())})
     check(status == 200, "Synthetic enrollment failed")
     uri = base + "/members/" + member["member_id"] + "/activities"
     purchase = {"activity_id": str(uuid4()), "kind": "purchase"}

@@ -48,24 +48,12 @@ class TenantConsent:
                 raise ConsentConflict("Operation conflict")
 
     def enroll(self, mobile, first_name, *, consent, request_id, actor_id, policy_version, operation_id):
-        if consent is not True or (policy_version is not None and policy_version != POLICY_VERSION):
-            raise MembershipConsentRequired
-        if operation_id is not None and policy_version != POLICY_VERSION:
+        if consent is not True or policy_version != POLICY_VERSION or operation_id is None:
             raise MembershipConsentRequired
         def run():
             member=self.club.enroll_in_transaction(mobile,first_name,consent=True,request_id=request_id)
             self._lock(member.member_id)
-            # Explicit operations require an explicit policy version.
-            # Legacy synthetic clients remain compatible; not production consent proof.
-            if operation_id is None:
-                if self._latest(member.member_id) == "withdrawn":
-                    raise MembershipConsentRequired
-                if self._latest(member.member_id) == "granted":
-                    return member
-                op=uuid4()
-            else:
-                op=operation_id
-            self._append(member.member_id,op,"granted",actor_id,request_id)
+            self._append(member.member_id,operation_id,"granted",actor_id,request_id)
             return member
         return self.club.unit_of_work.run(run)
 

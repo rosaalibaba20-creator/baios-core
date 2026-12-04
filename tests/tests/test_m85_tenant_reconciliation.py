@@ -26,9 +26,9 @@ def test_scoped_club_and_legacy_boundaries_coexist(postgres_url, monkeypatch):
     writer, owner = [{"Authorization": "Bearer " + a["token"]} for a in actors]
     with TestClient(create_app(core, enable_tenant_club=True)) as client:
         assert client.get("/v1/contracts?contract_id=missing", headers=writer).status_code == 403
-        assert client.post("/v1/customer-club/members", json={"mobile": "09000000001", "consent": True}, headers=writer).status_code == 403
+        assert client.post("/v1/customer-club/members", json={"mobile": "09000000001", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=writer).status_code == 403
         assert client.post(MEMBERS, json={"mobile": "09000000001", "consent": False}, headers=writer).status_code == 422
-        assert client.post(MEMBERS, json={"mobile": "09000000001", "consent": True}, headers=writer).status_code == 200
+        assert client.post(MEMBERS, json={"mobile": "09000000001", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=writer).status_code == 200
         report = client.get(REPORT, params={"from_date": "2020-01-01", "to_date": "2090-01-01"}, headers={**owner, "X-Tenant-ID": ta})
         assert report.status_code == 200
         assert report.json()["new_members"] == 0
