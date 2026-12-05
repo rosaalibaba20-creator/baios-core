@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -12,7 +12,10 @@ from zoneinfo import ZoneInfo
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=("write", "verify"))
 parser.add_argument("--port", type=int, default=8180)
+parser.add_argument("--report-date", type=date.fromisoformat)
 args = parser.parse_args()
+if (args.mode == "verify") != (args.report_date is not None):
+    parser.error("--report-date is required in verify mode only")
 conf = Path(__file__).with_name(".staging.env").read_text().splitlines()
 roles = json.loads(next(s.split("=", 1)[1][1:-1] for s in conf if s.startswith("BAIOS_SANDBOX_IDENTITIES=")))
 seller, owner, outsider = roles
@@ -43,13 +46,21 @@ if args.mode == "write":
     check(status == 200, "Synthetic enrollment failed")
     uri = base + "/members/" + member["member_id"] + "/activities"
     purchase = {"activity_id": str(uuid4()), "kind": "purchase"}
-    check(request(seller, uri, purchase)[0] == 200, "Synthetic purchase failed")
+    status, recorded = request(seller, uri, purchase)
+    check(status == 200, "Synthetic purchase failed")
+    timestamp = datetime.fromisoformat(recorded["recorded_at"])
+    check(timestamp.tzinfo is not None, "Purchase timestamp must include a time zone")
+    report_date = timestamp.astimezone(ZoneInfo("Asia/Tehran")).date()
     check(request(seller, uri, purchase)[0] == 200, "Purchase replay failed")
-date = datetime.now(ZoneInfo("Asia/Tehran")).date()
-report = base + f"/report?from_date={date}&to_date={date}"
+else:
+    report_date = args.report_date
+report = base + f"/report?from_date={report_date}&to_date={report_date}"
 status, totals = request(owner, report)
 check(status == 200 and totals["purchases"] == 1, "Expected exactly one synthetic purchase")
 status, totals = request(outsider, report)
 check(status == 200 and totals["purchases"] == 0, "Unexpected second-tenant purchase")
 check(request(seller, report)[0] == 403, "Seller unexpectedly read owner report")
-print("Readiness, deduplication, and two-tenant reporting verified:", args.mode)
+if args.mode == "write":
+    print(report_date.isoformat())
+else:
+    print("Readiness, deduplication, and two-tenant reporting verified:", report_date)

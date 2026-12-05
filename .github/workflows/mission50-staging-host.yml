@@ -20,7 +20,7 @@ jobs:
       - name: Launch and verify isolated host package
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s deploy/staging -p 'test_init_env.py' -v
+          python3 -m unittest discover -s deploy/staging -p 'test_*.py' -v
           python3 deploy/staging/init_env.py
           python3 deploy/staging/init_env.py
           compose() { docker compose --env-file deploy/staging/.staging.env -f deploy/staging/compose.yml "$@"; }
@@ -34,7 +34,8 @@ jobs:
           }
           trap cleanup EXIT
           compose up --build --detach --wait --wait-timeout 100
-          python3 deploy/staging/probe.py write
+          report_date=$(python3 deploy/staging/probe.py write)
+          echo "Synthetic purchase report date: $report_date"
           # Interrupt the test database without restarting the API.
           api_id=$(compose ps -q api)
           test -n "$api_id"
@@ -54,16 +55,16 @@ jobs:
           test "$(status ready)" = 200
           test "$(compose ps -q api)" = "$api_id"
           test "$(docker inspect --format '{{.State.StartedAt}}' "$api_id")" = "$api_started"
-          python3 deploy/staging/probe.py verify
+          python3 deploy/staging/probe.py verify --report-date "$report_date"
           echo 'Database recovered; unchanged API process is ready and tenant data checks passed.'
           compose down
           compose up --detach --wait --wait-timeout 100
-          python3 deploy/staging/probe.py verify
+          python3 deploy/staging/probe.py verify --report-date "$report_date"
           # Only fixture data is backed up. Restore to a distinct project and empty volume.
           compose exec -T db pg_dump --format=custom --no-owner --no-privileges -U baios_staging -d baios_staging > "$backup"
           test -s "$backup"
           restore_project up --detach --wait --wait-timeout 100 db
           restore_project exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U baios_staging -d baios_staging < "$backup"
           restore_project up --build --detach --wait --wait-timeout 100 api
-          python3 deploy/staging/probe.py verify --port 8181
+          python3 deploy/staging/probe.py verify --report-date "$report_date" --port 8181
           echo 'Synthetic backup restored into a separate Compose volume; tenant checks passed.'
