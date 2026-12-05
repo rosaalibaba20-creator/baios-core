@@ -64,7 +64,24 @@ jobs:
           compose exec -T db pg_dump --format=custom --no-owner --no-privileges -U baios_staging -d baios_staging > "$backup"
           test -s "$backup"
           restore_project up --detach --wait --wait-timeout 100 db
+          db_volume() {
+            local container
+            container=$("$@" ps -q db)
+            test -n "$container" || return 1
+            docker inspect --format '{{range .Mounts}}{{if and (eq .Type "volume") (eq .Destination "/var/lib/postgresql/data")}}{{.Name}}{{end}}{{end}}' "$container"
+          }
+          source_volume=$(db_volume compose)
+          restore_volume=$(db_volume restore_project)
+          test -n "$source_volume"
+          test -n "$restore_volume"
+          test "$source_volume" != "$restore_volume"
+          restore_empty=$(restore_project exec -T db psql -X -v ON_ERROR_STOP=1 -At -U baios_staging -d baios_staging -c \
+            "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'")
+          test "$restore_empty" = 0
+          echo 'Restore target has a different PostgreSQL volume and no application tables.'
           restore_project exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U baios_staging -d baios_staging < "$backup"
           restore_project up --build --detach --wait --wait-timeout 100 api
+          # The target must still serve its restored state with the source offline.
+          compose stop --timeout 10 api db
           python3 deploy/staging/probe.py verify --report-date "$report_date" --port 8181
-          echo 'Synthetic backup restored into a separate Compose volume; tenant checks passed.'
+          echo 'Synthetic restore passed tenant checks with the source API and database stopped.'
