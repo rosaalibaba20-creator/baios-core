@@ -5,9 +5,19 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# This probe sends credentials only to the loopback instance selected by CI.
+# Neither an ambient proxy setting nor a redirect may change the destination.
+opener = build_opener(ProxyHandler({}), NoRedirect())
 
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=("write", "verify"))
@@ -28,7 +38,7 @@ def request(who, path, data=None):
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + who["token"]},
     )
     try:
-        with urlopen(req, timeout=5) as response:
+        with opener.open(req, timeout=5) as response:
             return response.status, json.load(response)
     except HTTPError as e:
         return e.code, None

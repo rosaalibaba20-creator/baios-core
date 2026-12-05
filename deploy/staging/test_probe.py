@@ -7,6 +7,7 @@ import runpy
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 
 class Response(io.BytesIO):
@@ -17,7 +18,7 @@ class Response(io.BytesIO):
 
 
 class ProbeTest(unittest.TestCase):
-    def run_probe(self, *args):
+    def run_probe(self, *args, inspect_opener=None):
         path = Path(__file__).with_name("probe.py")
         output = io.StringIO()
         roles = [
@@ -44,9 +45,16 @@ class ProbeTest(unittest.TestCase):
                 return denied
             return Response({"purchases": int(auth == "Bearer owner-fixture")})
 
+        def install_opener(*handlers):
+            if inspect_opener is not None:
+                inspect_opener(handlers)
+            result = build_opener(*handlers)
+            result.open = response
+            return result
+
         with patch.object(sys, "argv", [str(path), *args]), patch.object(
             Path, "read_text", return_value=config
-        ), patch("urllib.request.urlopen", side_effect=response), redirect_stdout(output):
+        ), patch("urllib.request.build_opener", side_effect=install_opener), redirect_stdout(output):
             runpy.run_path(str(path))
         return output.getvalue().strip(), report_urls
 
@@ -63,3 +71,14 @@ class ProbeTest(unittest.TestCase):
         with patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit) as failure:
             self.run_probe("verify")
         self.assertEqual(failure.exception.code, 2)
+
+    def test_transport_uses_only_direct_requests_and_rejects_redirects(self):
+        def inspect(handlers):
+            proxies = [h for h in handlers if isinstance(h, ProxyHandler)]
+            redirects = [h for h in handlers if isinstance(h, HTTPRedirectHandler)]
+            self.assertEqual(len(proxies), 1)
+            self.assertEqual(proxies[0].proxies, {})
+            self.assertEqual(len(redirects), 1)
+            self.assertIsNone(redirects[0].redirect_request(None, None, 302, "", {}, None))
+
+        self.run_probe("write", inspect_opener=inspect)
