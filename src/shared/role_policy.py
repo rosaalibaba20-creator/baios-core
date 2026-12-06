@@ -2,9 +2,15 @@
 from types import MappingProxyType
 
 _GRANTS = MappingProxyType({
-    ('user', 'reader'): frozenset({'member.lookup'}),
-    ('user', 'writer'): frozenset({'member.lookup', 'member.enroll', 'activity.record'}),
-    ('user', 'owner'): frozenset({'report.aggregate'}),
+    ('user', 'reader'): frozenset({'member.lookup', 'memory.read'}),
+    ('user', 'writer'): frozenset({
+        'member.lookup', 'member.enroll', 'activity.record',
+        'memory.read', 'memory.write', 'memory.revoke',
+    }),
+    ('user', 'owner'): frozenset({
+        'report.aggregate',
+        'memory.read', 'memory.write', 'memory.revoke',
+    }),
 })
 
 

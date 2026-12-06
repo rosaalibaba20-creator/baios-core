@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، پایهٔ Business Memory با Consent و Tenant Isolation (AG-BAIOS-002)
+
+- دامنهٔ `src/domains/memory` شامل `MemoryConsent` (هدف‌مند، دارای انقضا و ابطال تکرارناپذیر و غیرقابل‌برگشت)، `MemoryEntry` (اعتبارسنجی کلید، مهار بایت NUL و رد PII/اسرار خام) و رویدادهای `BusinessMemoryRecorded` و `BusinessMemoryConsentRevoked` (تنها شامل شناسه‌ها و فرادادهٔ غیرحساس) پیاده‌سازی شد.
+- سرویس `BusinessMemoryService` در `src/application/use_cases/business_memory.py` کنترل دسترسی نقش/سازمان (`authorize_tenant_action`)، نگاشت مجوز `memory.read`/`memory.write`/`memory.revoke` در `src/shared/role_policy.py`، بررسی فعال‌بودن Consent در نوشتن و خواندن (fail-closed)، هم‌توانی و Rollback اتمیک با Outbox را اعمال می‌کند.
+- مخازن `InMemoryBusinessMemoryRepository` و مخزن opt-in پسگرس `PostgresTenantMemoryRepository` (`create_tenant_memory_schema` با جدول مستقل `baios_tenant_business_memories` بدون تداخل با Migration 9 در M85) همراه با تست‌های واحد و یکپارچگی `tests/tests/test_business_memory.py` افزوده شدند و در بازبینی مستقل (`A07`) تأیید شدند.
+
 ## باشگاه مشتریان، تمرین بازیابی از API تا Outbox
 
 - تمرین بازیابی از مسیر HTTP ثبت و Audit را آغاز می‌کند. مقصد خالی از ۵۰۳ به ۲۰۰ می‌رسد و عضو، تاریخچه، مجوز نقش مالک و چهار شمارنده از API مقصد بازبینی می‌شوند. همان شناسهٔ درخواست، Audit و پیام Outbox را قبل و بعد از Worker پیدا می‌کند. [روش تمرین و سناریوهای پذیرش](CUSTOMER_CLUB_PILOT_RUNBOOK_FA.md).
