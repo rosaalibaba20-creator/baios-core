@@ -1,0 +1,50 @@
+{
+  "project_id": "BAIOS-CDF-001",
+  "active_mission": "AG-BAIOS-001",
+  "phase": "IMPLEMENT_TEST_REVIEW_VERIFY_PUSH",
+  "base_branch": "main",
+  "base_commit": "10c3fd4",
+  "working_branch": "antigravity/core-development",
+  "last_pushed_commit": "503655b4ce7a94acbe8ce1080f7c4967c8e903f0",
+  "official_documented_progress": {
+    "mission50_b09_audit_percent": 41.1,
+    "mission50_b09_audit_points": "575/1400",
+    "historical_insurance_baseline_percent": 53.6,
+    "historical_insurance_baseline_points": "750/1400",
+    "note": "Official score updates only after exact-head Memory/PostgreSQL/Chromium CI and independent review."
+  },
+  "environment": {
+    "mode": "local_windows_desktop",
+    "host": "CLIENT1",
+    "remote_cloud_agents_available": false,
+    "github_push_verified": true,
+    "github_pr_cli_or_token_available": false,
+    "postgres_local_available": false
+  },
+  "automations": [
+    {
+      "id": "baios-dev-controller",
+      "display_name": "BAIOS Development Controller",
+      "schedule": "CRON_TZ=Asia/Tehran */30 * * * *",
+      "role": "development_controller",
+      "enabled_by_agent": false,
+      "note": "User must enable in Automations dashboard."
+    },
+    {
+      "id": "baios-quality-guardian",
+      "display_name": "BAIOS Quality Guardian",
+      "schedule": "CRON_TZ=Asia/Tehran 0 */6 * * *",
+      "role": "quality_guardian_readonly",
+      "enabled_by_agent": false,
+      "note": "User must enable in Automations dashboard."
+    },
+    {
+      "id": "baios-daily-executive-report",
+      "display_name": "BAIOS Daily Executive Report",
+      "schedule": "CRON_TZ=Asia/Tehran 0 9 * * *",
+      "role": "daily_executive_report",
+      "enabled_by_agent": false,
+      "note": "User must enable in Automations dashboard."
+    }
+  ]
+}

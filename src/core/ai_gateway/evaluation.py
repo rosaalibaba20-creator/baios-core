@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
 from uuid import uuid4
 
 from core.ai_gateway.gateway import AIGateway, AIRequest, AISource

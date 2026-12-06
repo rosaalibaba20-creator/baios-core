@@ -1,5 +1,7 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,6 +24,7 @@ from core.ai_gateway import (
 from domains.contracts.entities.contract import Contract
 from domains.customer_club.activity import Activity
 from domains.customer_club.membership import Member
+from domains.insurance.policy import Policy
 from presentation.http_api import create_app
 
 
@@ -46,6 +49,14 @@ def test_policy_rejects_invalid_bounds():
         AIGatewayPolicy(max_output_chars=0)
     with pytest.raises(ValueError, match="timeout_seconds"):
         AIGatewayPolicy(timeout_seconds=0)
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        AIGatewayPolicy(timeout_seconds=float("nan"))
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        AIGatewayPolicy(timeout_seconds=float("inf"))
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        AIGatewayPolicy(timeout_seconds=True)
+    with pytest.raises(ValueError, match="max_calls_per_window"):
+        AIGatewayPolicy(max_calls_per_window=True)
     with pytest.raises(ValueError, match="allowed_tasks"):
         AIGatewayPolicy(allowed_tasks=frozenset({""}))
 
@@ -53,19 +64,43 @@ def test_policy_rejects_invalid_bounds():
 def test_sanitizer_redacts_pii_and_secrets_and_enforces_size():
     payload = {
         "mobile": "09123456789",
+        "member_mobile": "opaque-value",
+        "customer_phone": "opaque-phone",
+        "user_email": "masked-email",
+        "member_national_id": "1234567890",
+        "authorization_header": "opaque-auth",
         "api_key": "sk-secret1234567890",
+        "09123456780": "key-with-mobile",
+        "bad\x00key": "nul-key",
+        "telemetry": "safe-metric",
         "nested": {
-            "note": "Contact +۹۸۹۱۲۳۴۵۶۷۸۹ or user@example.com with Bearer tok_abc123",
+            "note": "Contact +۹۸۹۱۲۳۴۵۶۷۸۹ or 00989120001122 or 0912-345-6789 or user@example.com with Bearer tok_abc123",
             "null_text": "hello\x00world",
         },
         "returning_members": 3,
     }
     sanitized, redacted = sanitize_ai_context(payload, max_chars=2000)
-    assert redacted >= 5
+    assert redacted >= 12
     serialized = json.dumps(sanitized, ensure_ascii=False)
-    for forbidden in ("09123456789", "9123456789", "sk-secret", "user@example.com", "tok_abc123", "\x00"):
+    for forbidden in (
+        "09123456789",
+        "09123456780",
+        "9123456789",
+        "9120001122",
+        "0912-345-6789",
+        "opaque-value",
+        "opaque-phone",
+        "masked-email",
+        "1234567890",
+        "opaque-auth",
+        "sk-secret",
+        "user@example.com",
+        "tok_abc123",
+        "\x00",
+    ):
         assert forbidden not in serialized
     assert sanitized["returning_members"] == 3
+    assert sanitized["telemetry"] == "safe-metric"
     assert sanitized["nested"]["null_text"] == "helloworld"
 
     with pytest.raises(ValueError, match="maximum allowed size"):
@@ -334,3 +369,241 @@ def test_direct_via_gateway_wrappers_work_with_default_container():
     )
     assert club_res.source == "rule_based"
     assert club_res.value.reason == "insufficient_activity"
+
+
+def test_circuit_breaker_opens_on_repeated_failures_and_recovers_after_cooldown():
+    now = datetime(2026, 12, 7, 1, 0, tzinfo=UTC)
+    should_fail = True
+
+    def handler(*_args):
+        if should_fail:
+            raise TimeoutError("provider unreachable")
+        return AIModelSuggestion("Recovered explanation.", "stub-a1", "stub")
+
+    provider = _FakeProvider(handler)
+    gateway = AIGateway(
+        AIGatewayPolicy(
+            live_model_enabled=True,
+            circuit_failure_threshold=2,
+            circuit_cooldown_seconds=30,
+            max_calls_per_window=10,
+        ),
+        provider,
+        clock=lambda: now,
+    )
+
+    def call():
+        return gateway.execute(
+            AIRequest(
+                task="club_follow_up",
+                request_id=uuid4(),
+                actor_id="owner-1",
+                context={"returning_members": 1},
+                fallback=lambda: {"reason": "fewer_returning_members"},
+            )
+        )
+
+    assert call().fallback_reason == "provider_timeout"
+    assert gateway.metrics().circuit_state == "closed"
+    assert call().fallback_reason == "provider_timeout"
+    assert gateway.metrics().circuit_state == "open"
+
+    # While circuit is open, provider must not be called.
+    calls_before = len(provider.calls)
+    opened = call()
+    assert opened.fallback_reason == "circuit_open"
+    assert len(provider.calls) == calls_before
+
+    # Advance past cooldown -> half_open probe succeeds and closes circuit.
+    now = now + timedelta(seconds=31)
+    assert gateway.metrics().circuit_state == "half_open"
+    should_fail = False
+    recovered = call()
+    assert recovered.source == "model_assisted"
+    assert recovered.fallback_reason is None
+    metrics = gateway.metrics()
+    assert metrics.circuit_state == "closed"
+    assert metrics.consecutive_failures == 0
+    assert metrics.total_requests == 4
+    assert metrics.model_assisted_count == 1
+    assert metrics.rule_based_count == 3
+    assert metrics.fallback_reasons == {"circuit_open": 1, "provider_timeout": 2}
+
+
+def test_http_ai_gateway_metrics_and_insurance_renewals_routing(monkeypatch):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "reader-1", "kind": "user", "role": "reader", "token": "read-tok"},
+        {"id": "writer-1", "kind": "user", "role": "writer", "token": "write-tok"},
+        {"id": "owner-1", "kind": "user", "role": "owner", "token": "owner-tok"},
+    ]))
+    container = Container(backend="memory")
+    with TestClient(create_app(container)) as client:
+        assert client.get("/v1/ai-gateway/metrics").status_code == 401
+        assert client.get("/v1/ai-gateway/metrics", headers={"Authorization": "Bearer read-tok"}).status_code == 403
+        assert client.get("/v1/ai-gateway/metrics", headers={"Authorization": "Bearer write-tok"}).status_code == 403
+
+        renewals = client.get("/v1/insurance/renewals", headers={"Authorization": "Bearer read-tok"})
+        assert renewals.status_code == 200
+        assert renewals.headers["X-AI-Source"] == "rule_based"
+        assert renewals.headers["X-AI-Fallback-Reason"] == "live_model_disabled"
+
+        metrics_resp = client.get("/v1/ai-gateway/metrics", headers={"Authorization": "Bearer owner-tok"})
+        assert metrics_resp.status_code == 200
+        assert metrics_resp.headers["Cache-Control"] == "no-store"
+        body = metrics_resp.json()
+        assert body == {
+            "live_model_enabled": False,
+            "total_requests": 1,
+            "model_assisted_count": 0,
+            "rule_based_count": 1,
+            "total_redactions": 0,
+            "circuit_state": "closed",
+            "consecutive_failures": 0,
+            "fallback_reasons": {"live_model_disabled": 1},
+        }
+        audit = container.repository_provider.access_audit_repository.get_by_request_id(
+            UUID(metrics_resp.headers["X-Request-ID"])
+        )
+        assert (audit.action, audit.decision, audit.http_status) == ("ai_gateway_metrics", "allowed", 200)
+
+
+def test_ai_gateway_cli_evaluate_and_status(capsys):
+    from bootstrap.ai_gateway_cli import main as ai_gateway_cli
+
+    assert ai_gateway_cli(["evaluate"]) == 0
+    eval_out = json.loads(capsys.readouterr().out)
+    assert eval_out["total"] == 4
+    assert eval_out["passed"] == 4
+    assert eval_out["failed"] == 0
+    assert eval_out["pass_rate"] == 100.0
+
+    assert ai_gateway_cli(["status"]) == 0
+    status_out = json.loads(capsys.readouterr().out)
+    assert status_out["live_model_enabled"] is False
+    assert status_out["circuit_state"] == "closed"
+
+
+def test_gateway_handles_unconfigured_oversized_cyclic_zero_budget_and_failing_sink():
+    unconfigured = AIGateway(AIGatewayPolicy(live_model_enabled=True), provider=None)
+    res_unconf = unconfigured.execute(
+        AIRequest("club_follow_up", uuid4(), "owner-1", {"returning_members": 0}, lambda: "ok")
+    )
+    assert res_unconf.fallback_reason == "provider_unconfigured"
+
+    provider = _FakeProvider(lambda *_a: AIModelSuggestion("ok", "m1", "p1"))
+    zero_budget = AIGateway(
+        AIGatewayPolicy(live_model_enabled=True, max_calls_per_window=0, max_context_chars=40),
+        provider,
+        audit_sink=lambda _ev: (_ for _ in ()).throw(RuntimeError("sink down")),
+    )
+    res_zero = zero_budget.execute(
+        AIRequest("club_follow_up", uuid4(), "owner-1", {"a": 1}, lambda: "zero")
+    )
+    assert res_zero.value == "zero"
+    assert res_zero.fallback_reason == "budget_exhausted"
+
+    res_large = zero_budget.execute(
+        AIRequest("club_follow_up", uuid4(), "owner-1", {"note": "x" * 100}, lambda: "large")
+    )
+    assert res_large.value == "large"
+    assert res_large.fallback_reason == "context_too_large"
+
+    cyclic = {}
+    cyclic["self"] = cyclic
+    res_cyclic = zero_budget.execute(
+        AIRequest("club_follow_up", uuid4(), "owner-1", cyclic, lambda: "cyclic")
+    )
+    assert res_cyclic.value == "cyclic"
+    assert res_cyclic.fallback_reason == "invalid_context"
+    assert provider.calls == []
+
+
+def test_gateway_rejects_unsafe_model_metadata_and_half_open_probe_failure_and_storm():
+    unsafe_meta = AIGateway(
+        AIGatewayPolicy(live_model_enabled=True),
+        _FakeProvider(lambda *_a: AIModelSuggestion("Safe summary", "m\x001", "p1")),
+    )
+    res_meta = unsafe_meta.execute(
+        AIRequest("club_follow_up", uuid4(), "owner-1", {"k": 1}, lambda: "safe")
+    )
+    assert res_meta.source == "rule_based"
+    assert res_meta.fallback_reason == "unsafe_model_output"
+
+    now = datetime(2026, 12, 7, 2, 0, tzinfo=UTC)
+    probe_entered = Event()
+    release_probe = Event()
+    fail_probe = True
+
+    def concurrent_handler(*_args):
+        probe_entered.set()
+        release_probe.wait(timeout=5)
+        if fail_probe:
+            raise RuntimeError("still down")
+        return AIModelSuggestion("Recovered", "m1", "p1")
+
+    provider = _FakeProvider(concurrent_handler)
+    gateway = AIGateway(
+        AIGatewayPolicy(
+            live_model_enabled=True,
+            circuit_failure_threshold=1,
+            circuit_cooldown_seconds=30,
+            max_calls_per_window=10,
+        ),
+        provider,
+        clock=lambda: now,
+    )
+    release_probe.set()
+    assert (
+        gateway.execute(AIRequest("club_follow_up", uuid4(), "o1", {}, lambda: "v")).fallback_reason
+        == "provider_error"
+    )
+    assert gateway.metrics().circuit_state == "open"
+
+    # Move past cooldown -> half_open; test concurrent storm allows only one probe.
+    now = now + timedelta(seconds=31)
+    probe_entered.clear()
+    release_probe.clear()
+    ready = Barrier(2)
+
+    def run_first():
+        ready.wait(timeout=5)
+        return gateway.execute(AIRequest("club_follow_up", uuid4(), "o1", {}, lambda: "v"))
+
+    def run_second():
+        ready.wait(timeout=5)
+        probe_entered.wait(timeout=5)
+        res = gateway.execute(AIRequest("club_follow_up", uuid4(), "o1", {}, lambda: "v"))
+        release_probe.set()
+        return res
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(run_first)
+        f2 = pool.submit(run_second)
+        r1 = f1.result(timeout=5)
+        r2 = f2.result(timeout=5)
+
+    assert sorted([r1.fallback_reason, r2.fallback_reason]) == ["circuit_open", "provider_error"]
+    assert len(provider.calls) == 2  # initial failure + single half_open probe only
+    assert gateway.metrics().circuit_state == "open"  # half_open failure re-opened circuit
+
+
+def test_insurance_renewals_live_gateway_omits_policy_identifiers(monkeypatch):
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([
+        {"id": "reader-1", "kind": "user", "role": "reader", "token": "read-tok"},
+    ]))
+    provider = _FakeProvider(lambda *_a: AIModelSuggestion("Aggregate renewal summary.", "m1", "p1"))
+    gateway = AIGateway(AIGatewayPolicy(live_model_enabled=True), provider)
+    container = Container(backend="memory", ai_gateway=gateway)
+    today = datetime.now(UTC).date()
+    container.insurance_renewals.register(Policy("POL-SECRET-99", today, today + timedelta(days=5)))
+
+    with TestClient(create_app(container)) as client:
+        resp = client.get("/v1/insurance/renewals", headers={"Authorization": "Bearer read-tok"})
+
+    assert resp.status_code == 200
+    assert resp.headers["X-AI-Source"] == "model_assisted"
+    assert resp.json()["due_count"] == 1
+    assert len(provider.calls) == 1
+    serialized_ctx = json.dumps(provider.calls[0][1])
+    assert "POL-SECRET-99" not in serialized_ctx
+    assert "followed_up_by" not in serialized_ctx

@@ -1,6 +1,7 @@
-"""Governed Product AI Gateway with deterministic rule-based fallback and audit provenance."""
+"""Governed Product AI Gateway with deterministic fallback, circuit breaker, and audit provenance."""
 
-from collections import deque
+import logging
+from collections import Counter, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -13,8 +14,10 @@ from core.ai_gateway.policy import AIGatewayPolicy
 from core.ai_gateway.sanitizer import contains_sensitive_content, sanitize_ai_context
 
 
+logger = logging.getLogger(__name__)
 T = TypeVar("T")
 AISource = Literal["rule_based", "model_assisted"]
+CircuitState = Literal["closed", "open", "half_open"]
 
 
 @dataclass(frozen=True)
@@ -77,8 +80,22 @@ class AIGatewayResult(Generic[T]):
     audit_event: AIGatewayAuditEvent
 
 
+@dataclass(frozen=True)
+class AIGatewayMetrics:
+    """Aggregated telemetry snapshot across AI Gateway executions (no PII or prompts)."""
+
+    live_model_enabled: bool
+    total_requests: int
+    model_assisted_count: int
+    rule_based_count: int
+    total_redactions: int
+    circuit_state: CircuitState
+    consecutive_failures: int
+    fallback_reasons: dict[str, int]
+
+
 class AIGateway:
-    """Fail-closed gateway orchestrating policy, PII redaction, budget, fallback, and audit."""
+    """Fail-closed gateway orchestrating policy, PII redaction, budget, circuit breaker, fallback, and audit."""
 
     def __init__(
         self,
@@ -89,7 +106,7 @@ class AIGateway:
         audit_sink: Callable[[AIGatewayAuditEvent], None] | None = None,
         max_audit_records: int = 256,
     ) -> None:
-        if max_audit_records <= 0:
+        if type(max_audit_records) is not int or max_audit_records <= 0:
             raise ValueError("max_audit_records must be positive")
         self.policy = policy if policy is not None else AIGatewayPolicy()
         self._provider = provider
@@ -98,6 +115,14 @@ class AIGateway:
         self._lock = Lock()
         self._call_timestamps: deque[datetime] = deque()
         self._audit_events: deque[AIGatewayAuditEvent] = deque(maxlen=max_audit_records)
+        self._total_requests = 0
+        self._model_assisted_count = 0
+        self._rule_based_count = 0
+        self._total_redactions = 0
+        self._fallback_reasons: Counter[str] = Counter()
+        self._consecutive_failures = 0
+        self._circuit_opened_at: datetime | None = None
+        self._half_open_probe_in_flight = False
 
     def execute(self, request: AIRequest[T]) -> AIGatewayResult[T]:
         """Authorize, compute deterministic baseline, optionally invoke model, and audit."""
@@ -110,14 +135,16 @@ class AIGateway:
         # Deterministic domain result is always authoritative for read-only A1 decisions.
         value = request.fallback()
 
-        sanitized_context, redacted_count, context_too_large = self._prepare_context(request.context)
+        sanitized_context, redacted_count, context_error = self._prepare_context(request.context)
         source, fallback_reason, model_id, provider_name, explanation = self._resolve_suggestion(
             request=request,
             sanitized_context=sanitized_context,
-            context_too_large=context_too_large,
+            context_error=context_error,
         )
 
         latency_ms = round((perf_counter() - started) * 1000, 3)
+        with self._lock:
+            occurred_at = self._clock()
         audit_event = AIGatewayAuditEvent(
             request_id=request.request_id,
             task=request.task,
@@ -129,7 +156,7 @@ class AIGateway:
             provider=provider_name,
             redacted_count=redacted_count,
             latency_ms=latency_ms,
-            occurred_at=self._clock(),
+            occurred_at=occurred_at,
         )
         self._record_audit(audit_event)
         return AIGatewayResult(
@@ -146,33 +173,54 @@ class AIGateway:
         with self._lock:
             return tuple(self._audit_events)
 
+    def metrics(self) -> AIGatewayMetrics:
+        """Return aggregated non-PII gateway counters and current circuit state."""
+        with self._lock:
+            now = self._clock()
+            circuit_state = self._current_circuit_state_locked(now)
+            return AIGatewayMetrics(
+                live_model_enabled=self.policy.live_model_enabled,
+                total_requests=self._total_requests,
+                model_assisted_count=self._model_assisted_count,
+                rule_based_count=self._rule_based_count,
+                total_redactions=self._total_redactions,
+                circuit_state=circuit_state,
+                consecutive_failures=self._consecutive_failures,
+                fallback_reasons=dict(sorted(self._fallback_reasons.items())),
+            )
+
     def _prepare_context(
         self, context: Mapping[str, object]
-    ) -> tuple[dict[str, object] | None, int, bool]:
+    ) -> tuple[dict[str, object] | None, int, str | None]:
         try:
             sanitized, redacted_count = sanitize_ai_context(
                 context, max_chars=self.policy.max_context_chars
             )
-            return sanitized, redacted_count, False
-        except ValueError:
-            return None, 0, True
+            return sanitized, redacted_count, None
+        except RecursionError:
+            return None, 0, "invalid_context"
+        except ValueError as exc:
+            reason = "context_too_large" if "maximum allowed size" in str(exc) else "invalid_context"
+            return None, 0, reason
 
     def _resolve_suggestion(
         self,
         *,
         request: AIRequest[T],
         sanitized_context: dict[str, object] | None,
-        context_too_large: bool,
+        context_error: str | None,
     ) -> tuple[AISource, str | None, str | None, str | None, str | None]:
         fallback_text = request.deterministic_explanation
-        if context_too_large or sanitized_context is None:
-            return "rule_based", "context_too_large", None, None, fallback_text
+        if context_error is not None or sanitized_context is None:
+            return "rule_based", context_error or "invalid_context", None, None, fallback_text
         if not self.policy.live_model_enabled:
             return "rule_based", "live_model_disabled", None, None, fallback_text
         if self._provider is None:
             return "rule_based", "provider_unconfigured", None, None, fallback_text
-        if not self._consume_budget():
-            return "rule_based", "budget_exhausted", None, None, fallback_text
+
+        rejection_reason = self._acquire_provider_slot()
+        if rejection_reason is not None:
+            return "rule_based", rejection_reason, None, None, fallback_text
 
         try:
             suggestion = self._provider.suggest(
@@ -181,14 +229,18 @@ class AIGateway:
                 timeout_seconds=self.policy.timeout_seconds,
             )
         except TimeoutError:
+            self._record_provider_failure()
             return "rule_based", "provider_timeout", None, None, fallback_text
         except Exception:
+            self._record_provider_failure()
             return "rule_based", "provider_error", None, None, fallback_text
 
         invalid_reason = self._validate_suggestion(suggestion)
         if invalid_reason is not None:
+            self._record_provider_failure()
             return "rule_based", invalid_reason, None, None, fallback_text
 
+        self._record_provider_success()
         return (
             "model_assisted",
             None,
@@ -207,25 +259,74 @@ class AIGateway:
             return "invalid_model_output"
         if len(summary) > self.policy.max_output_chars:
             return "model_output_too_long"
-        if contains_sensitive_content(summary):
+        if (
+            contains_sensitive_content(summary)
+            or contains_sensitive_content(model_id)
+            or contains_sensitive_content(provider)
+        ):
             return "unsafe_model_output"
         return None
 
-    def _consume_budget(self) -> bool:
+    def _current_circuit_state_locked(self, now: datetime) -> CircuitState:
+        if self._circuit_opened_at is None:
+            return "closed"
+        cooldown = timedelta(seconds=self.policy.circuit_cooldown_seconds)
+        if now - self._circuit_opened_at < cooldown:
+            return "open"
+        return "half_open"
+
+    def _acquire_provider_slot(self) -> str | None:
+        with self._lock:
+            now = self._clock()
+            state = self._current_circuit_state_locked(now)
+            if state == "open":
+                return "circuit_open"
+            if state == "half_open" and self._half_open_probe_in_flight:
+                return "circuit_open"
+            if not self._consume_budget_locked(now):
+                return "budget_exhausted"
+            if state == "half_open":
+                self._half_open_probe_in_flight = True
+            return None
+
+    def _consume_budget_locked(self, now: datetime) -> bool:
         if self.policy.max_calls_per_window == 0:
             return False
-        now = self._clock()
         cutoff = now - timedelta(seconds=self.policy.window_seconds)
+        while self._call_timestamps and self._call_timestamps[0] <= cutoff:
+            self._call_timestamps.popleft()
+        if len(self._call_timestamps) >= self.policy.max_calls_per_window:
+            return False
+        self._call_timestamps.append(now)
+        return True
+
+    def _record_provider_failure(self) -> None:
         with self._lock:
-            while self._call_timestamps and self._call_timestamps[0] <= cutoff:
-                self._call_timestamps.popleft()
-            if len(self._call_timestamps) >= self.policy.max_calls_per_window:
-                return False
-            self._call_timestamps.append(now)
-            return True
+            now = self._clock()
+            self._half_open_probe_in_flight = False
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= self.policy.circuit_failure_threshold:
+                self._circuit_opened_at = now
+
+    def _record_provider_success(self) -> None:
+        with self._lock:
+            self._half_open_probe_in_flight = False
+            self._consecutive_failures = 0
+            self._circuit_opened_at = None
 
     def _record_audit(self, event: AIGatewayAuditEvent) -> None:
         with self._lock:
             self._audit_events.append(event)
+            self._total_requests += 1
+            self._total_redactions += event.redacted_count
+            if event.source == "model_assisted":
+                self._model_assisted_count += 1
+            else:
+                self._rule_based_count += 1
+                if event.fallback_reason:
+                    self._fallback_reasons[event.fallback_reason] += 1
         if self._audit_sink is not None:
-            self._audit_sink(event)
+            try:
+                self._audit_sink(event)
+            except Exception:
+                logger.warning("AI Gateway audit sink failed request_id=%s", event.request_id)

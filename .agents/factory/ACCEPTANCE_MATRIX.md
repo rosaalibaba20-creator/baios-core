@@ -1,0 +1,7 @@
+# ماتریس پذیرش کارخانه توسعه BAIOS (`BAIOS-CDF-001`)
+
+| شناسه مأموریت | جزء رسمی MVP / نقشه راه | معیارهای پذیرش قابل آزمون | شواهد تست فعلی | وضعیت گیت |
+| --- | --- | --- | --- | --- |
+| `AG-BAIOS-001` | یک AI Assistant ساده + Product AI Gateway (فصل‌های ۲۰، ۲۷، ۵۳ و ۵۴) | ۱) پیش‌فرض `live_model_enabled=False`؛ ۲) الزام هویت و فهرست سفید وظایف؛ ۳) پالایش PII/اسرار از کلیدها/مقادیر context و فراداده/خروجی مدل؛ ۴) بودجهٔ پنجره‌ای و Circuit Breaker تک‌پروب (`closed`/`open`/`half_open`) با fallback قطعی؛ ۵) حفظ کامل JSON مسیرهای قبلی A1؛ ۶) مسیر مالک-محور `/v1/ai-gateway/metrics` و CLI ارزیابی `bootstrap.ai_gateway_cli`؛ ۷) عبور از CI حافظه + PostgreSQL + Chromium و بازبینی مستقل | ۳۲۸ تست حافظه‌ای موفق (`pytest -q -m "not postgres"`) شامل ۱۹ تست جدید `test_ai_gateway.py` + خروجی ۴/۴ (۱۰۰٪) `bootstrap.ai_gateway_cli evaluate` + بازبینی مستقل امنیتی و رفع کامل ۸ یافته | در انتظار Draft PR و CI PostgreSQL |
+| `AG-BAIOS-002` | Business Memory + AI Gateway Audit پایدار (فصل ۶، ADR-076/077) | ذخیرهٔ پایدار Audit دروازه و حافظهٔ ترجیحات سازمانی با Consent صریح، Tenant Isolation و Migration سازگار با M85 | پیاده‌سازی‌نشده | مسدود به تکمیل `AG-BAIOS-001` و تثبیت Migration 9 در M85 |
+| `AG-BAIOS-003` | EventBus Envelope Compatibility (فصل ۱۲، ADR-056 تا 059) | ردیابی و پشتیبانی `version`، `correlation` و `causation` از `DomainEvent` تا `Outbox` و Replay بدون شکستن رویدادهای قبلی | پیاده‌سازی‌نشده | در صف (بعد از `AG-BAIOS-001`) |

@@ -7,10 +7,9 @@ from collections.abc import Mapping
 
 _REDACTED = "[REDACTED]"
 
-_SENSITIVE_KEY_TOKENS = frozenset({
+_SENSITIVE_SUBSTRINGS = (
     "mobile",
     "phone",
-    "tel",
     "token",
     "secret",
     "password",
@@ -20,9 +19,11 @@ _SENSITIVE_KEY_TOKENS = frozenset({
     "apikey",
     "credential",
     "national_id",
-    "ssn",
     "email",
-})
+    "ssn",
+)
+
+_SENSITIVE_BOUNDARY_KEY_PATTERN = re.compile(r"(?:^|_)(?:tel|telephone)(?:$|_)")
 
 _PERSIAN_ARABIC_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
@@ -31,15 +32,15 @@ _SENSITIVE_VALUE_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{12,}\b"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{16,}\b"),
-    re.compile(r"(?<!\d)(?:\+?98|0)?9\d{9}(?!\d)"),
+    re.compile(r"(?<!\d)(?:(?:\+|00)98|0)?9\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
 )
 
 
 def _is_sensitive_key(key: str) -> bool:
     normalized = key.strip().lower().replace("-", "_")
-    return normalized in _SENSITIVE_KEY_TOKENS or any(
-        token in normalized for token in ("token", "secret", "password", "credential", "api_key")
+    return bool(_SENSITIVE_BOUNDARY_KEY_PATTERN.search(normalized)) or any(
+        token in normalized for token in _SENSITIVE_SUBSTRINGS
     )
 
 
@@ -64,13 +65,14 @@ def _sanitize_value(value: object) -> tuple[object, int]:
         sanitized: dict[str, object] = {}
         total_redacted = 0
         for raw_key, item in value.items():
-            key = str(raw_key)
-            if _is_sensitive_key(key):
-                sanitized[key] = _REDACTED
+            cleaned_key, key_redacted = _scrub_string(str(raw_key))
+            total_redacted += key_redacted
+            if _is_sensitive_key(cleaned_key):
+                sanitized[cleaned_key] = _REDACTED
                 total_redacted += 1
                 continue
             cleaned_item, item_redacted = _sanitize_value(item)
-            sanitized[key] = cleaned_item
+            sanitized[cleaned_key] = cleaned_item
             total_redacted += item_redacted
         return sanitized, total_redacted
     if isinstance(value, (list, tuple)):
@@ -90,7 +92,7 @@ def sanitize_ai_context(
     """Redact PII and secrets from AI context and enforce a bounded size."""
     if not isinstance(context, Mapping):
         raise ValueError("AI context must be a mapping")
-    if max_chars <= 0:
+    if type(max_chars) is not int or max_chars <= 0:
         raise ValueError("max_chars must be positive")
     sanitized, redacted_count = _sanitize_value(context)
     encoded = json.dumps(sanitized, ensure_ascii=False, sort_keys=True)

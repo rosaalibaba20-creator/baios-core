@@ -24,6 +24,7 @@ from application.use_cases.recommend_contract_follow_up import (
 )
 from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from bootstrap.container import Container
+from core.ai_gateway import AIRequest, CircuitState
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
@@ -48,9 +49,11 @@ _POLICIES_PATH = "/v1/insurance/policies"
 _RENEWALS_PATH = "/v1/insurance/renewals"
 _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
+_AI_GATEWAY_METRICS_PATH = "/v1/ai-gateway/metrics"
 _TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{action}"
 _ROUTE_ACTIONS = {
     _TENANT_PERMISSION_PATH: "tenant_authorize",
+    _AI_GATEWAY_METRICS_PATH: "ai_gateway_metrics",
     MEMBERS_PATH: "club_enroll",
     LOOKUP_PATH: "club_lookup",
     REPORT_PATH: "club_report",
@@ -139,6 +142,17 @@ class RenewalMetricsResponse(BaseModel):
     expired_count: int
     followed_up_on_time_count: int
     followed_up_percentage: float | None
+
+
+class AIGatewayMetricsResponse(BaseModel):
+    live_model_enabled: bool
+    total_requests: int
+    model_assisted_count: int
+    rule_based_count: int
+    total_redactions: int
+    circuit_state: CircuitState
+    consecutive_failures: int
+    fallback_reasons: dict[str, int]
 
 
 def create_app(
@@ -431,25 +445,58 @@ def create_app(
 
     @app.get(_RENEWALS_PATH)
     def list_renewals(
-        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+        request: Request,
+        response: Response,
+        actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> DailyRenewalsResponse:
         today, due = container.insurance_renewals.daily()
-        policies = [
-            RenewalResponse(
-                **PolicyResponse.model_validate(policy).model_dump(),
-                days_until_expiry=(policy.end_date - today).days,
-                recommendation="review_renewal" if policy.followed_up_at is None else None,
-                reason="within_renewal_window" if policy.followed_up_at is None else None,
-            )
-            for policy in due
-        ]
         followed_up = sum(policy.followed_up_at is not None for policy in due)
+        actor_id = actor.actor_id or f"role:{actor.role}"
+        gateway_result = container.ai_gateway.execute(
+            AIRequest(
+                task="insurance_renewal_follow_up",
+                request_id=request.state.request_id,
+                actor_id=actor_id,
+                context={
+                    "as_of": today.isoformat(),
+                    "due_count": len(due),
+                    "followed_up_count": followed_up,
+                    "pending_count": len(due) - followed_up,
+                },
+                fallback=lambda: [
+                    RenewalResponse(
+                        **PolicyResponse.model_validate(policy).model_dump(),
+                        days_until_expiry=(policy.end_date - today).days,
+                        recommendation="review_renewal" if policy.followed_up_at is None else None,
+                        reason="within_renewal_window" if policy.followed_up_at is None else None,
+                    )
+                    for policy in due
+                ],
+            )
+        )
+        attach_ai_provenance_headers(response, gateway_result)
         return DailyRenewalsResponse(
             as_of=today,
             due_count=len(due),
             followed_up_count=followed_up,
             followed_up_percentage=round(100 * followed_up / len(due), 2) if due else None,
-            policies=policies,
+            policies=gateway_result.value,
+        )
+
+    @app.get(_AI_GATEWAY_METRICS_PATH)
+    def ai_gateway_metrics(
+        _actor: Annotated[SandboxIdentity, Depends(authorize_owner)],
+    ) -> AIGatewayMetricsResponse:
+        metrics = container.ai_gateway.metrics()
+        return AIGatewayMetricsResponse(
+            live_model_enabled=metrics.live_model_enabled,
+            total_requests=metrics.total_requests,
+            model_assisted_count=metrics.model_assisted_count,
+            rule_based_count=metrics.rule_based_count,
+            total_redactions=metrics.total_redactions,
+            circuit_state=metrics.circuit_state,
+            consecutive_failures=metrics.consecutive_failures,
+            fallback_reasons=metrics.fallback_reasons,
         )
 
     @app.get(_RENEWAL_METRICS_PATH)

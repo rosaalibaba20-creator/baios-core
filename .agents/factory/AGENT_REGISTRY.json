@@ -1,0 +1,22 @@
+{
+  "factory_id": "BAIOS-CDF-001",
+  "orchestration_mode": "Antigravity Subagents (local desktop; /swarm requires explicit user /swarm invocation)",
+  "agents": [
+    {"id": "A00", "role": "Chief Orchestrator", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A01", "role": "System Architect", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A02", "role": "Core Developer", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A03", "role": "AI Gateway Engineer", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A04", "role": "Memory Engineer", "status": "standby_ag_baios_002", "mechanism": "queued"},
+    {"id": "A05", "role": "Mission Engine Engineer", "status": "standby", "mechanism": "factory_state"},
+    {"id": "A06", "role": "Multi-Agent Engineer", "status": "active", "mechanism": "subagent_registry"},
+    {"id": "A07", "role": "Security Engineer", "status": "active", "mechanism": "subagent_review"},
+    {"id": "A08", "role": "Database Engineer", "status": "standby_avoid_m85_migration9_conflict", "mechanism": "deferred"},
+    {"id": "A09", "role": "QA Engineer", "status": "active", "mechanism": "pytest_and_cli_eval"},
+    {"id": "A10", "role": "DevOps Engineer", "status": "active", "mechanism": "env_and_sidecar_config"},
+    {"id": "A11", "role": "Frontend Engineer", "status": "standby", "mechanism": "preserved_existing_ui"},
+    {"id": "A12", "role": "Value Engine Engineer", "status": "standby", "mechanism": "a1_customer_club_and_insurance"},
+    {"id": "A13", "role": "Documentation Engineer", "status": "active", "mechanism": "docs_and_factory_memory"},
+    {"id": "A14", "role": "Independent Reviewer", "status": "active", "mechanism": "invoke_subagent"},
+    {"id": "A15", "role": "Resource Guardian", "status": "active", "mechanism": "fail_closed_zero_paid_calls"}
+  ]
+}
