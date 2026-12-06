@@ -73,8 +73,10 @@ def test_memory_consent_and_entry_invariants():
 @pytest.fixture
 def memory_harness(request):
     backend = request.param
+    pg_url = None
     if backend == "postgres":
-        container = Container(request.getfixturevalue("postgres_url"))
+        pg_url = request.getfixturevalue("postgres_url")
+        container = Container(pg_url)
         session = container.database_provider.session
         container.unit_of_work.run(lambda: create_tenant_schema(session))
         container.unit_of_work.run(lambda: create_tenant_memory_schema(session))
@@ -84,9 +86,7 @@ def memory_harness(request):
     current_time = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
     def make_service(context: TenantContext, *, fresh: bool = False) -> BusinessMemoryService:
-        active_container = (
-            Container(container.database_provider.config.url) if (fresh and backend == "postgres") else container
-        )
+        active_container = Container(pg_url) if (fresh and pg_url is not None) else container
         if backend == "postgres":
             repo = PostgresTenantMemoryRepository(active_container.database_provider.session, context)
             outbox = TenantMemoryOutbox(repo.scope, context.tenant_id)
