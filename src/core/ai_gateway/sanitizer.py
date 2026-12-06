@@ -1,0 +1,107 @@
+"""Context sanitization and PII/secret redaction for the AI Gateway."""
+
+import json
+import re
+from collections.abc import Mapping
+
+
+_REDACTED = "[REDACTED]"
+
+_SENSITIVE_KEY_TOKENS = frozenset({
+    "mobile",
+    "phone",
+    "tel",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "authorization",
+    "api_key",
+    "apikey",
+    "credential",
+    "national_id",
+    "ssn",
+    "email",
+})
+
+_PERSIAN_ARABIC_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+_SENSITIVE_VALUE_PATTERNS = (
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]+=*"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{12,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{16,}\b"),
+    re.compile(r"(?<!\d)(?:\+?98|0)?9\d{9}(?!\d)"),
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+)
+
+
+def _is_sensitive_key(key: str) -> bool:
+    normalized = key.strip().lower().replace("-", "_")
+    return normalized in _SENSITIVE_KEY_TOKENS or any(
+        token in normalized for token in ("token", "secret", "password", "credential", "api_key")
+    )
+
+
+def _scrub_string(value: str) -> tuple[str, int]:
+    cleaned = value.replace("\x00", "")
+    normalized = cleaned.translate(_PERSIAN_ARABIC_DIGITS)
+    redactions = 0
+    for pattern in _SENSITIVE_VALUE_PATTERNS:
+        normalized, hits = pattern.subn(_REDACTED, normalized)
+        redactions += hits
+    if redactions > 0:
+        return normalized, redactions
+    return cleaned, 0
+
+
+def _sanitize_value(value: object) -> tuple[object, int]:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value, 0
+    if isinstance(value, str):
+        return _scrub_string(value)
+    if isinstance(value, Mapping):
+        sanitized: dict[str, object] = {}
+        total_redacted = 0
+        for raw_key, item in value.items():
+            key = str(raw_key)
+            if _is_sensitive_key(key):
+                sanitized[key] = _REDACTED
+                total_redacted += 1
+                continue
+            cleaned_item, item_redacted = _sanitize_value(item)
+            sanitized[key] = cleaned_item
+            total_redacted += item_redacted
+        return sanitized, total_redacted
+    if isinstance(value, (list, tuple)):
+        items = []
+        total_redacted = 0
+        for item in value:
+            cleaned_item, item_redacted = _sanitize_value(item)
+            items.append(cleaned_item)
+            total_redacted += item_redacted
+        return items, total_redacted
+    return _scrub_string(str(value))
+
+
+def sanitize_ai_context(
+    context: Mapping[str, object], *, max_chars: int = 2000
+) -> tuple[dict[str, object], int]:
+    """Redact PII and secrets from AI context and enforce a bounded size."""
+    if not isinstance(context, Mapping):
+        raise ValueError("AI context must be a mapping")
+    if max_chars <= 0:
+        raise ValueError("max_chars must be positive")
+    sanitized, redacted_count = _sanitize_value(context)
+    encoded = json.dumps(sanitized, ensure_ascii=False, sort_keys=True)
+    if len(encoded) > max_chars:
+        raise ValueError("AI context exceeds maximum allowed size")
+    return sanitized, redacted_count
+
+
+def contains_sensitive_content(text: str) -> bool:
+    """Return True if text contains NUL bytes or recognizable PII/secret patterns."""
+    if "\x00" in text:
+        return True
+    _, redactions = _scrub_string(text)
+    return redactions > 0

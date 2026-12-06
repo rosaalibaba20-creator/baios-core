@@ -1,12 +1,14 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from application.use_cases.customer_club import ActivityConflict, MemberNotFound, MembershipConsentRequired
 from application.use_cases.recommend_club_follow_up import (
-    ClubFollowUpRecommendation, recommend_club_follow_up,
+    ClubFollowUpRecommendation,
+    recommend_club_follow_up,
+    recommend_club_follow_up_via_gateway,
 )
 from domains.customer_club.activity import ActivityKind
 
@@ -67,7 +69,14 @@ class ClubReportResponse(BaseModel):
     returning_members: int
 
 
-def register_customer_club_routes(app, club, authorize_write, authorize_read, authorize_owner):
+def attach_ai_provenance_headers(response: Response, gateway_result) -> None:
+    """Attach non-breaking AI Gateway provenance headers to A1 HTTP responses."""
+    response.headers["X-AI-Source"] = gateway_result.source
+    if gateway_result.fallback_reason:
+        response.headers["X-AI-Fallback-Reason"] = gateway_result.fallback_reason
+
+
+def register_customer_club_routes(app, club, authorize_write, authorize_read, authorize_owner, ai_gateway=None):
     @app.post(MEMBERS_PATH)
     def enroll_member(body: EnrollMemberRequest, request: Request, _actor=Depends(authorize_write)) -> MemberResponse:
         try:
@@ -132,9 +141,25 @@ def register_customer_club_routes(app, club, authorize_write, authorize_read, au
 
     @app.get(RECOMMENDATION_PATH)
     def recommendation(
-        from_date: date, to_date: date, _actor=Depends(authorize_owner),
+        from_date: date,
+        to_date: date,
+        request: Request,
+        response: Response,
+        actor=Depends(authorize_owner),
     ) -> ClubFollowUpRecommendation:
         try:
-            return recommend_club_follow_up(club, from_date, to_date)
+            if ai_gateway is None:
+                return recommend_club_follow_up(club, from_date, to_date)
+            actor_id = getattr(actor, "actor_id", None) or f"role:{getattr(actor, 'role', 'owner')}"
+            gateway_result = recommend_club_follow_up_via_gateway(
+                club,
+                from_date,
+                to_date,
+                gateway=ai_gateway,
+                request_id=request.state.request_id,
+                actor_id=actor_id,
+            )
         except ValueError as error:
             raise HTTPException(422, detail="invalid_club_report_period") from error
+        attach_ai_provenance_headers(response, gateway_result)
+        return gateway_result.value

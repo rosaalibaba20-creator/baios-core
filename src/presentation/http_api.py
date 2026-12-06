@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -20,7 +20,7 @@ from application.use_cases.insurance_renewals import InvalidRenewalMetricsPeriod
 from application.use_cases.recommend_contract_follow_up import (
     FollowUp,
     FollowUpReason,
-    assess_contract_follow_up,
+    assess_contract_follow_up_via_gateway,
 )
 from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from bootstrap.container import Container
@@ -29,7 +29,7 @@ from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
     ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH,
-    register_customer_club_routes,
+    attach_ai_provenance_headers, register_customer_club_routes,
 )
 from presentation.customer_club_ui import register_customer_club_ui
 from presentation.sandbox_identity import (
@@ -388,14 +388,25 @@ def create_app(
     @app.get(_RECOMMENDATION_PATH)
     def get_contract_recommendation(
         contract_id: str,
-        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+        request: Request,
+        response: Response,
+        actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> ContractFollowUpResponse:
         result = container.get_contract_use_case.lookup(contract_id)
         if isinstance(result, Failure):
             raise HTTPException(404, detail=result.error)
         contract = result.value
         as_of = datetime.now(UTC).date()
-        decision = assess_contract_follow_up(contract, as_of=as_of)
+        actor_id = actor.actor_id or f"role:{actor.role}"
+        gateway_result = assess_contract_follow_up_via_gateway(
+            contract,
+            as_of=as_of,
+            gateway=container.ai_gateway,
+            request_id=request.state.request_id,
+            actor_id=actor_id,
+        )
+        decision = gateway_result.value
+        attach_ai_provenance_headers(response, gateway_result)
         return ContractFollowUpResponse(
             as_of=as_of,
             recommendation=decision.recommendation,
@@ -477,6 +488,7 @@ def create_app(
 
     register_customer_club_routes(
         app, container.customer_club, authorize_write, authorize_read, authorize_owner,
+        ai_gateway=container.ai_gateway,
     )
     register_customer_club_ui(app)
     if outcome_tenant is not None:

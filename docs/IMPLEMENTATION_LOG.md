@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۶ دسامبر ۲۰۲۶، پایهٔ Product AI Gateway و ارزیابی A1 (AG-BAIOS-001)
+
+- پکیج `src/core/ai_gateway` شامل `AIGatewayPolicy`، `sanitize_ai_context`، `AIGateway`، `AIGatewayAuditEvent` و `evaluate_a1_gateway` برای یک AI Assistant ساده (A1) پیاده‌سازی شد. پیش‌فرض دروازه `live_model_enabled=False` است، هیچ فراخوانی بیرونی یا هزینهٔ جدیدی فعال نمی‌شود، داده‌های حساس (شمارهٔ موبایل، توکن، ایمیل و کلید) پیش از آداپتور مدل پالوده می‌شوند و هر خطا، اتمام بودجه یا خروجی ناامن به نتیجهٔ قطعی دامنه برمی‌گردد.
+- `Container` به `ai_gateway` مجهز شد و دو مسیر خواندنی A1 (`/v1/customer-club/recommendation` و `/v1/contracts/recommendations`) بدون تغییر بدنهٔ JSON قبلی از طریق `recommend_club_follow_up_via_gateway` و `assess_contract_follow_up_via_gateway` به دروازه متصل شدند و هدرهای `X-AI-Source` و `X-AI-Fallback-Reason` را ثبت می‌کنند.
+- در اجرای محلی پس از آخرین ویرایش با پایتون ایزوله، آزمون‌های حافظه‌ای (`pytest -q -m "not postgres"`) شامل ۳۲۲ تست موفق (۳۰۹ تست مبنا + ۱۳ تست جدید `tests/tests/test_ai_gateway.py`) و ۲۱۷ تست PostgreSQL در وضعیت deselected (به‌دلیل نبود PostgreSQL محلی روی این میزبان ویندوزی) ثبت شد. اجرای CI کامل PostgreSQL و Chromium روی رأس شاخهٔ `antigravity/core-development` لازم است.
+
 ## باشگاه مشتریان، تمرین بازیابی از API تا Outbox
 
 - تمرین بازیابی از مسیر HTTP ثبت و Audit را آغاز می‌کند. مقصد خالی از ۵۰۳ به ۲۰۰ می‌رسد و عضو، تاریخچه، مجوز نقش مالک و چهار شمارنده از API مقصد بازبینی می‌شوند. همان شناسهٔ درخواست، Audit و پیام Outbox را قبل و بعد از Worker پیدا می‌کند. [روش تمرین و سناریوهای پذیرش](CUSTOMER_CLUB_PILOT_RUNBOOK_FA.md).
