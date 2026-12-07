@@ -722,3 +722,208 @@ def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, 
             (member_id,),
         )
         assert [row["decision"] for row in cursor.fetchall()] == ["granted", "withdrawn", "granted"]
+
+
+def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp_path):
+    from datetime import timedelta
+
+    from application.use_cases.mission_engine import MissionEngineService
+    from domains.missions.events import (
+        MissionApprovalRequested,
+        MissionApproved,
+        MissionCompleted,
+        MissionEnqueued,
+        MissionStarted,
+    )
+    from domains.missions.mission import MissionRiskLevel, MissionStatus
+    from infrastructure.outbox.outbox_processor import OutboxProcessor
+    from infrastructure.outbox.postgres_outbox_repository import (
+        PostgresOutboxEnvelopeStore,
+        PostgresOutboxRepository,
+        create_outbox_envelope_schema,
+    )
+    from infrastructure.tenancy.mission_store import (
+        PostgresTenantMissionRepository,
+        create_tenant_mission_schema,
+    )
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from shared.tenant_context import TenantContext
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    source_session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(source_session))
+    source.unit_of_work.run(lambda: create_tenant_mission_schema(source_session))
+    source.unit_of_work.run(lambda: create_outbox_envelope_schema(source_session))
+
+    base_time = datetime(2026, 12, 7, 16, 0, tzinfo=UTC)
+    current = {"now": base_time}
+
+    def tick_source_clock() -> datetime:
+        current["now"] = current["now"] + timedelta(seconds=1)
+        return current["now"]
+
+    tenant_id, other_tenant_id = uuid4(), uuid4()
+    writer_ctx = TenantContext(tenant_id, uuid4())
+    approver_ctx = TenantContext(tenant_id, uuid4())
+    worker_ctx = TenantContext(tenant_id, uuid4())
+    other_ctx = TenantContext(other_tenant_id, uuid4())
+
+    source_outbox = PostgresOutboxRepository(
+        source_session, envelope_store=PostgresOutboxEnvelopeStore(source_session)
+    )
+    src_writer = MissionEngineService(
+        PostgresTenantMissionRepository(source_session, writer_ctx),
+        source.unit_of_work,
+        source_outbox,
+        clock=tick_source_clock,
+    )
+    src_approver = MissionEngineService(
+        PostgresTenantMissionRepository(source_session, approver_ctx),
+        source.unit_of_work,
+        source_outbox,
+        clock=tick_source_clock,
+    )
+    src_worker = MissionEngineService(
+        PostgresTenantMissionRepository(source_session, worker_ctx),
+        source.unit_of_work,
+        source_outbox,
+        clock=tick_source_clock,
+    )
+
+    parent_id, child_id = uuid4(), uuid4()
+    req_enq, req_sub, req_app, req_clm, req_child = (uuid4() for _ in range(5))
+    src_writer.enqueue_mission(
+        writer_ctx,
+        actor_kind="user",
+        role="writer",
+        mission_id=parent_id,
+        mission_key="AG-RESTORE-PARENT",
+        title="Parent mission surviving restore",
+        agent_level="A2",
+        risk_level=MissionRiskLevel.HIGH,
+        requires_approval=True,
+        request_id=req_enq,
+    )
+    src_writer.submit_for_approval(
+        writer_ctx, actor_kind="user", role="writer", mission_id=parent_id, request_id=req_sub
+    )
+    src_approver.approve_mission(
+        approver_ctx, actor_kind="user", role="owner", mission_id=parent_id, request_id=req_app
+    )
+    src_worker.claim_mission(
+        worker_ctx,
+        actor_kind="user",
+        role="owner",
+        mission_id=parent_id,
+        lease_seconds=60,
+        request_id=req_clm,
+    )
+    src_writer.enqueue_mission(
+        writer_ctx,
+        actor_kind="user",
+        role="writer",
+        mission_id=child_id,
+        mission_key="AG-RESTORE-CHILD",
+        title="Dependent child mission",
+        agent_level="A1",
+        risk_level=MissionRiskLevel.LOW,
+        requires_approval=False,
+        dependencies=(parent_id,),
+        request_id=req_child,
+    )
+
+    restore_database(source_url, target_url, tmp_path / "mission-engine.dump")
+    target = Container(target_url)
+    target_session = target.database_provider.session
+
+    with target_session.cursor() as cursor:
+        cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
+        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 10))
+
+    current["now"] = base_time + timedelta(seconds=120)
+    target_outbox = PostgresOutboxRepository(
+        target_session, envelope_store=PostgresOutboxEnvelopeStore(target_session)
+    )
+    tgt_writer = MissionEngineService(
+        PostgresTenantMissionRepository(target_session, writer_ctx),
+        target.unit_of_work,
+        target_outbox,
+        clock=lambda: current["now"],
+    )
+    tgt_worker = MissionEngineService(
+        PostgresTenantMissionRepository(target_session, worker_ctx),
+        target.unit_of_work,
+        target_outbox,
+        clock=lambda: current["now"],
+    )
+    tgt_other = MissionEngineService(
+        PostgresTenantMissionRepository(target_session, other_ctx),
+        target.unit_of_work,
+        target_outbox,
+        clock=lambda: current["now"],
+    )
+
+    # Tenant isolation and prior state must survive restore.
+    assert tgt_other.get_mission(other_ctx, actor_kind="user", role="reader", mission_id=parent_id) is None
+    restored_parent = tgt_writer.get_mission(
+        writer_ctx, actor_kind="user", role="reader", mission_id=parent_id
+    )
+    assert restored_parent is not None
+    assert restored_parent.status is MissionStatus.RUNNING
+    assert len(tgt_writer.list_checkpoints(writer_ctx, actor_kind="user", role="reader", mission_id=parent_id)) == 4
+
+    # Expired lease recovers after restart/restore, completes, and unlocks child mission.
+    req_rec, req_reclaim, req_done, req_child_app, req_child_clm = (uuid4() for _ in range(5))
+    recovered = tgt_writer.recover_expired_lease(
+        writer_ctx, actor_kind="user", role="owner", mission_id=parent_id, request_id=req_rec
+    )
+    assert recovered.status is MissionStatus.APPROVED
+    tgt_worker.claim_mission(
+        worker_ctx, actor_kind="user", role="owner", mission_id=parent_id, request_id=req_reclaim
+    )
+    completed = tgt_worker.complete_mission(
+        worker_ctx,
+        actor_kind="user",
+        role="owner",
+        mission_id=parent_id,
+        checkpoint_ref="ckpt-restored-done",
+        request_id=req_done,
+    )
+    assert completed.status is MissionStatus.SUCCEEDED
+
+    tgt_worker.approve_mission(
+        worker_ctx, actor_kind="user", role="owner", mission_id=child_id, request_id=req_child_app
+    )
+    started_child = tgt_worker.claim_mission(
+        worker_ctx, actor_kind="user", role="owner", mission_id=child_id, request_id=req_child_clm
+    )
+    assert started_child.status is MissionStatus.RUNNING
+
+    delivered = []
+    for event_cls in (
+        MissionEnqueued,
+        MissionApprovalRequested,
+        MissionApproved,
+        MissionStarted,
+        MissionCompleted,
+    ):
+        target.bus.subscribe(event_cls, delivered.append)
+    processor = OutboxProcessor(target_outbox, target.dispatcher, unit_of_work=target.unit_of_work)
+    assert processor.process_pending() == 10
+    assert all(event.version == 1 for event in delivered)
+    assert [e.correlation_id for e in delivered[:5]] == [
+        str(req_enq),
+        str(req_sub),
+        str(req_app),
+        str(req_clm),
+        str(req_child),
+    ]
+    assert {e.correlation_id for e in delivered[5:]} == {
+        str(req_rec),
+        str(req_reclaim),
+        str(req_done),
+        str(req_child_app),
+        str(req_child_clm),
+    }

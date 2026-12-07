@@ -1,5 +1,21 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، هم‌ترازسازی و پذیرش پس از #171 برای Mission Engine (`AG-BAIOS-005` / `PR #170`)
+
+- شاخهٔ `antigravity/mission-ag-baios-004` بدون force-push با `main` (`3628252d4a491a40debc9b2f9f8b038dd0d3ef86`، حاصل ادغام `PR #171`) هم‌تراز شد، تداخل `IMPLEMENTATION_LOG.md` حل گردید و بررسی Migrationها در `tests/tests/test_mission_engine.py` به بازهٔ رسمی `1..9` به‌روزرسانی شد.
+- یکسان‌سازی معماری و حذف انتزاعات تکراری:
+  - انتقال فهرست مجوزهای `mission.*` به `src/shared/role_policy.py` و تفویض `authorize_mission_action` در `src/domains/missions/policy.py` به `authorize_tenant_action` با کنترل fail-closed نوع `TenantContext` و `role`.
+  - تکمیل سازگاری ADR-056 (`version`، `correlation_id`، `causation_id` و `from_payload()`) در هر شش رویداد دامنهٔ مأموریت (`src/domains/missions/events.py`)، ثبت آن‌ها در `OutboxProcessor._EVENT_TYPES` (`src/infrastructure/outbox/outbox_processor.py`) و انتقال `correlation_id=request_id` در `MissionEngineService`.
+  - افزودن آداپتور `TenantMissionOutbox` و ارتقای امن و مشروط ستون‌های `baios_tenant_outbox` (`request_id`, `payload`, `created_at`) در `create_tenant_mission_schema` (`src/infrastructure/tenancy/mission_store.py`) بدون تغییر Migrationهای `1..9`.
+- افزودن آزمون‌های یکپارچگی پس از #171 (`tests/tests/test_mission_engine_post171_integration.py`)، آزمون بازیابی منطقی `pg_dump`/`pg_restore` برای صف مأموریت‌ها و Outbox (`test_mission_engine_and_outbox_survive_logical_restore` در `tests/tests/test_postgres_restore.py`) و آپلود Artifactهای JUnit XML (`memory-junit`، `postgres-junit`، `browser-junit`) در `.github/workflows/tests.yml`.
+- یادداشت صریح آمادگی عملیاتی: اجرای تک‌مأموریت فعال در هر سازمان (`enforce_single_running`)، صف پایدار، دروازهٔ تأیید انسانی و بازیابی Lease پس از Restart/Restore تأیید شدند؛ عملیات خودکار ۲۴/۷ و زمان‌بندی مستقل پس‌زمینه هنوز مستقر نیست و ادعا نمی‌شود.
+
+## ۷ دسامبر ۲۰۲۶، موتور مأموریت‌های حاکمیتی Mission Engine (AG-BAIOS-004)
+
+- دامنهٔ `src/domains/missions` شامل ماشین وضعیت `Mission` (`queued`/`awaiting_approval`/`approved`/`running`/`succeeded`/`failed`/`cancelled`)، سقف اختیار عامل (`A0..A3` و منع صریح `A4` طبق ADR-075)، الزام تأیید انسانی مستقل (`approver_id != requester_id`) برای مأموریت‌های `high`/`critical`، جداسازی Tenant و مهار اسرار/PII در عنوان و چک‌پوینت پیاده‌سازی شد.
+- سرویس `MissionEngineService` در `src/application/use_cases/mission_engine.py` صف‌بندی تکرارناپذیر مأموریت، کنترل وابستگی‌ها، سیاست یک مأموریت فعال در هر سازمان (`enforce_single_running`)، Lease زمانی و بازیابی Lease منقضی‌شده، Retry محدود، ثبت Checkpointها و انتشار رویدادهای اتمیک Outbox (`MissionEnqueued`، `MissionApprovalRequested`، `MissionApproved`، `MissionStarted`، `MissionCompleted`، `MissionCancelled` با شناسه‌های مرجع فقط) را ارائه می‌کند.
+- مخازن `InMemoryMissionRepository` و مخزن opt-in پسگرس `PostgresTenantMissionRepository` (`create_tenant_mission_schema` با جداول `baios_tenant_missions` و `baios_tenant_mission_checkpoints` بدون تداخل با Migration 1..9 در `main`) همراه با قفل صف سازمان و تست‌های واحد، هم‌زمانی و یکپارچگی افزوده شدند.
+
 ## ۷ دسامبر ۲۰۲۶، ممیزی پیش از ادغام نهایی PR #171 (`integration/m85-antigravity-core`)
 
 - ممیزی مستقل فایل‌به‌فایل (۸۷ فایل تغییریافته در دو بخش M85/Staging/Presentation و AI Gateway/Business Memory/ADR-056/Docs) روی رأس `acce5948c932129b8963fc053446c8fd17c92b8b` انجام شد (۰ یافتهٔ Critical، ۰ یافتهٔ High در کد اجرایی).

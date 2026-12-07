@@ -4,9 +4,10 @@
 
 نسخهٔ آزمایشی باشگاه مشتریان با عضویت، ثبت فعالیت، گزارش و آزمون Chromium در `main` ادغام شد. [PR #98](https://github.com/rosaalibaba20-creator/baios-core/pull/98) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/45979128136)
 
-## یکپارچه‌سازی هسته (شاخهٔ `integration/m85-antigravity-core`)
+## یکپارچه‌سازی هسته (PR #171 ادغام‌شده در `main`) و موتور مأموریت‌ها (`PR #170` / `AG-BAIOS-005`)
 
-در شاخهٔ یکپارچهٔ `integration/m85-antigravity-core`، چهار بستهٔ `PR #166` (Migration 9 و چرخهٔ عمر رضایت M85 B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope مطابق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory با Consent و Tenant Isolation) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway و ارزیابی A1) هم‌تراز شدند، تداخل‌های `role_policy.py`، `customer_club_api.py`، `http_api.py` و `IMPLEMENTATION_LOG.md` برطرف شدند و آزمون‌های تکمیلی B01/B02 و بازیابی `SingleConsent` افزوده شدند. امتیاز رسمی `main` تا زمان تأیید و ادغام مالک تغییر نمی‌کند.
+- **ادغام هستهٔ یکپارچه (`PR #171` ← `main`):** شاخهٔ `integration/m85-antigravity-core` شامل `PR #166` (Migration 9 و چرخهٔ عمر رضایت M85 B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope مطابق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway) در کامیت `3628252d4a491a40debc9b2f9f8b038dd0d3ef86` روی `main` ادغام شد ([CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47839738257)).
+- **هم‌ترازسازی موتور مأموریت‌ها پس از #171 (`Draft PR #170`):** در شاخهٔ `antigravity/mission-ag-baios-004`، پایهٔ موتور مأموریت‌های حاکمیتی (`MissionEngineService`، سقف `A0..A3` و منع `A4` طبق ADR-075، کنترل دوگانهٔ تأیید، تک مأموریت فعال، Lease و بازیابی، Checkpointهای اتمیک و Outbox) بدون force-push با `main` (`3628252`) هم‌تراز شد، به `src/shared/role_policy.py`، `authorize_tenant_action`، Event Envelope ADR-056 و `TenantMissionOutbox` متصل گردید و آزمون‌های یکپارچگی و بازیابی `pg_dump`/`pg_restore` آن افزوده شدند. قابلیت **عملیات خودکار ۲۴/۷** تا پیش از ساخت دیمون زمان‌بند و پایش پیوسته فعال **نیست** و ادعا نمی‌شود. امتیاز رسمی `main` همچنان مطابق ممیزی رسمی پیشین باقی می‌ماند تا تصمیم مالک و شواهد L4/پایلوت ثبت شود.
 
 ## MVP رسمی
 

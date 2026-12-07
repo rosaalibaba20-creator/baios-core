@@ -40,6 +40,14 @@ jobs:
               raise SystemExit("Memory CI requires executed tests without skips")
           PY
 
+      - name: Upload memory JUnit XML
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: memory-junit
+          path: memory-results.xml
+          if-no-files-found: error
+
   postgres:
     name: PostgreSQL integration tests
     runs-on: ubuntu-latest
@@ -83,11 +91,20 @@ jobs:
               raise SystemExit(f"PostgreSQL CI skipped {len(skipped)} test(s)")
           PY
 
+      - name: Upload PostgreSQL JUnit XML
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: postgres-junit
+          path: postgres-results.xml
+          if-no-files-found: error
+
       - name: Install Chromium browser test dependencies
         run: |
           npm install --ignore-scripts --no-save --no-package-lock --prefix "$RUNNER_TEMP/baios-browser" playwright@1.62.1
           "$RUNNER_TEMP/baios-browser/node_modules/.bin/playwright" install --with-deps chromium --only-shell
       - name: Rehearse Customer Club in Chromium
+        id: browser_test
         env:
           BAIOS_TEST_POSTGRES_URL: postgresql://baios_test:baios_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/baios_test
         run: |
@@ -100,3 +117,11 @@ jobs:
           if not cases or any(case.find("skipped") is not None for case in cases):
               raise SystemExit("Browser CI requires executed tests without skips")
           PY
+
+      - name: Upload browser JUnit XML
+        if: always() && steps.browser_test.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: browser-junit
+          path: browser-results.xml
+          if-no-files-found: error

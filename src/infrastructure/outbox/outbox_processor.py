@@ -8,6 +8,14 @@ from domains.import_events import SyntheticImportRecorded
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
 from domains.memory.events import BusinessMemoryConsentRevoked, BusinessMemoryRecorded
+from domains.missions.events import (
+    MissionApprovalRequested,
+    MissionApproved,
+    MissionCancelled,
+    MissionCompleted,
+    MissionEnqueued,
+    MissionStarted,
+)
 from shared.events.domain_event import DomainEvent
 
 
@@ -20,6 +28,12 @@ _EVENT_TYPES = {
         SyntheticImportRecorded,
         BusinessMemoryRecorded,
         BusinessMemoryConsentRevoked,
+        MissionEnqueued,
+        MissionApprovalRequested,
+        MissionApproved,
+        MissionStarted,
+        MissionCompleted,
+        MissionCancelled,
     )
 }
 
