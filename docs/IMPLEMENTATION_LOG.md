@@ -6,6 +6,12 @@
 - `OutboxProcessor` هنگام بازسازی و تحویل رویداد به `EventDispatcher`/`EventBus`، فرادادهٔ `version`، `correlation_id` و `causation_id` را هم برای کلاس‌های جدید و هم برای زیرکلاس‌های قدیمی (از طریق `apply_envelope`) حفظ می‌کند؛ مسیرهای `CreateContractUseCase`، `CustomerClub` و `InsuranceRenewals` شناسهٔ درخواست (`request_id`) را به‌عنوان `correlation_id` به رویداد و Outbox منتقل می‌کنند.
 - مخزن `PostgresOutboxRepository` بدون تغییر Migrationهای هسته یا تداخل با M85 Migration 9، برای ردیف‌های قدیمی پیش‌فرض سازگار (`version=1` و استنتاج `correlation_id` از `request_id`) را بازمی‌گرداند و ذخیرهٔ کامل `version`/`correlation_id`/`causation_id` را از طریق جدول opt-in `baios_outbox_envelopes` (`create_outbox_envelope_schema` و `PostgresOutboxEnvelopeStore`) پشتیبانی می‌کند.
 
+## ۷ دسامبر ۲۰۲۶، پایهٔ Business Memory با Consent و Tenant Isolation (AG-BAIOS-002)
+
+- دامنهٔ `src/domains/memory` شامل `MemoryConsent` (هدف‌مند، دارای انقضا و ابطال تکرارناپذیر و غیرقابل‌برگشت)، `MemoryEntry` (اعتبارسنجی کلید، مهار بایت NUL و رد PII/اسرار خام) و رویدادهای `BusinessMemoryRecorded` و `BusinessMemoryConsentRevoked` (تنها شامل شناسه‌ها و فرادادهٔ غیرحساس) پیاده‌سازی شد.
+- سرویس `BusinessMemoryService` در `src/application/use_cases/business_memory.py` کنترل دسترسی نقش/سازمان (`authorize_tenant_action`)، نگاشت مجوز `memory.read`/`memory.write`/`memory.revoke` در `src/shared/role_policy.py`، بررسی فعال‌بودن Consent در نوشتن و خواندن (fail-closed)، هم‌توانی و Rollback اتمیک با Outbox را اعمال می‌کند.
+- مخازن `InMemoryBusinessMemoryRepository` و مخزن opt-in پسگرس `PostgresTenantMemoryRepository` (`create_tenant_memory_schema` با جدول مستقل `baios_tenant_business_memories` بدون تداخل با Migration 9 در M85) همراه با تست‌های واحد و یکپارچگی `tests/tests/test_business_memory.py` افزوده شدند و در بازبینی مستقل (`A07`) تأیید شدند.
+
 ## باشگاه مشتریان، رضایت صریح در API و Outbox
 
 - آزمون یکپارچهٔ ثبت عضو، نبود رضایت، مقدار نامعتبر و رضایت ردشده را بدون ایجاد عضو یا پیام Outbox بررسی می‌کند. پاسخ ۴۲۲ با شناسهٔ درخواست در Audit ردیابی می‌شود. ثبت معتبر همان شناسه را به پیام عضویت پیوند می‌دهد و درخواست تکراری بدون رضایت، پیام قبلی را تغییر نمی‌دهد. تغییر شماره یا کلید فروشنده، رضایت قبلی را در فرم پاک می‌کند؛ آزمون مرورگر فقط یک درخواست پس از رضایت تازه ثبت می‌کند.
