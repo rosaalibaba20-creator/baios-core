@@ -13,7 +13,9 @@ from domains.missions.mission import (
     MissionStatus,
 )
 from infrastructure.repositories.mission_repository import MissionConflictError
+from infrastructure.tenancy.postgres import PostgresTenantRepository
 from shared.tenant_context import TenantContext
+from shared.tenant_resource_scope import TenantResourceKey
 
 _SCHEMA = (
     """
@@ -68,11 +70,22 @@ _SCHEMA = (
             REFERENCES baios_tenant_missions (tenant_id, mission_id) ON DELETE CASCADE
     )
     """,
+    """
+    DO $$
+    BEGIN
+        IF to_regclass('baios_tenant_outbox') IS NOT NULL THEN
+            ALTER TABLE baios_tenant_outbox
+                ADD COLUMN IF NOT EXISTS request_id uuid,
+                ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+                ADD COLUMN IF NOT EXISTS created_at timestamptz;
+        END IF;
+    END $$;
+    """,
 )
 
 
 def create_tenant_mission_schema(session) -> None:
-    """Create opt-in Mission Engine tables without modifying baios_schema_migrations (1..8)."""
+    """Create opt-in Mission Engine tables without modifying baios_schema_migrations (1..9)."""
     if not session.is_active():
         raise RuntimeError("Tenant mission schema changes require an active transaction")
     with session.cursor() as cursor:
@@ -367,3 +380,24 @@ class PostgresTenantMissionRepository:
                 (self.tenant_id, mission_id),
             )
             return [_checkpoint_from_row(row) for row in cursor.fetchall()]
+
+
+class TenantMissionOutbox:
+    """Tenant-scoped Outbox adapter writing Mission events to baios_tenant_outbox."""
+
+    def __init__(self, scope: PostgresTenantRepository, tenant_id: UUID) -> None:
+        self.scope = scope
+        self.tenant_id = tenant_id
+
+    def save(self, message) -> None:
+        key = TenantResourceKey(self.tenant_id, UUID(message.payload["mission_id"]))
+        if self.scope.get_resource(key) is None:
+            self.scope.insert_resource(key, {"kind": "mission"})
+        self.scope.add_event_envelope(
+            key,
+            UUID(message.message_id),
+            message.event_type,
+            message.request_id,
+            message.payload,
+            message.created_at,
+        )

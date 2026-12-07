@@ -1,6 +1,15 @@
 # گزارش امنیت کارخانه توسعه BAIOS (`SECURITY_REPORT.md`)
 
-## ۱. ممیزی نهایی پیش از ادغام برای PR #171 (`integration/m85-antigravity-core`)
+## ۱. ممیزی پس از #171 برای Mission Engine (`PR #170` / `AG-BAIOS-005`)
+
+- **دامنهٔ ممیزی:** تغییرات `antigravity/mission-ag-baios-004` نسبت به `main` (`3628252d4a491a40debc9b2f9f8b038dd0d3ef86`): موتور مأموریت‌های حاکمیتی (`src/domains/missions/*`، `src/application/use_cases/mission_engine.py`، `src/infrastructure/repositories/mission_repository.py`، `src/infrastructure/tenancy/mission_store.py`)، متمرکزسازی مجوزها در `src/shared/role_policy.py`، سازگاری ADR-056 در رویدادها و `OutboxProcessor._EVENT_TYPES`، آزمون‌های یکپارچگی/بازیابی و آپلود JUnit در `.github/workflows/tests.yml`.
+- **کنترل‌های امنیتی و حاکمیتی تاییدشده در `PR #170`:**
+  - **سقف اختیار ADR-075:** تنها سطوح `A0..A3` مجاز هستند و `A4` هم در دامنه (`Mission.create`) و هم در قید PostgreSQL (`CHECK (agent_level IN ('A0', 'A1', 'A2', 'A3'))`) صراحتاً رد می‌شود.
+  - **تفکیک نقش و کنترل دوگانه (Dual Control):** تمام عملیات نوشتن/اجرا در `MissionEngineService` از مسیر واحد `authorize_tenant_action` و `src/shared/role_policy.py` (`reader`/`writer`/`owner`؛ رد `service` و بافت تهی) عبور می‌کنند و برای سطوح `high`/`critical` الزام `requires_approval=true` و `approver_id != requester_id` هم در کد و هم در قید `CHECK` دیتابیس برقرار است.
+  - **پالایش ورودی و جلوگیری از نشت PII/اسرار:** `validate_safe_text` الگوهای `sk-`، `gh*`، `AIza`، `Bearer`، URI دیتابیس، ایمیل، شماره‌های موبایل (`+989`/`0098`/`09` و ارقام فارسی/عربی) و کاراکتر NUL را پیش از ذخیره در عنوان و checkpoint رد می‌کند.
+  - **عدم فعال‌سازی مدل پولی و دادهٔ واقعی:** پیش‌فرض `live_model_enabled=False` دست‌نخورده است و تمام آزمون‌ها از دادهٔ مصنوعی استفاده می‌کنند.
+
+## ۲. ممیزی نهایی پیش از ادغام برای PR #171 (`integration/m85-antigravity-core` - ادغام‌شده در `3628252`)
 
 - **دامنهٔ ممیزی:** بررسی کامل ۸۷ فایل تغییریافته بین `main` (`10c3fd4`) و `integration/m85-antigravity-core` (`acce5948`) شامل `M85 #166` (Migration 9 و Consent Lifecycle)، `AG-BAIOS-003 #169` (Event Envelope)، `AG-BAIOS-002 #168` (Business Memory) و `AG-BAIOS-001 #167` (Product AI Gateway).
 - **ممیزان مستقل (`A07/A14`):**

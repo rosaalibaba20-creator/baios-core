@@ -1,29 +1,9 @@
 """Fail-closed RBAC and tenant isolation policy for the Mission Engine."""
 
-from types import MappingProxyType
 from uuid import UUID
 
+from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from shared.tenant_context import TenantContext
-
-_MISSION_GRANTS = MappingProxyType({
-    ("user", "reader"): frozenset({"mission.read"}),
-    ("user", "writer"): frozenset({
-        "mission.read",
-        "mission.enqueue",
-        "mission.submit_approval",
-    }),
-    ("user", "owner"): frozenset({
-        "mission.read",
-        "mission.enqueue",
-        "mission.submit_approval",
-        "mission.approve",
-        "mission.execute",
-        "mission.complete",
-        "mission.fail",
-        "mission.cancel",
-        "mission.recover",
-    }),
-})
 
 
 def authorize_mission_action(
@@ -34,11 +14,15 @@ def authorize_mission_action(
     resource_tenant: UUID,
     action: str,
 ) -> None:
-    """Enforce tenant scope and mission RBAC before any repository access."""
-    if context is None or not isinstance(context, TenantContext):
+    """Enforce tenant scope and shared mission RBAC before any repository access."""
+    if not isinstance(context, TenantContext):
         raise PermissionError("Tenant access denied")
-    context.require_tenant(resource_tenant)
-    if not all(type(value) is str for value in (actor_kind, role, action)):
+    if type(role) is not str:
         raise PermissionError("Mission access denied")
-    if action not in _MISSION_GRANTS.get((actor_kind, role), frozenset()):
-        raise PermissionError("Mission access denied")
+    authorize_tenant_action(
+        context,
+        actor_kind=actor_kind,
+        role=role,
+        resource_tenant=resource_tenant,
+        action=action,
+    )

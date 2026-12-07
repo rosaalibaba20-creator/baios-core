@@ -114,6 +114,7 @@ class MissionEngineService:
                 candidate.risk_level.value,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             )
             self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
             return candidate
@@ -146,6 +147,7 @@ class MissionEngineService:
                 updated.requester_id,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -175,6 +177,7 @@ class MissionEngineService:
                 updated.approver_id,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -219,6 +222,7 @@ class MissionEngineService:
                 updated.attempt_count,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -250,6 +254,7 @@ class MissionEngineService:
                 updated.checkpoint_ref,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -283,6 +288,7 @@ class MissionEngineService:
                 updated.checkpoint_ref,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -311,6 +317,7 @@ class MissionEngineService:
                 updated.checkpoint_ref,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 
@@ -338,6 +345,7 @@ class MissionEngineService:
                 context.actor_id,
                 event_id=str(uuid4()),
                 occurred_at=now,
+                correlation_id=request_id,
             ),
         )
 

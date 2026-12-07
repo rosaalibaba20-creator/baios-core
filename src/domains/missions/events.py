@@ -19,8 +19,17 @@ class MissionEnqueued(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.mission_key = mission_key
@@ -36,6 +45,30 @@ class MissionEnqueued(DomainEvent):
             "risk_level": self.risk_level,
         }
 
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            payload["mission_key"],
+            payload["agent_level"],
+            payload["risk_level"],
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
+
 
 class MissionApprovalRequested(DomainEvent):
     event_type = "MissionApprovalRequested"
@@ -48,8 +81,17 @@ class MissionApprovalRequested(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.requester_id = requester_id
@@ -60,6 +102,28 @@ class MissionApprovalRequested(DomainEvent):
             "mission_id": str(self.mission_id),
             "requester_id": str(self.requester_id),
         }
+
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            UUID(payload["requester_id"]),
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
 
 
 class MissionApproved(DomainEvent):
@@ -73,8 +137,17 @@ class MissionApproved(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.approver_id = approver_id
@@ -85,6 +158,29 @@ class MissionApproved(DomainEvent):
             "mission_id": str(self.mission_id),
             "approver_id": str(self.approver_id) if self.approver_id is not None else None,
         }
+
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        approver = payload["approver_id"]
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            UUID(approver) if approver is not None else None,
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
 
 
 class MissionStarted(DomainEvent):
@@ -99,8 +195,17 @@ class MissionStarted(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.worker_id = worker_id
@@ -113,6 +218,29 @@ class MissionStarted(DomainEvent):
             "worker_id": str(self.worker_id),
             "attempt": self.attempt,
         }
+
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            UUID(payload["worker_id"]),
+            payload["attempt"],
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
 
 
 class MissionCompleted(DomainEvent):
@@ -127,8 +255,17 @@ class MissionCompleted(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.status = status
@@ -142,6 +279,29 @@ class MissionCompleted(DomainEvent):
             "checkpoint_ref": self.checkpoint_ref,
         }
 
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            payload["status"],
+            payload["checkpoint_ref"],
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
+
 
 class MissionCancelled(DomainEvent):
     event_type = "MissionCancelled"
@@ -154,8 +314,17 @@ class MissionCancelled(DomainEvent):
         *,
         event_id: str,
         occurred_at: datetime,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
     ) -> None:
-        super().__init__(event_id=event_id, occurred_at=occurred_at)
+        super().__init__(
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
         self.tenant_id = tenant_id
         self.mission_id = mission_id
         self.actor_id = actor_id
@@ -166,3 +335,25 @@ class MissionCancelled(DomainEvent):
             "mission_id": str(self.mission_id),
             "actor_id": str(self.actor_id),
         }
+
+    @classmethod
+    def from_payload(
+        cls,
+        payload,
+        *,
+        event_id,
+        occurred_at,
+        version=None,
+        correlation_id=None,
+        causation_id=None,
+    ):
+        return cls(
+            UUID(payload["tenant_id"]),
+            UUID(payload["mission_id"]),
+            UUID(payload["actor_id"]),
+            event_id=event_id,
+            occurred_at=occurred_at,
+            version=version,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+        )
