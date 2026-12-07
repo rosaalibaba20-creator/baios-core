@@ -1,28 +1,31 @@
 {
   "project_id": "BAIOS-CDF-001",
-  "active_mission": "AG-BAIOS-005",
-  "phase": "POST_171_MISSION_ENGINE_INTEGRATION_AND_ACCEPTANCE",
+  "active_mission": "AG-BAIOS-006",
+  "phase": "MISSION_RUNNER_SCHEDULER_AND_BUDGET_BINDING",
   "base_branch": "main",
-  "base_commit": "3628252d4a491a40debc9b2f9f8b038dd0d3ef86",
-  "working_branch": "antigravity/mission-ag-baios-004",
-  "draft_pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/170",
+  "base_commit": "1f697a9699006d6ee6494adeebfba799e917f202",
+  "working_branch": "antigravity/mission-ag-baios-006",
+  "draft_pr_url": null,
   "merged_prs": {
-    "PR_171_UNIFIED_CORE": "https://github.com/rosaalibaba20-creator/baios-core/pull/171"
+    "PR_171_UNIFIED_CORE": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
+    "PR_170_MISSION_ENGINE": "https://github.com/rosaalibaba20-creator/baios-core/pull/170"
   },
   "official_documented_progress": {
     "mission50_b09_audit_percent": 41.1,
     "mission50_b09_audit_points": "575/1400",
     "historical_insurance_baseline_percent": 53.6,
     "historical_insurance_baseline_points": "750/1400",
-    "note": "Official score on main remains unchanged until owner decides on PR #170 and future pilot/L4 evidence."
+    "note": "Official score remains unchanged until owner approves and merges pilot/L4 evidence milestones."
   },
   "operational_readiness": {
     "single_active_mission_per_tenant": true,
     "persistent_postgres_queue": true,
+    "persistent_schedule_triggers": true,
+    "bounded_runner_worker_and_ai_budget": true,
     "independent_approval_gates": true,
     "restart_and_restore_lease_recovery": true,
     "autonomous_24_7_operation": false,
-    "autonomous_24_7_note": "Scheduled worker daemon, Cloud runtime and per-mission live model telemetry are not yet active; 24/7 operation is explicitly NOT claimed."
+    "autonomous_24_7_note": "Host systemd/container scheduling and live production observability alerts are not yet deployed; 24/7 operation is not claimed."
   },
   "environment": {
     "mode": "local_windows_desktop_remote_control",
@@ -32,9 +35,8 @@
     "postgres_local_available": false
   },
   "next_mission_priority_order": [
-    "1. Owner review and merge decision on Draft PR #170 (AG-BAIOS-004 / AG-BAIOS-005 Mission Engine)",
-    "2. Mission Runner Daemon / Scheduled Trigger + Budget Telemetry Binding (prerequisite before 24/7 pilot)",
-    "3. Persistent AI Gateway Audit + Multi-Agent Tool Catalog (ADR-075, A4 forbidden)",
-    "4. Value Engine & Management Dashboard (post-L4/pilot evidence)"
+    "1. Owner review and CI verification for AG-BAIOS-006 Draft PR",
+    "2. Persistent AI Gateway Audit + Multi-Agent Tool Catalog (ADR-075, A4 forbidden)",
+    "3. Value Engine & Management Dashboard (post-L4/pilot evidence)"
   ]
 }

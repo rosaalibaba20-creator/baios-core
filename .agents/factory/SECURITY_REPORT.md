@@ -1,6 +1,12 @@
 # گزارش امنیت کارخانه توسعه BAIOS (`SECURITY_REPORT.md`)
 
-## ۱. ممیزی پس از #171 برای Mission Engine (`PR #170` / `AG-BAIOS-005`)
+## ۱. ممیزی کنترل‌های امنیتی در `AG-BAIOS-006` (`antigravity/mission-ag-baios-006`)
+
+- **کنترل تأیید خودکار در زمان‌بند:** `MissionSchedule` و قید دیتابیس `CHECK (NOT auto_approve_low_risk OR (risk_level = 'low' AND agent_level <> 'A3'))` تضمین می‌کنند هیچ مأموریت `A3`، `medium`، `high` یا `critical` هرگز خودکار تأیید نشود و سطح `A4` طبق `ADR-075` در کل زنجیره رد گردد.
+- **حفاظت از بودجه و مدل پولی:** `RunnerExecutionContext.invoke_ai` سقف `max_ai_calls_per_mission`، ایزوله‌سازی `tenant_id` و منع اجرای مدل زنده هنگام `require_live_model_disabled_dry_run=True` را به‌صورت fail-closed اعمال می‌کند.
+- **عدم نشت اسرار/PII در خطای اجرا:** خطاهای handler تنها با نام نوع خطا (`runner_error:<ClassName>`) در چک‌پوینت ثبت می‌شوند تا متن خام استثنا شامل اسرار یا PII احتمالی در دیتابیس/Outbox ذخیره نگردد.
+
+## ۲. ممیزی پس از #171 برای Mission Engine (`PR #170` - ادغام‌شده در `1f697a9`)
 
 - **دامنهٔ ممیزی:** تغییرات `antigravity/mission-ag-baios-004` نسبت به `main` (`3628252d4a491a40debc9b2f9f8b038dd0d3ef86`): موتور مأموریت‌های حاکمیتی (`src/domains/missions/*`، `src/application/use_cases/mission_engine.py`، `src/infrastructure/repositories/mission_repository.py`، `src/infrastructure/tenancy/mission_store.py`)، متمرکزسازی مجوزها در `src/shared/role_policy.py`، سازگاری ADR-056 در رویدادها و `OutboxProcessor._EVENT_TYPES`، آزمون‌های یکپارچگی/بازیابی و آپلود JUnit در `.github/workflows/tests.yml`.
 - **کنترل‌های امنیتی و حاکمیتی تاییدشده در `PR #170`:**

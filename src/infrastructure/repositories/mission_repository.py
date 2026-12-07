@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from domains.missions.mission import Mission, MissionCheckpoint, MissionStatus
+from domains.missions.schedule import MissionSchedule
 from infrastructure.database.memory_store import InMemoryStore
 
 
@@ -89,3 +90,43 @@ class InMemoryMissionRepository:
     def list_checkpoints(self, tenant_id: UUID, mission_id: UUID) -> list[MissionCheckpoint]:
         with self.store.table("mission_checkpoints") as checkpoints:
             return list(checkpoints.get((tenant_id, mission_id), ()))
+
+
+class InMemoryMissionScheduleRepository:
+    def __init__(self, store: InMemoryStore | None = None):
+        self.store = store if store is not None else InMemoryStore()
+
+    def insert_schedule(self, schedule: MissionSchedule) -> tuple[bool, MissionSchedule]:
+        with self.store.table("mission_schedules") as schedules:
+            key = (schedule.tenant_id, schedule.schedule_id)
+            existing = schedules.get(key)
+            if existing is not None:
+                return False, existing
+            schedules[key] = schedule
+            return True, schedule
+
+    def get_schedule(self, tenant_id: UUID, schedule_id: UUID) -> MissionSchedule | None:
+        with self.store.table("mission_schedules") as schedules:
+            return schedules.get((tenant_id, schedule_id))
+
+    def list_schedules(
+        self, tenant_id: UUID, *, enabled_only: bool = False
+    ) -> list[MissionSchedule]:
+        with self.store.table("mission_schedules") as schedules:
+            items = [
+                schedule
+                for schedule in schedules.values()
+                if schedule.tenant_id == tenant_id and (not enabled_only or schedule.enabled)
+            ]
+        return sorted(items, key=lambda s: (s.created_at, str(s.schedule_id)))
+
+    def update_schedule(
+        self, schedule: MissionSchedule, *, expected_version: int
+    ) -> MissionSchedule:
+        with self.store.table("mission_schedules") as schedules:
+            key = (schedule.tenant_id, schedule.schedule_id)
+            current = schedules.get(key)
+            if current is None or current.row_version != expected_version:
+                raise MissionConflictError("Concurrent mission schedule update detected")
+            schedules[key] = schedule
+            return schedule

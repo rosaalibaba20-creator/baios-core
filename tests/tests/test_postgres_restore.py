@@ -927,3 +927,150 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
         str(req_child_app),
         str(req_child_clm),
     }
+
+
+def test_mission_schedule_and_runner_survive_logical_restore(backup_databases, tmp_path):
+    from datetime import timedelta
+
+    from application.use_cases.mission_engine import MissionEngineService
+    from application.use_cases.mission_runner import (
+        GovernedMissionRunner,
+        MissionSchedulerService,
+    )
+    from domains.missions.events import (
+        MissionApproved,
+        MissionCompleted,
+        MissionEnqueued,
+        MissionStarted,
+    )
+    from domains.missions.mission import MissionRiskLevel, MissionStatus
+    from infrastructure.outbox.outbox_processor import OutboxProcessor
+    from infrastructure.outbox.postgres_outbox_repository import (
+        PostgresOutboxEnvelopeStore,
+        PostgresOutboxRepository,
+        create_outbox_envelope_schema,
+    )
+    from infrastructure.tenancy.mission_store import (
+        PostgresTenantMissionRepository,
+        PostgresTenantMissionScheduleRepository,
+        create_tenant_mission_schema,
+    )
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from shared.tenant_context import TenantContext
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    source_session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(source_session))
+    source.unit_of_work.run(lambda: create_tenant_mission_schema(source_session))
+    source.unit_of_work.run(lambda: create_outbox_envelope_schema(source_session))
+
+    base_time = datetime(2026, 12, 7, 19, 0, tzinfo=UTC)
+    current = {"now": base_time}
+
+    def tick_clock() -> datetime:
+        current["now"] = current["now"] + timedelta(seconds=1)
+        return current["now"]
+
+    tenant_id, other_tenant_id = uuid4(), uuid4()
+    writer_ctx = TenantContext(tenant_id, uuid4())
+    owner_ctx = TenantContext(tenant_id, uuid4())
+    other_ctx = TenantContext(other_tenant_id, uuid4())
+
+    src_outbox = PostgresOutboxRepository(
+        source_session, envelope_store=PostgresOutboxEnvelopeStore(source_session)
+    )
+    src_mission_svc = MissionEngineService(
+        PostgresTenantMissionRepository(source_session, writer_ctx),
+        source.unit_of_work,
+        src_outbox,
+        clock=tick_clock,
+    )
+    src_sched_svc = MissionSchedulerService(
+        PostgresTenantMissionScheduleRepository(source_session, writer_ctx),
+        src_mission_svc,
+        source.unit_of_work,
+        clock=tick_clock,
+    )
+
+    schedule_id = uuid4()
+    src_sched_svc.register_schedule(
+        writer_ctx,
+        actor_kind="user",
+        role="writer",
+        schedule_id=schedule_id,
+        mission_key_prefix="RESTORE-SCHED",
+        title="Schedule surviving restore",
+        agent_level="A1",
+        risk_level=MissionRiskLevel.LOW,
+        interval_seconds=60,
+        next_run_at=base_time,
+        auto_approve_low_risk=True,
+    )
+    src_dispatched = src_sched_svc.dispatch_due_schedules(
+        writer_ctx, actor_kind="user", role="writer", approver_context=owner_ctx
+    )
+    assert len(src_dispatched) == 1
+
+    restore_database(source_url, target_url, tmp_path / "mission-schedule.dump")
+    target = Container(target_url)
+    target_session = target.database_provider.session
+    current["now"] = base_time + timedelta(seconds=300)
+
+    tgt_outbox = PostgresOutboxRepository(
+        target_session, envelope_store=PostgresOutboxEnvelopeStore(target_session)
+    )
+    tgt_mission_writer = MissionEngineService(
+        PostgresTenantMissionRepository(target_session, writer_ctx),
+        target.unit_of_work,
+        tgt_outbox,
+        clock=tick_clock,
+    )
+    tgt_mission_owner = MissionEngineService(
+        PostgresTenantMissionRepository(target_session, owner_ctx),
+        target.unit_of_work,
+        tgt_outbox,
+        clock=tick_clock,
+    )
+    tgt_sched_svc = MissionSchedulerService(
+        PostgresTenantMissionScheduleRepository(target_session, writer_ctx),
+        tgt_mission_writer,
+        target.unit_of_work,
+        clock=tick_clock,
+    )
+    tgt_other_sched = PostgresTenantMissionScheduleRepository(target_session, other_ctx)
+
+    # Cross-tenant isolation and survived schedule metadata verified after restore.
+    assert tgt_other_sched.list_schedules(other_tenant_id) == []
+    assert len(tgt_sched_svc.schedule_repository.list_schedules(tenant_id)) == 1
+
+    # Dispatch after 5-minute downtime materializes only one next catch-up mission.
+    tgt_dispatched = tgt_sched_svc.dispatch_due_schedules(
+        writer_ctx, actor_kind="user", role="writer", approver_context=owner_ctx
+    )
+    assert len(tgt_dispatched) == 1
+    assert tgt_dispatched[0].mission_id != src_dispatched[0].mission_id
+
+    processor = OutboxProcessor(tgt_outbox, target.dispatcher, unit_of_work=target.unit_of_work)
+    delivered = []
+    for event_cls in (MissionEnqueued, MissionApproved, MissionStarted, MissionCompleted):
+        target.bus.subscribe(event_cls, delivered.append)
+
+    runner = GovernedMissionRunner(
+        tgt_mission_owner,
+        handlers={"RESTORE-SCHED": lambda m, _ctx: f"restored:{m.mission_key}"},
+        outbox_processor=processor,
+        ai_gateway=target.ai_gateway,
+        clock=tick_clock,
+    )
+    reports = runner.run_ticks(owner_ctx, max_ticks=3, actor_kind="user", role="owner")
+    assert [r.status for r in reports] == ["executed_succeeded", "executed_succeeded", "idle"]
+    for item in (*src_dispatched, *tgt_dispatched):
+        loaded = tgt_mission_owner.get_mission(
+            owner_ctx, actor_kind="user", role="reader", mission_id=item.mission_id
+        )
+        assert loaded is not None
+        assert loaded.status is MissionStatus.SUCCEEDED
+    assert len(delivered) == 8
+    assert all(ev.version == 1 for ev in delivered)
