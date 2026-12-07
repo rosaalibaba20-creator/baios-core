@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، موتور مأموریت‌های حاکمیتی Mission Engine (AG-BAIOS-004)
+
+- دامنهٔ `src/domains/missions` شامل ماشین وضعیت `Mission` (`queued`/`awaiting_approval`/`approved`/`running`/`succeeded`/`failed`/`cancelled`)، سقف اختیار عامل (`A0..A3` و منع صریح `A4` طبق ADR-075)، الزام تأیید انسانی مستقل (`approver_id != requester_id`) برای مأموریت‌های `high`/`critical`، جداسازی Tenant و مهار اسرار/PII در عنوان و چک‌پوینت پیاده‌سازی شد.
+- سرویس `MissionEngineService` در `src/application/use_cases/mission_engine.py` صف‌بندی تکرارناپذیر مأموریت، کنترل وابستگی‌ها، سیاست یک مأموریت فعال در هر سازمان (`enforce_single_running`)، Lease زمانی و بازیابی Lease منقضی‌شده، Retry محدود، ثبت Checkpointها و انتشار رویدادهای اتمیک Outbox (`MissionEnqueued`، `MissionApprovalRequested`، `MissionApproved`، `MissionStarted`، `MissionCompleted`، `MissionCancelled` با شناسه‌های مرجع فقط) را ارائه می‌کند.
+- مخازن `InMemoryMissionRepository` و مخزن opt-in پسگرس `PostgresTenantMissionRepository` (`create_tenant_mission_schema` با جداول `baios_tenant_missions` و `baios_tenant_mission_checkpoints` بدون تداخل با Migration 1..8 یا M85 Migration 9) همراه با قفل صف سازمان و تست‌های واحد، هم‌زمانی و یکپارچگی افزوده شدند.
+
 ## باشگاه مشتریان، تمرین بازیابی از API تا Outbox
 
 - تمرین بازیابی از مسیر HTTP ثبت و Audit را آغاز می‌کند. مقصد خالی از ۵۰۳ به ۲۰۰ می‌رسد و عضو، تاریخچه، مجوز نقش مالک و چهار شمارنده از API مقصد بازبینی می‌شوند. همان شناسهٔ درخواست، Audit و پیام Outbox را قبل و بعد از Worker پیدا می‌کند. [روش تمرین و سناریوهای پذیرش](CUSTOMER_CLUB_PILOT_RUNBOOK_FA.md).
