@@ -1,46 +1,55 @@
 {
   "schema_version": 1,
   "authoritative_roadmap_ref": "docs/PRODUCT_ROADMAP_FA.md",
-  "active_mission_id": "AG-BAIOS-001",
+  "active_mission_id": "AG-BAIOS-004-UNIFIED",
   "missions": [
     {
       "mission_id": "AG-BAIOS-001",
       "title": "Product AI Gateway, Circuit Breaker, A1 Routing & Evaluation Harness",
       "mvp_component": "یک AI Assistant ساده (فصل‌های ۲۰، ۲۷، ۵۳ و ۵۴)",
-      "status": "in_progress_awaiting_pr_ci",
+      "status": "draft_pr_ci_passed_integrated_in_pr171",
       "priority": 1,
       "dependencies": [],
       "assigned_agents": ["A00", "A01", "A02", "A03", "A07", "A09", "A13", "A14"],
       "branch": "antigravity/core-development",
-      "conflicts_checked_against": [
-        "mission85/* (PRs #159-#166: consent migration 9 & no-skip CI)",
-        "feature/in33-01-boundary-adr & spike/in33-birthday-eligibility (PRs #155, #157)",
-        "codex/app-factory-ad-network-v1 (PR #156)",
-        "mission50/github-staging (PR #158)"
-      ],
-      "next_action": "Open Draft PR for antigravity/core-development, run exact-head GitHub Actions Memory/PostgreSQL/Chromium CI, and complete independent review."
+      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/167",
+      "next_action": "Integrated into PR #171 (integration/m85-antigravity-core); awaiting owner merge decision."
     },
     {
       "mission_id": "AG-BAIOS-002",
-      "title": "Persistent AI Gateway Audit & Business Memory Foundation (Consent + Tenant Scoped)",
-      "mvp_component": "Business Memory + AI Gateway (فصل ۶ و ADR-076/077)",
-      "status": "queued_blocked_on_ag_baios_001_and_m85_migration9",
+      "title": "Consent-aware, Tenant-isolated Business Memory Foundation",
+      "mvp_component": "Business Memory (فصل ۶ و ADR-076/077)",
+      "status": "draft_pr_ci_passed_integrated_in_pr171",
       "priority": 2,
-      "dependencies": ["AG-BAIOS-001", "M85 Migration 9 (#160/#163) reconciliation"],
+      "dependencies": ["AG-BAIOS-001", "M85 Migration 9 (#166)"],
       "assigned_agents": ["A01", "A04", "A07", "A08", "A09"],
       "branch": "antigravity/mission-ag-baios-002",
-      "next_action": "Wait for AG-BAIOS-001 PR review and avoid Migration 9 collision with M85 until main schema version settles."
+      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/168",
+      "next_action": "Integrated into PR #171 (integration/m85-antigravity-core); awaiting owner merge decision."
     },
     {
       "mission_id": "AG-BAIOS-003",
       "title": "Event Envelope Compatibility (version, correlation, causation per ADR-056)",
       "mvp_component": "EventBus (فصل ۱۲ و ADR-056 تا 059)",
-      "status": "queued",
+      "status": "draft_pr_ci_passed_integrated_in_pr171",
       "priority": 3,
       "dependencies": ["AG-BAIOS-001"],
       "assigned_agents": ["A01", "A02", "A08", "A09"],
       "branch": "antigravity/mission-ag-baios-003",
-      "next_action": "Audit DomainEvent -> Outbox -> Replay field propagation without breaking legacy events."
+      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/169",
+      "next_action": "Integrated into PR #171 (integration/m85-antigravity-core); awaiting owner merge decision."
+    },
+    {
+      "mission_id": "AG-BAIOS-004-UNIFIED",
+      "title": "Unified Core Integration Sprint & Pre-Merge Audit (PR #171: M85 #166 + #169 + #168 + #167)",
+      "mvp_component": "یکپارچه‌سازی هسته، رضایت M85، EventBus، Business Memory و AI Gateway",
+      "status": "in_final_pre_merge_audit_ci",
+      "priority": 0,
+      "dependencies": ["PR #166", "PR #169", "PR #168", "PR #167"],
+      "assigned_agents": ["A00", "A01", "A02", "A03", "A04", "A07", "A09", "A14"],
+      "branch": "integration/m85-antigravity-core",
+      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
+      "next_action": "Verify final exact-SHA CI on PR #171, attach A07/A14 evidence comment, and hand over GO/NO-GO report to owner."
     }
   ]
 }

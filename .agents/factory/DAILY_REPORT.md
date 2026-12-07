@@ -1,15 +1,10 @@
 # گزارش روزانهٔ مدیریتی BAIOS (`DAILY_REPORT.md`)
 
-- **تاریخ گزارش:** ۲۰۲۶-۱۲-۰۷ (۰۳:۳۰+ UTC)
-- **درصد پیشرفت مستند نقشه راه:** ۴۱٫۱٪ در ممیزی رسمی `MISSION 50` (۵۷۵ از ۱۴۰۰ در [MISSION50_B09_RELEASE_AUDIT_FA.md](../../docs/MISSION50_B09_RELEASE_AUDIT_FA.md))؛ ۵۳٫۶٪ در شاخص تاریخی پایلوت بیمه ([ROADMAP_STATUS.md](../../docs/ROADMAP_STATUS.md)). امتیاز جدید پس از عبور شاخه از CI کامل PostgreSQL و بازبینی مستقل ثبت خواهد شد.
-- **وضعیت محیط:** میزبان محلی ویندوز (`CLIENT1`)؛ محیط تست ایزوله روی `D:\.baios-venv`؛ فایل تکرارپذیر `.agents/environment.json` در شاخه ثبت شده است. محیط `Antigravity Remote Agents` ابری در دسترس نبود.
-- **وضعیت اتصال GitHub:** Push به `origin/antigravity/core-development` تأیید شده است؛ ابزار `gh` و توکن محیطی `GITHUB_TOKEN` برای ساخت خودکار Draft PR موجود نیستند.
-- **عامل‌های فعال:** `A00`–`A03`، `A06`، `A07/A14` (زیرعامل بازبین مستقل `7a785a13-3340-4db4-9c0e-a8f132e8a483`)، `A09`، `A10`، `A13`، `A15`.
-- **مأموریت جاری:** `AG-BAIOS-001` — تکمیل Product AI Gateway، Circuit Breaker تک‌پروب، پالایش PII/اسرار، `/v1/ai-gateway/metrics` و `bootstrap.ai_gateway_cli`.
-- **تعداد مأموریت‌های تکمیل‌شده کارخانه:** ۰ تکمیل نهایی‌شده در `main` (مأموریت `AG-BAIOS-001` پیاده‌سازی و در سطح حافظه تست شده و منتظر Draft PR و CI PostgreSQL است)؛ **تعداد مأموریت‌های صف باقی‌مانده:** ۲ (`AG-BAIOS-002`، `AG-BAIOS-003`) به‌علاوهٔ تکمیل بخش‌های باز نقشه راه.
-- **وضعیت تست‌ها:** `328 passed, 217 deselected in 5.86s` (`pytest -q -m "not postgres"`) و `4/4 passed (100.0%)` در `bootstrap.ai_gateway_cli evaluate`. ۲۱۷ تست PostgreSQL به‌دلیل نبود PostgreSQL محلی اجرا نشدند.
-- **وضعیت امنیت:** بازبینی مستقل انجام و تمامی ۸ یافته برطرف شدند (`SECURITY_REPORT.md`).
-- **Commit / PR / CI:** پیش‌گام قبلی `503655b` در `origin/antigravity/core-development`؛ لینک بازکردن Draft PR: `https://github.com/rosaalibaba20-creator/baios-core/pull/new/antigravity/core-development`؛ تعداد اجراهای CI تا این لحظه `0` (تا پیش از بازشدن Draft PR، Workflow `tests.yml` فعال نمی‌شود).
-- **وضعیت اتوماسیون‌ها:** `BAIOS Development Controller` (`*/30 * * * * Asia/Tehran`)، `BAIOS Quality Guardian` (`0 */6 * * * Asia/Tehran`) و `BAIOS Daily Executive Report` (`0 9 * * * Asia/Tehran`) ایجاد شده و در وضعیت غیرفعال در انتظار تأیید/فعال‌سازی مالک در داشبورد Automations هستند.
-- **موانع:** نبود PostgreSQL/Docker محلی، نبود `gh`/`GITHUB_TOKEN` برای ساخت خودکار PR، و نیاز به فعال‌سازی دستی اتوماسیون‌ها توسط مالک.
-- **اقدام بعدی:** بازکردن Draft PR روی `antigravity/core-development`، اجرای `tests.yml` و انتقال به `AG-BAIOS-002` / `AG-BAIOS-003` پس از تثبیت گیت‌ها.
+- **تاریخ گزارش:** ۲۰۲۶-۱۲-۰۷
+- **درصد پیشرفت مستند نقشه راه (روی `main`):** ۴۱٫۱٪ در ممیزی رسمی `MISSION 50` (۵۷۵ از ۱۴۰۰ در [MISSION50_B09_RELEASE_AUDIT_FA.md](../../docs/MISSION50_B09_RELEASE_AUDIT_FA.md))؛ ۵۳٫۶٪ در شاخص تاریخی پایلوت بیمه ([ROADMAP_STATUS.md](../../docs/ROADMAP_STATUS.md)). تغییر امتیاز رسمی `main` منوط به تأیید و ادغام مالک است.
+- **مأموریت جاری:** `AG-BAIOS-004-UNIFIED` — یکپارچه‌سازی هسته و ممیزی نهایی پیش از ادغام روی [PR #171](https://github.com/rosaalibaba20-creator/baios-core/pull/171) (`integration/m85-antigravity-core` ← `main`).
+- **بسته‌های یکپارچه‌شده در PR #171:** `PR #166` (M85 B01/B02 + Migration 9، شامل `#160` و `#163`) + `PR #169` (`AG-BAIOS-003` Event Envelope) + `PR #168` (`AG-BAIOS-002` Business Memory) + `PR #167` (`AG-BAIOS-001` Product AI Gateway).
+- **وضعیت تست‌ها و CI:**
+  - روی `acce5948`: CI کامل [Run 47832862883](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47832862883) (`Memory tests` + `PostgreSQL integration tests` بدون skip + `Chromium`) سبز شد و `379` آزمون حافظه‌ای در JUnit (`0` خطا/شکست/skip) و `4/4` ارزیابی `ai_gateway_cli` پاس شد.
+  - پس از ممیزی ۸۷ فایلی و رفع یافته‌های تکمیلی (`SingleConsent.append_idempotent`، `granted_at <= as_of` در `PostgresTenantMemoryRepository`، ثبت رویدادهای `BusinessMemory` در `OutboxProcessor` و تکمیل Readiness Migration 9)، اجرای نهایی تست‌ها و CI روی رأس جدید PR #171 ثبت می‌شود.
+- **موانع:** نبود PostgreSQL محلی روی میزبان ویندوزی (پوشش کامل PostgreSQL و Chromium در GitHub Actions CI انجام می‌شود) و انتظار برای تصمیم نهایی مالک جهت ادغام `PR #171` در `main`.

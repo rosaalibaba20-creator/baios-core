@@ -12,7 +12,7 @@ from application.use_cases.customer_club import MembershipConsentRequired
 from application.use_cases.single_consent import SingleConsent
 from bootstrap.container import Container
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
-from domains.memory import MemoryConsent
+from domains.memory import BusinessMemoryConsentRevoked, BusinessMemoryRecorded, MemoryConsent
 from infrastructure.database.schemas import postgres_schema
 from infrastructure.outbox.outbox_message import OutboxMessage
 from infrastructure.outbox.outbox_processor import OutboxProcessor
@@ -63,7 +63,7 @@ def test_unified_role_policy_preserves_b02_and_memory_grants():
             require_permission(kind, role, action)
 
 
-def test_unified_b01_single_consent_conflict_rollback_and_gateway_envelope_flow(monkeypatch):
+def test_unified_b01_single_consent_cross_member_operation_conflict_and_gateway_flow(monkeypatch):
     container = Container(backend="memory")
     actors = [
         {"id": "seller-01", "kind": "user", "role": "writer", "token": "u-writer"},
@@ -98,6 +98,29 @@ def test_unified_b01_single_consent_conflict_rollback_and_gateway_envelope_flow(
         assert conflict.status_code == 409
         assert container.customer_club.lookup("09000000082") is None
 
+        # B01: reusing the same operation_id for withdrawal on that member yields 409 (never 500).
+        withdraw_conflict = client.post(
+            f"{MEMBERS_PATH}/{member_id}/consent/withdraw",
+            json={"operation_id": str(op_id)},
+            headers=writer_h,
+        )
+        assert withdraw_conflict.status_code == 409
+
+        # B01: second member cannot reuse member_1's enrollment operation_id for withdrawal (409, never 500).
+        second = client.post(
+            MEMBERS_PATH,
+            json={**grant, "mobile": "09000000089", "operation_id": str(uuid4())},
+            headers=writer_h,
+        )
+        assert second.status_code == 200
+        second_id = second.json()["member_id"]
+        cross_member_conflict = client.post(
+            f"{MEMBERS_PATH}/{second_id}/consent/withdraw",
+            json={"operation_id": str(op_id)},
+            headers=writer_h,
+        )
+        assert cross_member_conflict.status_code == 409
+
         activity_id = uuid4()
         act_resp = client.post(
             f"{MEMBERS_PATH}/{member_id}/activities",
@@ -125,9 +148,11 @@ def test_unified_b01_single_consent_conflict_rollback_and_gateway_envelope_flow(
     delivered = []
     container.bus.subscribe(ClubMemberEnrolled, delivered.append)
     container.bus.subscribe(ClubActivityRecorded, delivered.append)
-    assert container.outbox_processor.process_pending() == 2
-    assert [e.correlation_id for e in delivered] == [enroll_req_id, act_req_id]
-    assert all(e.version == 1 for e in delivered)
+    assert container.outbox_processor.process_pending() == 3
+    assert [(e.event_type, e.correlation_id, e.version) for e in delivered if e.correlation_id in (enroll_req_id, act_req_id)] == [
+        ("ClubMemberEnrolled", enroll_req_id, 1),
+        ("ClubActivityRecorded", act_req_id, 1),
+    ]
 
 
 def test_unified_business_memory_emits_adr056_correlated_outbox_messages():
@@ -170,6 +195,14 @@ def test_unified_business_memory_emits_adr056_correlated_outbox_messages():
     assert [(m.event_type, m.version, m.correlation_id) for m in pending] == [
         ("BusinessMemoryRecorded", 1, str(req_record)),
         ("BusinessMemoryConsentRevoked", 1, str(req_revoke)),
+    ]
+    delivered = []
+    container.bus.subscribe(BusinessMemoryRecorded, delivered.append)
+    container.bus.subscribe(BusinessMemoryConsentRevoked, delivered.append)
+    assert container.outbox_processor.process_pending() == 2
+    assert [(type(e).__name__, e.correlation_id, e.version) for e in delivered] == [
+        ("BusinessMemoryRecorded", str(req_record), 1),
+        ("BusinessMemoryConsentRevoked", str(req_revoke), 1),
     ]
 
 

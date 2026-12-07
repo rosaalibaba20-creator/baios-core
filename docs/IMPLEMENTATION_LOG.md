@@ -1,5 +1,15 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، ممیزی پیش از ادغام نهایی PR #171 (`integration/m85-antigravity-core`)
+
+- ممیزی مستقل فایل‌به‌فایل (۸۷ فایل تغییریافته در دو بخش M85/Staging/Presentation و AI Gateway/Business Memory/ADR-056/Docs) روی رأس `acce5948c932129b8963fc053446c8fd17c92b8b` انجام شد (۰ یافتهٔ Critical، ۰ یافتهٔ High در کد اجرایی).
+- رفع تمام یافته‌های ممیزی پیش از تأیید نهایی:
+  - اتمی‌سازی `SingleConsent._append` با `append_idempotent` (`ON CONFLICT (evidence_id) DO NOTHING`) در `src/infrastructure/repositories/consent_evidence_repository.py` و `src/application/use_cases/single_consent.py` برای جلوگیری از Race بین اعضای مختلف روی `operation_id` مشترک و بازگشت دقیق `409 consent_operation_conflict`؛ افزودن `latest` به `ConsentEvidenceRepository` Protocol؛ و افزودن پیام فارسی `consent_operation_conflict` در `src/presentation/customer_club_assets/club.js`.
+  - تکمیل بررسی Readiness در `src/infrastructure/database/schemas/postgres_schema.py` برای `recorded_at` (`timestamptz`) و ایندکس یکتای فوری `baios_club_consent_evidence(evidence_id)`.
+  - هم‌ترازسازی `PostgresTenantMemoryRepository.list_active_entries` در `src/infrastructure/tenancy/business_memory.py` با `AND granted_at <= %s` (`as_of`) و آزمون تطبیقی در `tests/tests/test_business_memory.py`.
+  - افزودن `from_payload()` و پارامترهای ADR-056 به `BusinessMemoryRecorded` و `BusinessMemoryConsentRevoked` در `src/domains/memory/events.py` و ثبت آن‌ها در `OutboxProcessor._EVENT_TYPES` (`src/infrastructure/outbox/outbox_processor.py`).
+  - به‌روزرسانی کامل `.agents/factory/*` (`ACCEPTANCE_MATRIX.md`، `MISSION_QUEUE.json`، `MISSION_STATE.json`، `DAILY_REPORT.md`، `RECOVERY_CHECKPOINT.md`، `AGENT_REGISTRY.json`، `SECURITY_REPORT.md`) و اصلاح متن `docs/ROADMAP_STATUS.md`.
+
 ## ۷ دسامبر ۲۰۲۶، اسپرینت یکپارچه‌سازی هسته (`integration/m85-antigravity-core`)
 
 - ترکیب ترتیبی `PR #166` (شامل پیش‌نیازهای `#160`/`#163` و Migration 9 + چرخهٔ عمر رضایت B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope طبق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway) بدون حذف هیچ کنترل امنیتی یا تست.

@@ -176,6 +176,7 @@ def postgres_schema_is_ready(cursor) -> bool:
             AND pg_typeof((NULL::baios_insurance_policies).end_date) = 'date'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_by) = 'text'::regtype
+            AND pg_typeof((NULL::baios_club_consent_evidence).recorded_at) = 'timestamptz'::regtype
             AND NOT EXISTS (
                 SELECT 1
                 FROM pg_catalog.pg_attribute AS policy_date
@@ -197,7 +198,8 @@ def postgres_schema_is_ready(cursor) -> bool:
                 SELECT 1
                 FROM (VALUES
                     ('baios_club_members'::regclass, 'mobile'),
-                    ('baios_club_activities'::regclass, 'activity_id')
+                    ('baios_club_activities'::regclass, 'activity_id'),
+                    ('baios_club_consent_evidence'::regclass, 'evidence_id')
                 ) AS required(table_id, column_name)
                 WHERE NOT (
                     SELECT COALESCE(bool_and(idx.indimmediate), false)

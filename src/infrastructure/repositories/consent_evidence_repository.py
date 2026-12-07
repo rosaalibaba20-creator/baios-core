@@ -8,6 +8,15 @@ class InMemoryConsentEvidenceRepository:
         self.store = store
 
     def append(self, evidence: ConsentEvidence) -> None:
+        inserted, _ = self._save(evidence, raise_on_duplicate=True)
+        assert inserted
+
+    def append_idempotent(self, evidence: ConsentEvidence) -> tuple[bool, ConsentEvidence]:
+        return self._save(evidence, raise_on_duplicate=False)
+
+    def _save(
+        self, evidence: ConsentEvidence, *, raise_on_duplicate: bool
+    ) -> tuple[bool, ConsentEvidence]:
         if not isinstance(evidence, ConsentEvidence):
             raise TypeError("ConsentEvidence required")
         if not self.store.is_active():
@@ -16,9 +25,13 @@ class InMemoryConsentEvidenceRepository:
             if not any(member.member_id == evidence.member_id for member in members.values()):
                 raise ValueError("Unknown member")
         with self.store.table("club_consent_evidence") as records:
-            if evidence.evidence_id in records:
-                raise ValueError("Duplicate evidence identifier")
+            existing = records.get(evidence.evidence_id)
+            if existing is not None:
+                if raise_on_duplicate:
+                    raise ValueError("Duplicate evidence identifier")
+                return False, existing
             records[evidence.evidence_id] = evidence
+            return True, evidence
 
     def get(self, evidence_id: UUID) -> ConsentEvidence | None:
         with self.store.table("club_consent_evidence") as records:
@@ -37,28 +50,45 @@ class PostgresConsentEvidenceRepository:
         self.session = session
 
     def append(self, evidence: ConsentEvidence) -> None:
+        inserted, _ = self._insert(evidence, on_conflict_do_nothing=False)
+        assert inserted
+
+    def append_idempotent(self, evidence: ConsentEvidence) -> tuple[bool, ConsentEvidence]:
+        return self._insert(evidence, on_conflict_do_nothing=True)
+
+    def _insert(
+        self, evidence: ConsentEvidence, *, on_conflict_do_nothing: bool
+    ) -> tuple[bool, ConsentEvidence]:
         if not isinstance(evidence, ConsentEvidence):
             raise TypeError("ConsentEvidence required")
         if not self.session.is_active():
             raise RuntimeError("Consent evidence requires an active transaction")
         from psycopg.errors import UniqueViolation, ForeignKeyViolation
+        conflict_clause = "ON CONFLICT (evidence_id) DO NOTHING" if on_conflict_do_nothing else ""
         try:
             with self.session.cursor() as cursor:
                 cursor.execute(
-                    """
+                    f"""
                     INSERT INTO baios_club_consent_evidence
                         (evidence_id, member_id, purpose, policy_version, decision,
                          recorded_at, actor_id, request_id)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    {conflict_clause}
                     """,
                     (evidence.evidence_id, evidence.member_id, evidence.purpose,
                      evidence.policy_version, evidence.decision, evidence.recorded_at,
                      evidence.actor_id, evidence.request_id),
                 )
+                inserted = bool(cursor.rowcount)
         except UniqueViolation as error:
             raise ValueError("Duplicate evidence identifier") from error
         except ForeignKeyViolation as error:
             raise ValueError("Unknown member") from error
+        if inserted:
+            return True, evidence
+        stored = self.get(evidence.evidence_id)
+        assert stored is not None
+        return False, stored
 
     def get(self, evidence_id: UUID) -> ConsentEvidence | None:
         from datetime import UTC

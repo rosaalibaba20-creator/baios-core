@@ -1,64 +1,37 @@
 {
   "project_id": "BAIOS-CDF-001",
-  "active_mission": "AG-BAIOS-001",
-  "phase": "AWAITING_GITHUB_LOGIN_FOR_DRAFT_PR_AND_CI",
+  "active_mission": "AG-BAIOS-004-UNIFIED",
+  "phase": "FINAL_PRE_MERGE_AUDIT_FOR_PR_171",
   "base_branch": "main",
-  "base_commit": "10c3fd4",
-  "working_branch": "antigravity/core-development",
-  "last_pushed_commit": "4e80ab51aec08d184111965d72fc391953efb4b1",
-  "previous_verified_commit": "503655b4ce7a94acbe8ce1080f7c4967c8e903f0",
-  "draft_pr_url": null,
-  "draft_pr_prepare_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/new/antigravity/core-development",
-  "github_actions_runs_on_branch": 0,
+  "base_commit": "10c3fd4cd48d58db9e4912be95ba988df88d36af",
+  "working_branch": "integration/m85-antigravity-core",
+  "audited_integration_commit": "acce5948c932129b8963fc053446c8fd17c92b8b",
+  "draft_pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
+  "related_draft_prs": {
+    "M85_B01_B02": "https://github.com/rosaalibaba20-creator/baios-core/pull/166",
+    "AG_BAIOS_001": "https://github.com/rosaalibaba20-creator/baios-core/pull/167",
+    "AG_BAIOS_002": "https://github.com/rosaalibaba20-creator/baios-core/pull/168",
+    "AG_BAIOS_003": "https://github.com/rosaalibaba20-creator/baios-core/pull/169",
+    "AG_BAIOS_004_MISSION_ENGINE": "https://github.com/rosaalibaba20-creator/baios-core/pull/170"
+  },
   "official_documented_progress": {
     "mission50_b09_audit_percent": 41.1,
     "mission50_b09_audit_points": "575/1400",
     "historical_insurance_baseline_percent": 53.6,
     "historical_insurance_baseline_points": "750/1400",
-    "note": "Official score updates only after exact-head Memory/PostgreSQL/Chromium CI and independent review."
+    "note": "Official score on main remains unchanged until owner approves and merges PR #171."
   },
   "environment": {
     "mode": "local_windows_desktop_remote_control",
     "host": "CLIENT1",
-    "remote_control_hostname": "client1-spectral-beacon",
     "cloud_environment_id": null,
-    "remote_agent_status": "not_available_in_local_desktop_session_requires_antigravity_google_com_setup",
     "github_git_push_verified": true,
-    "github_browser_login_required": true,
-    "github_pr_cli_or_token_available": false,
     "postgres_local_available": false
   },
   "next_mission_priority_order": [
-    "1. Persistent AI Gateway Audit (isolated/after M85 Migration 9 settles)",
-    "2. Business Memory Foundation + Consent-aware + Tenant-isolated Memory (ADR-076/077)",
-    "3. Event Envelope Compatibility (ADR-056)",
-    "4. Mission Engine & Multi-Agent Orchestration",
-    "5. Value Engine & Management Dashboard (post-L4/pilot evidence)"
-  ],
-  "automations": [
-    {
-      "id": "baios-dev-controller",
-      "display_name": "BAIOS Development Controller",
-      "schedule": "CRON_TZ=Asia/Tehran */30 * * * *",
-      "role": "development_controller",
-      "enabled_by_agent": false,
-      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
-    },
-    {
-      "id": "baios-quality-guardian",
-      "display_name": "BAIOS Quality Guardian",
-      "schedule": "CRON_TZ=Asia/Tehran 0 */6 * * *",
-      "role": "quality_guardian_readonly",
-      "enabled_by_agent": false,
-      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
-    },
-    {
-      "id": "baios-daily-executive-report",
-      "display_name": "BAIOS Daily Executive Report",
-      "schedule": "CRON_TZ=Asia/Tehran 0 9 * * *",
-      "role": "daily_executive_report",
-      "enabled_by_agent": false,
-      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
-    }
+    "1. Owner review and merge decision on PR #171 (Unified Core Integration)",
+    "2. Merge or integrate PR #170 (AG-BAIOS-004 Mission Engine Foundation)",
+    "3. Persistent AI Gateway Audit + Multi-Agent Tool Catalog (ADR-075, A4 forbidden)",
+    "4. Value Engine & Management Dashboard (post-L4/pilot evidence)"
   ]
 }

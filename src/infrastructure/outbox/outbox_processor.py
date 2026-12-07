@@ -7,12 +7,19 @@ from domains.contracts.events.contract_created import ContractCreated
 from domains.import_events import SyntheticImportRecorded
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
+from domains.memory.events import BusinessMemoryConsentRevoked, BusinessMemoryRecorded
 from shared.events.domain_event import DomainEvent
 
 
 _EVENT_TYPES = {
     event.event_type: event for event in (
-        ContractCreated, RenewalFollowUpRecorded, ClubMemberEnrolled, ClubActivityRecorded, SyntheticImportRecorded,
+        ContractCreated,
+        RenewalFollowUpRecorded,
+        ClubMemberEnrolled,
+        ClubActivityRecorded,
+        SyntheticImportRecorded,
+        BusinessMemoryRecorded,
+        BusinessMemoryConsentRevoked,
     )
 }
 

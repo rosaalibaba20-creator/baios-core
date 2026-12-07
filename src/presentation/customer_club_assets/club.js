@@ -14,6 +14,7 @@ const errors = {
   membership_consent_required: "موافقت مشتری برای عضویت را ثبت کنید.",
   club_member_not_found: "عضوی با این شماره پیدا نشد.",
   club_activity_conflict: "شناسهٔ این فعالیت قبلاً استفاده شده است.",
+  consent_operation_conflict: "شناسهٔ این عملیات قبلاً برای درخواست دیگری استفاده شده است.",
   invalid_club_report_period: "تاریخ آغاز و پایان را بررسی کنید.",
   invalid_request: "مقادیر واردشده را بررسی کنید.",
 };

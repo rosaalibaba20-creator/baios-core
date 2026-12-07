@@ -1,25 +1,21 @@
-# گزارش امنیت کارخانه توسعه BAIOS (`AG-BAIOS-001`)
+# گزارش امنیت کارخانه توسعه BAIOS (`SECURITY_REPORT.md`)
 
-## نتیجهٔ بازبینی مستقل (عامل A07/A14)
+## ۱. ممیزی نهایی پیش از ادغام برای PR #171 (`integration/m85-antigravity-core`)
 
-- **شناسه مکالمهٔ بازبین:** `7a785a13-3340-4db4-9c0e-a8f132e8a483`
-- **نتیجهٔ اولیه:** `PASS WITH NON-BLOCKING FINDINGS` (۰ یافتهٔ Critical؛ ۱ High، ۴ Medium، ۳ Low)
-- **تأییدیهٔ پس از اصلاح (`4e80ab5`):** **`PASS`** — بازبین مستقل تأیید کرد هر ۸ یافته به‌طور کامل برطرف شده‌اند و رگرسیونی وجود ندارد (`328 passed, 217 deselected`).
+- **دامنهٔ ممیزی:** بررسی کامل ۸۷ فایل تغییریافته بین `main` (`10c3fd4`) و `integration/m85-antigravity-core` (`acce5948`) شامل `M85 #166` (Migration 9 و Consent Lifecycle)، `AG-BAIOS-003 #169` (Event Envelope)، `AG-BAIOS-002 #168` (Business Memory) و `AG-BAIOS-001 #167` (Product AI Gateway).
+- **ممیزان مستقل (`A07/A14`):**
+  - بخش ۱ (M85 Migration 9، Consent Lifecycle، Staging و Presentation): `b70ff7c1-46df-46db-a55f-3c35e9d91eef` — ۰ یافتهٔ Critical، ۰ High، ۲ Medium، ۵ Low.
+  - بخش ۲ (AI Gateway، Business Memory، Event Envelope و مستندات): `91cdb947-18d4-4677-942b-2d09f557747b` — ۰ یافتهٔ Critical، ۰ High در کد اجرایی (۴ High به‌روزبودن فایل‌های `.agents/factory/*`)، ۲ Medium، ۲ Low.
+- **اصلاحات اعمال‌شده پس از ممیزی:**
+  - رفع race هم‌زمانی `operation_id` بین اعضای مختلف در `SingleConsent._append` با `append_idempotent` (`ON CONFLICT (evidence_id) DO NOTHING`) و پاسخ قطعی `409 consent_operation_conflict`.
+  - افزودن کنترل `granted_at <= %s` در `PostgresTenantMemoryRepository.list_active_entries` برای هم‌ارزی fail-closed با `MemoryConsent.is_active` و مخزن حافظه‌ای.
+  - پشتیبانی `from_payload()` و ADR-056 در `BusinessMemoryRecorded`/`BusinessMemoryConsentRevoked` و ثبت آن‌ها در `OutboxProcessor._EVENT_TYPES`.
+  - تکمیل بررسی `recorded_at` (`timestamptz`) و ایندکس یکتای فوری `baios_club_consent_evidence(evidence_id)` در `postgres_schema_is_ready`.
+  - افزودن `latest()` به `ConsentEvidenceRepository` Protocol، پیام `consent_operation_conflict` در `club.js` و هم‌ترازسازی کامل فایل‌های `.agents/factory/*` و `docs/ROADMAP_STATUS.md`.
 
-## خلاصهٔ یافته‌ها و اصلاحات
+## ۲. کنترل‌های امنیتی تأییدشده در PR #171
 
-| شدت | موضوع | اصلاح اعمال‌شده | تست متناظر |
-| --- | --- | --- | --- |
-| High | هجوم هم‌زمان probe در وضعیت `half_open` | رزرو تک‌پروب اتمیک `_half_open_probe_in_flight` همراه مصرف بودجه درون `_acquire_provider_slot()` زیر قفل | `test_gateway_rejects_unsafe_model_metadata_and_half_open_probe_failure_and_storm` |
-| Medium | خواندن ساعت خارج از قفل | انتقال `_clock()` به داخل `self._lock` در `_acquire_provider_slot`، `_record_provider_failure` و `execute`/`metrics` | بررسی هم‌زمانی + زمان‌بندی پنجره |
-| Medium | خطای `audit_sink` موجب کرش fallback می‌شد | محافظت `try/except` با ثبت لاگ محدود و بدون دادهٔ خام در `_record_audit` | `test_gateway_handles_unconfigured_oversized_cyclic_zero_budget_and_failing_sink` |
-| Medium | پالایش‌نشدن کلیدهای Dict، پیشوند/پسوند کلیدهای PII و شماره‌های `0098`/خط‌تیره‌دار | پالایش کلیدهای نگاشت، الگوی مرزی برای `tel`/`telephone`، زیررشته‌های PII (`member_mobile`, `customer_phone`, `user_email`, `member_national_id`, `authorization_header`) و موبایل `0098`/جداکننده‌دار | `test_sanitizer_redacts_pii_and_secrets_and_enforces_size` |
-| Medium | بررسی‌نشدن `model_id`/`provider` و `RecursionError` | اعتبارسنجی `contains_sensitive_content` روی `model_id`/`provider` و مهار `RecursionError` در `_prepare_context` | `test_gateway_rejects_unsafe_model_metadata_and_half_open_probe_failure_and_storm` |
-| Low | پذیرش `NaN`/`inf`/`bool` در `AIGatewayPolicy` و import اضافی در `evaluation.py` | بررسی نوع دقیق `type(v) is int` و `math.isfinite`؛ حذف `Literal` بلااستفاده | `test_policy_rejects_invalid_bounds` |
-| Low | پوشش تست موارد مرزی و مسیر بیمه | افزودن تست `context_too_large`، `provider_unconfigured`، `max_calls_per_window=0` و عدم نشت `policy_id` در `/v1/insurance/renewals` | `test_insurance_renewals_live_gateway_omits_policy_identifiers` |
-
-## کنترل‌های فعال
-
-- پیش‌فرض `live_model_enabled=False`؛ هیچ تماس پولی یا بیرونی فعال نیست.
-- `/v1/ai-gateway/metrics` فقط برای نقش `owner` مجاز است (۴۰۱/۴۰۳ برای سایر نقش‌ها و هویت‌های scoped)، در `baios_access_audit` ثبت می‌شود و `Cache-Control: no-store` دارد.
-- هیچ تداخلی با `postgres_schema.py` (Migration 9 در M85)، `IN-33` یا `App Factory` وجود ندارد.
+- **عدم وجود مدل پولی و تماس بیرونی:** `live_model_enabled=False` پیش‌فرض در `AIGatewayPolicy`، صفر کلید API واقعی، صفر URL مدل بیرونی و صفر دادهٔ واقعی مشتری در کد و دیپلوی.
+- **پالایش و حفاظت داده:** پالایش کلیدها و مقادیر PII/اسرار (شامل ارقام فارسی/عربی، `+989`/`0098`/`09`، توکن‌های `Bearer`/`sk-`/`gh*`/`AIza` و `\x00`) در `AI Gateway` و رد صریح آن‌ها در `Business Memory`.
+- **کنترل دسترسی و جداسازی Tenant:** `authorize_tenant_action`، نگاشت `src/shared/role_policy.py` (`consent.withdraw` و `memory.*` با رد `service`)، ایزوله‌سازی `tenant_paths` در `http_api.py`، قیدهای کلید مرکب و `FOR UPDATE` در PostgreSQL و `Cache-Control: no-store` روی `/v1/`.
+- **تضمین ایمنی CI و Staging:** `permissions: contents: read`، پین ۴۰کاراکتری Actionها، ممنوعیت skip در JUnit برای Memory/PostgreSQL/Chromium، فایل `.staging.env` با `0o600` و کانتینر غیرامتیازی (`USER 10001`, `cap_drop: [ALL]`, `127.0.0.1`).

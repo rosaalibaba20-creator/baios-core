@@ -32,21 +32,35 @@ class SingleConsent:
     def _append(self, member_id, operation_id, decision, actor_id, request_id):
         if operation_id.int == 0:
             raise ConsentConflict("Invalid operation")
-        prior = self.evidence.get(operation_id)
-        if prior is not None:
-            if (prior.member_id, prior.decision, prior.actor_id, prior.purpose, prior.policy_version) != (member_id, decision, actor_id, "club_membership", POLICY_VERSION):
-                raise ConsentConflict("Operation conflict")
-            return
         latest = self._latest(member_id)
         now = datetime.now(UTC)
         if latest and now <= latest.recorded_at:
             now = latest.recorded_at + timedelta(microseconds=1)
-        self.evidence.append(ConsentEvidence(operation_id, member_id, "club_membership", POLICY_VERSION,
-                                             decision, now, actor_id, request_id))
+        candidate = ConsentEvidence(
+            operation_id,
+            member_id,
+            "club_membership",
+            POLICY_VERSION,
+            decision,
+            now,
+            actor_id,
+            request_id,
+        )
+        inserted, prior = self.evidence.append_idempotent(candidate)
+        if not inserted and (
+            prior.member_id,
+            prior.decision,
+            prior.actor_id,
+            prior.purpose,
+            prior.policy_version,
+        ) != (member_id, decision, actor_id, "club_membership", POLICY_VERSION):
+            raise ConsentConflict("Operation conflict")
 
     def enroll(self, mobile, first_name, *, consent, policy_version, operation_id, actor_id, request_id):
         if consent is not True or policy_version != POLICY_VERSION:
             raise MembershipConsentRequired
+        if operation_id.int == 0:
+            raise ConsentConflict("Invalid operation")
         def run():
             member = self.club.enroll_in_transaction(mobile, first_name, consent=True, request_id=request_id)
             self._lock(member.member_id)
@@ -55,6 +69,8 @@ class SingleConsent:
         return self.club.unit_of_work.run(run)
 
     def withdraw(self, member_id, operation_id, actor_id, request_id):
+        if operation_id.int == 0:
+            raise ConsentConflict("Invalid operation")
         def run():
             self._lock(member_id)
             self._append(member_id, operation_id, "withdrawn", actor_id, request_id)

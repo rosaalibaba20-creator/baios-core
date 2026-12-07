@@ -181,6 +181,7 @@ class PostgresTenantMemoryRepository:
                 FROM baios_tenant_business_memories
                 WHERE tenant_id = %s
                   AND revoked_at IS NULL
+                  AND granted_at <= %s
                   AND (expires_at IS NULL OR expires_at > %s)
                   AND (%s::text IS NULL OR kind = %s)
                   AND (%s::uuid IS NULL OR subject_id = %s)
@@ -190,6 +191,7 @@ class PostgresTenantMemoryRepository:
                 """,
                 (
                     self.tenant_id,
+                    as_of,
                     as_of,
                     kind,
                     kind,

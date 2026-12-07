@@ -191,6 +191,11 @@ def test_business_memory_consent_isolation_revocation_and_outbox(memory_harness)
     assert stored.memory_id == mem_id
     assert stored.tenant_id == tenant_a
 
+    assert svc_a.get_memory(ctx_a, actor_kind="user", role="owner", memory_id=mem_id) == stored
+    assert len(svc_a.list_active_memories(ctx_a, actor_kind="user", role="reader")) == 1
+    before_grant = active_consent.granted_at - timedelta(seconds=1)
+    assert svc_a.list_active_memories(ctx_a, actor_kind="user", role="reader", as_of=before_grant) == []
+
     replayed = svc_a.record_memory(
         ctx_a,
         actor_kind="user",
