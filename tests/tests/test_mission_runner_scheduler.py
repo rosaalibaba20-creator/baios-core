@@ -97,7 +97,9 @@ def runner_harness(request):
             target.unit_of_work,
             clock=tick_clock,
         )
-        processor = OutboxProcessor(outbox_repo, target.dispatcher, unit_of_work=target.unit_of_work)
+        processor = OutboxProcessor(
+            outbox_repo, container.dispatcher, unit_of_work=target.unit_of_work
+        )
         return m_svc, sched_svc, processor
 
     return backend, container, make_services, advance, lambda: current["now"]
