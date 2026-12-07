@@ -4,6 +4,10 @@
 
 نسخهٔ آزمایشی باشگاه مشتریان با عضویت، ثبت فعالیت، گزارش و آزمون Chromium در `main` ادغام شد. [PR #98](https://github.com/rosaalibaba20-creator/baios-core/pull/98) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/45979128136)
 
+## یکپارچه‌سازی هسته (شاخهٔ `integration/m85-antigravity-core`)
+
+در شاخهٔ یکپارچهٔ `integration/m85-antigravity-core`، چهار بستهٔ `PR #166` (Migration 9 و چرخهٔ عمر رضایت M85 B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope مطابق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory با Consent و Tenant Isolation) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway و ارزیابی A1) هم‌تراز شدند، تداخل‌های `role_policy.py`، `customer_club_api.py`، `http_api.py` و `IMPLEMENTATION_LOG.md` برطرف شدند و آزمون‌های تکمیلی B01/B02 و بازیابی `SingleConsent` افزوده شدند. امتیاز رسمی `main` تا زمان تأیید و ادغام مالک تغییر نمی‌کند.
+
 ## MVP رسمی
 
 در EventBus، پیام با شمار تلاش منفی در گروه `stalled` می‌ماند و Worker آن را از انتخاب دسته‌ای و پردازش مستقیم کنار می‌گذارد. آزمون PostgreSQL تأیید کرد ظرفیت دستهٔ محدود به پیام سالم می‌رسد.

@@ -665,3 +665,60 @@ def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monk
     with target.database_provider.session.cursor() as cur:
         cur.execute("SELECT decision FROM baios_tenant_club_consent ORDER BY sequence")
         assert [row["decision"] for row in cur.fetchall()] == ["granted", "withdrawn"]
+
+
+def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from presentation.customer_club_api import MEMBERS_PATH
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    actors = [
+        {"id": "seller-01", "kind": "user", "role": "writer", "token": "single-writer"},
+        {"id": "owner-01", "kind": "user", "role": "owner", "token": "single-owner"},
+    ]
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(actors))
+    writer_headers = {"Authorization": "Bearer single-writer"}
+    grant = {
+        "mobile": "09000000066",
+        "consent": True,
+        "policy_version": "sandbox-v1",
+        "operation_id": str(uuid4()),
+    }
+    with TestClient(create_app(source)) as client:
+        enrolled = client.post(MEMBERS_PATH, json=grant, headers=writer_headers)
+        assert enrolled.status_code == 200
+        member_id = enrolled.json()["member_id"]
+        withdraw_op = {"operation_id": str(uuid4())}
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/consent/withdraw", json=withdraw_op, headers=writer_headers).status_code
+            == 204
+        )
+
+    restore_database(source_url, target_url, tmp_path / "single-consent.dump")
+    target = Container(target_url)
+    with TestClient(create_app(target)) as client:
+        # Replaying withdrawal or original enrollment does not reactivate consent.
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/consent/withdraw", json=withdraw_op, headers=writer_headers).status_code
+            == 204
+        )
+        assert client.post(MEMBERS_PATH, json=grant, headers=writer_headers).status_code == 200
+        activity = {"activity_id": str(uuid4()), "kind": "visit"}
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/activities", json=activity, headers=writer_headers).status_code
+            == 403
+        )
+        # Fresh explicit re-enrollment re-enables activity recording.
+        regrant = {**grant, "operation_id": str(uuid4())}
+        assert client.post(MEMBERS_PATH, json=regrant, headers=writer_headers).status_code == 200
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/activities", json=activity, headers=writer_headers).status_code
+            == 200
+        )
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute(
+            "SELECT decision FROM baios_club_consent_evidence WHERE member_id = %s ORDER BY recorded_at",
+            (member_id,),
+        )
+        assert [row["decision"] for row in cursor.fetchall()] == ["granted", "withdrawn", "granted"]

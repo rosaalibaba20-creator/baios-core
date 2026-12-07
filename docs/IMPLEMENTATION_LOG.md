@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، اسپرینت یکپارچه‌سازی هسته (`integration/m85-antigravity-core`)
+
+- ترکیب ترتیبی `PR #166` (شامل پیش‌نیازهای `#160`/`#163` و Migration 9 + چرخهٔ عمر رضایت B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope طبق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway) بدون حذف هیچ کنترل امنیتی یا تست.
+- رفع تداخل‌های یکپارچه‌سازی در `src/shared/role_policy.py` (جمع مجوزهای `consent.withdraw` و `memory.*`)، `src/presentation/customer_club_api.py` (نگهداری `SingleConsent` در کنار `ai_gateway` و هدرهای `X-AI-Source`)، `src/presentation/http_api.py` (ثبت `WITHDRAW_PATH`، `ai_gateway_metrics` و مسیرهای A1) و به‌روزرسانی بررسی Migration 1..9 در `tests/tests/test_event_envelope.py`.
+- تکمیل آزمون‌های باقیماندهٔ B01/B02 و یکپارچگی سراسری در `tests/tests/test_unified_core_integration.py` و `tests/tests/test_postgres_restore.py` (`test_single_consent_withdrawal_survives_restore`، هم‌زمانی لغو رضایت در `SingleConsent`، هم‌بستگی Outbox در `SingleConsent`/`BusinessMemoryService` و ایزوله‌سازی چندمستأجری).
+
 ## ۷ دسامبر ۲۰۲۶، سازگاری Event Envelope در DomainEvent و Outbox (AG-BAIOS-003)
 
 - فرادادهٔ Envelope شامل `version` (پیش‌فرض `1`)، `correlation_id` و `causation_id` طبق ADR-056 در `DomainEvent`، پنج رویداد ثبت‌شدهٔ دامنه (`ContractCreated`، `ClubMemberEnrolled`، `ClubActivityRecorded`، `RenewalFollowUpRecorded` و `SyntheticImportRecorded`) و `OutboxMessage` با حفظ شکل پیشین `to_payload()` و سازگاری کامل با رویدادهای قدیمی افزوده شد.
