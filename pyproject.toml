@@ -5,6 +5,7 @@ description = "Business AI Operating System"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.165,<1",
+    "opentelemetry-api==1.45.3", # temporary compatibility pin: FastAPI 0.165.1 logger API
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2.10,<3",
     "uvicorn>=0.34,<1",

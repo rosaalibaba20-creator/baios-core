@@ -43,6 +43,27 @@ _SCHEMA = (
         ON baios_tenant_club_activities (tenant_id, recorded_at)
     """,
     """
+    CREATE TABLE baios_tenant_club_consent (
+        tenant_id uuid NOT NULL,
+        operation_id uuid NOT NULL,
+        member_id uuid NOT NULL,
+        actor_id uuid NOT NULL,
+        request_id uuid NOT NULL,
+        purpose text NOT NULL CHECK (purpose = 'club_membership'),
+        policy_version text NOT NULL CHECK (policy_version = 'sandbox-v1'),
+        decision text NOT NULL CHECK (decision IN ('granted', 'withdrawn')),
+        sequence bigint GENERATED ALWAYS AS IDENTITY,
+        recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY (tenant_id, operation_id),
+        FOREIGN KEY (tenant_id, member_id)
+            REFERENCES baios_tenant_club_members (tenant_id, member_id)
+    )
+    """,
+    """
+    CREATE INDEX baios_tenant_club_consent_latest
+        ON baios_tenant_club_consent (tenant_id, member_id, sequence DESC)
+    """,
+    """
     ALTER TABLE baios_tenant_outbox
         ADD COLUMN request_id uuid,
         ADD COLUMN payload jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -57,6 +78,21 @@ def create_tenant_club_schema(session):
     with session.cursor() as cursor:
         for statement in _SCHEMA:
             cursor.execute(statement)
+
+
+def upgrade_tenant_consent_schema(session):
+    """Upgrade known legacy tenant schema under caller-owned migration lock.
+    Never infer consent from existing membership.
+    """
+    if not session.is_active():
+        raise RuntimeError("Active migration transaction required")
+    with session.cursor() as cursor:
+        cursor.execute("LOCK TABLE baios_tenant_club_members IN ACCESS EXCLUSIVE MODE")
+        cursor.execute("SELECT to_regclass(format('%I.%I', current_schema(), 'baios_tenant_club_consent')) AS consent")
+        if cursor.fetchone()["consent"] is None:
+            for statement in _SCHEMA:
+                if "CREATE TABLE baios_tenant_club_consent" in statement or "CREATE INDEX baios_tenant_club_consent_latest" in statement:
+                    cursor.execute(statement)
 
 
 class PostgresTenantClubRepository:

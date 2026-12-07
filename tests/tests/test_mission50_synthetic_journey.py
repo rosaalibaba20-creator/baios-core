@@ -84,7 +84,7 @@ def test_synthetic_tenant_journey_through_finance_delivery_workflow_report_and_a
                              as_clock(anchor + timedelta(days=1)), "synthetic tenant journey"))
     with TestClient(create_app(core, enable_tenant_club=True)) as client:
         def enroll(actor, mobile, consent=True):
-            return client.post(MEMBERS, headers=headers(actor), json={"mobile": mobile, "consent": consent})
+            return client.post(MEMBERS, headers=headers(actor), json={"mobile": mobile, "consent": consent, "policy_version": "sandbox-v1", "operation_id": str(uuid4())})
 
         assert enroll(seller, "09000001000", False).status_code == 422
         members, request_ids = [], []

@@ -54,15 +54,15 @@ def test_club_api_isolates_consent_activity_reporting_audit_and_outbox(postgres_
             rejected = client.post(MEMBERS, json={"mobile": mobile, **consent}, headers=headers(writer_a))
             assert rejected.status_code == 422
         assert client.post(LOOKUP, json={"mobile": mobile}, headers=headers(writer_a)).status_code == 404
-        enrolled = client.post(MEMBERS, json={"mobile": mobile, "consent": True, "first_name": "ساختگی"},
+        enrolled = client.post(MEMBERS, json={"mobile": mobile, "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4()), "first_name": "ساختگی"},
                                headers=headers(writer_a, tb))
         assert enrolled.status_code == 200
         member_a = enrolled.json()["member_id"]
         assert "mobile" not in enrolled.json()
-        assert client.post(MEMBERS, json={"mobile": mobile, "consent": True},
+        assert client.post(MEMBERS, json={"mobile": mobile, "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())},
                            headers=headers(writer_a)).json()["member_id"] == member_a
         assert client.post(LOOKUP, json={"mobile": mobile}, headers=headers(writer_b, ta)).status_code == 404
-        assert client.post(MEMBERS, json={"mobile": mobile, "consent": True},
+        assert client.post(MEMBERS, json={"mobile": mobile, "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())},
                            headers=headers(owner_a)).status_code == 403
         path_a = f"{MEMBERS}/{member_a}/activities"
         event_a = str(uuid4())
@@ -84,7 +84,7 @@ def test_club_api_isolates_consent_activity_reporting_audit_and_outbox(postgres_
         rb = client.get(REPORT, params=REPORT_DATES, headers=headers(owner_b, ta))
         assert rb.status_code == 200
         assert [rb.json()[key] for key in ("new_members", "purchases", "visits", "returning_members")] == [0, 0, 0, 0]
-        b_signup = client.post(MEMBERS, json={"mobile": mobile, "consent": True}, headers=headers(writer_b))
+        b_signup = client.post(MEMBERS, json={"mobile": mobile, "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=headers(writer_b))
         assert b_signup.status_code == 200
         member_b = b_signup.json()["member_id"]
         assert member_a != member_b
