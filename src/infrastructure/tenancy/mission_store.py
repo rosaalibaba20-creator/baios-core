@@ -12,6 +12,7 @@ from domains.missions.mission import (
     MissionRiskLevel,
     MissionStatus,
 )
+from domains.missions.schedule import MissionSchedule
 from infrastructure.repositories.mission_repository import MissionConflictError
 from infrastructure.tenancy.postgres import PostgresTenantRepository
 from shared.tenant_context import TenantContext
@@ -68,6 +69,27 @@ _SCHEMA = (
         PRIMARY KEY (tenant_id, mission_id, checkpoint_seq),
         FOREIGN KEY (tenant_id, mission_id)
             REFERENCES baios_tenant_missions (tenant_id, mission_id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS baios_tenant_mission_schedules (
+        tenant_id uuid NOT NULL CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'),
+        schedule_id uuid NOT NULL CHECK (schedule_id <> '00000000-0000-0000-0000-000000000000'),
+        requester_id uuid NOT NULL CHECK (requester_id <> '00000000-0000-0000-0000-000000000000'),
+        mission_key_prefix text NOT NULL,
+        title text NOT NULL,
+        agent_level text NOT NULL CHECK (agent_level IN ('A0', 'A1', 'A2', 'A3')),
+        risk_level text NOT NULL CHECK (risk_level IN ('low', 'medium', 'high', 'critical')),
+        interval_seconds integer NOT NULL CHECK (interval_seconds BETWEEN 60 AND 86400),
+        next_run_at timestamptz NOT NULL,
+        auto_approve_low_risk boolean NOT NULL DEFAULT false,
+        CHECK (NOT auto_approve_low_risk OR (risk_level = 'low' AND agent_level <> 'A3')),
+        enabled boolean NOT NULL DEFAULT true,
+        last_dispatched_at timestamptz,
+        row_version integer NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+        created_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (tenant_id, schedule_id)
     )
     """,
     """
@@ -401,3 +423,147 @@ class TenantMissionOutbox:
             message.payload,
             message.created_at,
         )
+
+
+def _schedule_from_row(row: dict) -> MissionSchedule:
+    return MissionSchedule(
+        schedule_id=row["schedule_id"],
+        tenant_id=row["tenant_id"],
+        requester_id=row["requester_id"],
+        mission_key_prefix=row["mission_key_prefix"],
+        title=row["title"],
+        agent_level=row["agent_level"],
+        risk_level=MissionRiskLevel(row["risk_level"]),
+        interval_seconds=row["interval_seconds"],
+        next_run_at=row["next_run_at"].astimezone(UTC),
+        auto_approve_low_risk=row["auto_approve_low_risk"],
+        enabled=row["enabled"],
+        last_dispatched_at=(
+            row["last_dispatched_at"].astimezone(UTC)
+            if row["last_dispatched_at"] is not None
+            else None
+        ),
+        row_version=row["row_version"],
+        created_at=row["created_at"].astimezone(UTC),
+        updated_at=row["updated_at"].astimezone(UTC),
+    )
+
+
+class PostgresTenantMissionScheduleRepository:
+    """Tenant-isolated PostgreSQL persistence for recurring Mission schedules."""
+
+    def __init__(self, session, context: TenantContext):
+        if not isinstance(context, TenantContext):
+            raise PermissionError("Tenant access denied")
+        self.session = session
+        self.context = context
+        self.tenant_id = context.tenant_id
+
+    def insert_schedule(self, schedule: MissionSchedule) -> tuple[bool, MissionSchedule]:
+        self.context.require_tenant(schedule.tenant_id)
+        if not self.session.is_active():
+            raise RuntimeError("Schedule persistence requires an active transaction")
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_tenant_mission_schedules (
+                    tenant_id, schedule_id, requester_id, mission_key_prefix, title,
+                    agent_level, risk_level, interval_seconds, next_run_at,
+                    auto_approve_low_risk, enabled, last_dispatched_at,
+                    row_version, created_at, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (tenant_id, schedule_id) DO NOTHING
+                """,
+                (
+                    self.tenant_id,
+                    schedule.schedule_id,
+                    schedule.requester_id,
+                    schedule.mission_key_prefix,
+                    schedule.title,
+                    schedule.agent_level,
+                    schedule.risk_level.value,
+                    schedule.interval_seconds,
+                    schedule.next_run_at,
+                    schedule.auto_approve_low_risk,
+                    schedule.enabled,
+                    schedule.last_dispatched_at,
+                    schedule.row_version,
+                    schedule.created_at,
+                    schedule.updated_at,
+                ),
+            )
+            if cursor.rowcount:
+                return True, schedule
+        stored = self.get_schedule(self.tenant_id, schedule.schedule_id)
+        assert stored is not None
+        return False, stored
+
+    def get_schedule(self, tenant_id: UUID, schedule_id: UUID) -> MissionSchedule | None:
+        self.context.require_tenant(tenant_id)
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT tenant_id, schedule_id, requester_id, mission_key_prefix, title,
+                       agent_level, risk_level, interval_seconds, next_run_at,
+                       auto_approve_low_risk, enabled, last_dispatched_at,
+                       row_version, created_at, updated_at
+                FROM baios_tenant_mission_schedules
+                WHERE tenant_id = %s AND schedule_id = %s
+                """,
+                (self.tenant_id, schedule_id),
+            )
+            row = cursor.fetchone()
+        return _schedule_from_row(row) if row is not None else None
+
+    def list_schedules(
+        self, tenant_id: UUID, *, enabled_only: bool = False
+    ) -> list[MissionSchedule]:
+        self.context.require_tenant(tenant_id)
+        where_enabled = "AND enabled = true" if enabled_only else ""
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT tenant_id, schedule_id, requester_id, mission_key_prefix, title,
+                       agent_level, risk_level, interval_seconds, next_run_at,
+                       auto_approve_low_risk, enabled, last_dispatched_at,
+                       row_version, created_at, updated_at
+                FROM baios_tenant_mission_schedules
+                WHERE tenant_id = %s {where_enabled}
+                ORDER BY created_at, schedule_id
+                """,
+                (self.tenant_id,),
+            )
+            return [_schedule_from_row(row) for row in cursor.fetchall()]
+
+    def update_schedule(
+        self, schedule: MissionSchedule, *, expected_version: int
+    ) -> MissionSchedule:
+        self.context.require_tenant(schedule.tenant_id)
+        if not self.session.is_active():
+            raise RuntimeError("Schedule update requires an active transaction")
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE baios_tenant_mission_schedules
+                SET next_run_at = %s,
+                    last_dispatched_at = %s,
+                    enabled = %s,
+                    row_version = %s,
+                    updated_at = %s
+                WHERE tenant_id = %s AND schedule_id = %s AND row_version = %s
+                """,
+                (
+                    schedule.next_run_at,
+                    schedule.last_dispatched_at,
+                    schedule.enabled,
+                    schedule.row_version,
+                    schedule.updated_at,
+                    self.tenant_id,
+                    schedule.schedule_id,
+                    expected_version,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise MissionConflictError("Concurrent mission schedule update detected")
+        return schedule

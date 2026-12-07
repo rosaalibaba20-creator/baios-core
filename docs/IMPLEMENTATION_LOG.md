@@ -1,5 +1,12 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، اجراکنندهٔ حاکمیتی، زمان‌بند و پیوند بودجهٔ AI (`AG-BAIOS-006`)
+
+- پس از ادغام `PR #170` در `main` (`1f697a9699006d6ee6494adeebfba799e917f202`، [CI Run `47889619959`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47889619959))، شاخهٔ جدید `antigravity/mission-ag-baios-006` ایجاد شد.
+- دامنهٔ زمان‌بندی و بودجه در `src/domains/missions/schedule.py` شامل `MissionExecutionBudget` (سقف اجرا در پنجره، سقف تماس AI در هر مأموریت، `lease_seconds` و کنترل `require_live_model_disabled_dry_run`) و `MissionSchedule` (شناسه‌های تکرارناپذیر با `uuid5`، جلوگیری از طوفان مأموریت پس از قطع اتصال و محدودیت تأیید خودکار صرفاً به `LOW` + `A0..A2` با opt-in صریح و رد `A4` طبق ADR-075) پیاده‌سازی شد.
+- سرویس‌های `GovernedMissionRunner` (`run_once` و `run_ticks` همراه با بازیابی Lease منقضی‌شده پیش از Claim، اجرای تک‌مأموریت فعال، Retry محدود با کد خطای امن بدون نشت اسرار/PII، flush صف Outbox و ثبت تله‌متری AI Gateway) و `MissionSchedulerService` در `src/application/use_cases/mission_runner.py` افزوده شدند.
+- مخازن `InMemoryMissionScheduleRepository` (`src/infrastructure/repositories/mission_repository.py`) و جدول opt-in `baios_tenant_mission_schedules` + `PostgresTenantMissionScheduleRepository` (`src/infrastructure/tenancy/mission_store.py`) و CLI `src/bootstrap/mission_runner_cli.py` همراه با تست‌های واحد، PostgreSQL و بازیابی منطقی `pg_dump`/`pg_restore` اضافه شدند.
+
 ## ۷ دسامبر ۲۰۲۶، هم‌ترازسازی و پذیرش پس از #171 برای Mission Engine (`AG-BAIOS-005` / `PR #170`)
 
 - شاخهٔ `antigravity/mission-ag-baios-004` بدون force-push با `main` (`3628252d4a491a40debc9b2f9f8b038dd0d3ef86`، حاصل ادغام `PR #171`) هم‌تراز شد، تداخل `IMPLEMENTATION_LOG.md` حل گردید و بررسی Migrationها در `tests/tests/test_mission_engine.py` به بازهٔ رسمی `1..9` به‌روزرسانی شد.

@@ -1,47 +1,11 @@
 {
   "schema_version": 1,
   "authoritative_roadmap_ref": "docs/PRODUCT_ROADMAP_FA.md",
-  "active_mission_id": "AG-BAIOS-005",
+  "active_mission_id": "AG-BAIOS-006",
   "missions": [
     {
-      "mission_id": "AG-BAIOS-001",
-      "title": "Product AI Gateway, Circuit Breaker, A1 Routing & Evaluation Harness",
-      "mvp_component": "یک AI Assistant ساده (فصل‌های ۲۰، ۲۷، ۵۳ و ۵۴)",
-      "status": "merged_in_main_via_pr171",
-      "priority": 1,
-      "dependencies": [],
-      "assigned_agents": ["A00", "A01", "A02", "A03", "A07", "A09", "A13", "A14"],
-      "branch": "antigravity/core-development",
-      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
-      "next_action": "Merged in main (3628252d4a491a40debc9b2f9f8b038dd0d3ef86)."
-    },
-    {
-      "mission_id": "AG-BAIOS-002",
-      "title": "Consent-aware, Tenant-isolated Business Memory Foundation",
-      "mvp_component": "Business Memory (فصل ۶ و ADR-076/077)",
-      "status": "merged_in_main_via_pr171",
-      "priority": 2,
-      "dependencies": ["AG-BAIOS-001", "M85 Migration 9 (#166)"],
-      "assigned_agents": ["A01", "A04", "A07", "A08", "A09"],
-      "branch": "antigravity/mission-ag-baios-002",
-      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
-      "next_action": "Merged in main (3628252d4a491a40debc9b2f9f8b038dd0d3ef86)."
-    },
-    {
-      "mission_id": "AG-BAIOS-003",
-      "title": "Event Envelope Compatibility (version, correlation, causation per ADR-056)",
-      "mvp_component": "EventBus (فصل ۱۲ و ADR-056 تا 059)",
-      "status": "merged_in_main_via_pr171",
-      "priority": 3,
-      "dependencies": ["AG-BAIOS-001"],
-      "assigned_agents": ["A01", "A02", "A08", "A09"],
-      "branch": "antigravity/mission-ag-baios-003",
-      "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
-      "next_action": "Merged in main (3628252d4a491a40debc9b2f9f8b038dd0d3ef86)."
-    },
-    {
       "mission_id": "AG-BAIOS-004-UNIFIED",
-      "title": "Unified Core Integration Sprint & Pre-Merge Audit (PR #171: M85 #166 + #169 + #168 + #167)",
+      "title": "Unified Core Integration Sprint & Pre-Merge Audit (PR #171)",
       "mvp_component": "یکپارچه‌سازی هسته، رضایت M85، EventBus، Business Memory و AI Gateway",
       "status": "merged_in_main",
       "priority": 0,
@@ -49,19 +13,31 @@
       "assigned_agents": ["A00", "A01", "A02", "A03", "A04", "A07", "A09", "A14"],
       "branch": "integration/m85-antigravity-core",
       "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
-      "next_action": "Merged in main at 3628252 (CI Run 47839738257 success)."
+      "next_action": "Merged in main at 3628252."
     },
     {
       "mission_id": "AG-BAIOS-005",
       "title": "Post-171 Mission Engine Rebase, Compatibility, Restore & Acceptance (PR #170)",
       "mvp_component": "موتور مأموریت‌های حاکمیتی Mission Engine (فصل ۹ و ۱۳، ADR-075، گام ۹ نقشهٔ راه)",
-      "status": "in_post171_integration_validation",
+      "status": "merged_in_main",
       "priority": 1,
       "dependencies": ["AG-BAIOS-004-UNIFIED"],
       "assigned_agents": ["A00", "A01", "A04", "A05", "A07", "A08", "A09", "A14"],
       "branch": "antigravity/mission-ag-baios-004",
       "pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/170",
-      "next_action": "Run independent A07/A14 audit, attach CI JUnit artifacts on final SHA, and hand over GO/NO-GO to owner without merging PR #170."
+      "next_action": "Merged in main at 1f697a9699006d6ee6494adeebfba799e917f202 (CI Run 47889619959 success)."
+    },
+    {
+      "mission_id": "AG-BAIOS-006",
+      "title": "Mission Runner Worker, Scheduled Triggers & AI Gateway Budget Binding",
+      "mvp_component": "اجراکنندهٔ محدود، زمان‌بند مأموریت‌ها و پیوند بودجه (گام ۹، ۱۱ و ۱۳ نقشهٔ راه)",
+      "status": "in_progress_draft_pr_verification",
+      "priority": 1,
+      "dependencies": ["AG-BAIOS-005"],
+      "assigned_agents": ["A00", "A01", "A02", "A04", "A05", "A07", "A09", "A14"],
+      "branch": "antigravity/mission-ag-baios-006",
+      "pr_url": null,
+      "next_action": "Push branch, open Draft PR, verify full CI + JUnit XML artifacts, and report to owner."
     }
   ]
 }

@@ -4,10 +4,10 @@
 
 نسخهٔ آزمایشی باشگاه مشتریان با عضویت، ثبت فعالیت، گزارش و آزمون Chromium در `main` ادغام شد. [PR #98](https://github.com/rosaalibaba20-creator/baios-core/pull/98) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/45979128136)
 
-## یکپارچه‌سازی هسته (PR #171 ادغام‌شده در `main`) و موتور مأموریت‌ها (`PR #170` / `AG-BAIOS-005`)
+## یکپارچه‌سازی هسته (`PR #171`)، موتور مأموریت‌ها (`PR #170` ادغام‌شده در `main`) و اجراکننده/زمان‌بند (`AG-BAIOS-006`)
 
-- **ادغام هستهٔ یکپارچه (`PR #171` ← `main`):** شاخهٔ `integration/m85-antigravity-core` شامل `PR #166` (Migration 9 و چرخهٔ عمر رضایت M85 B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope مطابق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway) در کامیت `3628252d4a491a40debc9b2f9f8b038dd0d3ef86` روی `main` ادغام شد ([CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47839738257)).
-- **هم‌ترازسازی موتور مأموریت‌ها پس از #171 (`Draft PR #170`):** در شاخهٔ `antigravity/mission-ag-baios-004`، پایهٔ موتور مأموریت‌های حاکمیتی (`MissionEngineService`، سقف `A0..A3` و منع `A4` طبق ADR-075، کنترل دوگانهٔ تأیید، تک مأموریت فعال، Lease و بازیابی، Checkpointهای اتمیک و Outbox) بدون force-push با `main` (`3628252`) هم‌تراز شد، به `src/shared/role_policy.py`، `authorize_tenant_action`، Event Envelope ADR-056 و `TenantMissionOutbox` متصل گردید و آزمون‌های یکپارچگی و بازیابی `pg_dump`/`pg_restore` آن افزوده شدند. قابلیت **عملیات خودکار ۲۴/۷** تا پیش از ساخت دیمون زمان‌بند و پایش پیوسته فعال **نیست** و ادعا نمی‌شود. امتیاز رسمی `main` همچنان مطابق ممیزی رسمی پیشین باقی می‌ماند تا تصمیم مالک و شواهد L4/پایلوت ثبت شود.
+- **ادغام هسته و موتور مأموریت‌ها در `main`:** بستهٔ یکپارچهٔ `PR #171` (`3628252`) و پایهٔ موتور مأموریت‌های حاکمیتی `PR #170` (`1f697a9699006d6ee6494adeebfba799e917f202`، [CI روی main: `47889619959`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47889619959)) در `main` ادغام شدند.
+- **اجراکنندهٔ محدود، زمان‌بند و پیوند بودجه (`AG-BAIOS-006` روی `antigravity/mission-ag-baios-006`):** `MissionSchedule`، `MissionExecutionBudget`، `GovernedMissionRunner`، `MissionSchedulerService`، جدول opt-in `baios_tenant_mission_schedules`، پیوند بودجه/تله‌متری با `AIGateway` (`live_model_enabled=False`)، CLI `bootstrap.mission_runner_cli` و آزمون بازیابی منطقی زمان‌بند اضافه شدند. پایش و عملیات ۲۴/۷ پیوسته مستلزم استقرار میزبان و پایش عملیاتی است و در محیط توسعه ادعا نمی‌شود. امتیاز رسمی `main` همچنان مطابق ممیزی رسمی پیشین باقی می‌ماند تا شواهد L4/پایلوت با تصمیم مالک ثبت شوند.
 
 ## MVP رسمی
 
