@@ -30,11 +30,20 @@ def test_contract_cli_creates_replays_and_reads_a_persisted_contract(
             timeout=10,
         )
 
-    def create(title="قرارداد آزمایشی", end_date="2027-11-01"):
+    def create(title="قرارداد آزمایشی", end_date="2027-11-01", *, contract_id="C-CLI", customer_id="CU-TEST"):
         return cli(
-            "create", "--contract-id", "C-CLI", "--customer-id", "CU-TEST",
+            "create", "--contract-id", contract_id, "--customer-id", customer_id,
             "--title", title, "--start-date", "2026-11-01", "--end-date", end_date,
         )
+
+    for field in ("contract_id", "customer_id"):
+        rejected = create(**{field: "  "})
+        assert rejected.returncode == 2
+        assert rejected.stdout == ""
+        assert json.loads(rejected.stderr) == {
+            "error": "invalid_contract", "detail": f"{field} must contain non-whitespace text.",
+        }
+    assert Container(postgres_url).outbox_repository.get_unprocessed() == []
 
     created = create()
     replay = create()
