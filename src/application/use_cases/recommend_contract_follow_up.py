@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
+from uuid import UUID
 
+from core.ai_gateway import AIGateway, AIGatewayResult, AIRequest
 from domains.contracts.entities.contract import Contract
 
 
@@ -49,3 +51,33 @@ def assess_contract_follow_up(contract: Contract, *, as_of: date) -> FollowUpDec
     if days_until_end <= _RENEWAL_WINDOW_DAYS:
         return FollowUpDecision("review_renewal", "within_renewal_window", days_until_end)
     return FollowUpDecision("monitor", "outside_renewal_window", days_until_end)
+
+
+def assess_contract_follow_up_via_gateway(
+    contract: Contract,
+    *,
+    as_of: date,
+    gateway: AIGateway,
+    request_id: UUID,
+    actor_id: str | None,
+    tenant_id: UUID | None = None,
+) -> AIGatewayResult[FollowUpDecision]:
+    """Compute a read-only A1 contract assessment and route it through the AI Gateway."""
+    decision = assess_contract_follow_up(contract, as_of=as_of)
+    context = {
+        "as_of": as_of.isoformat(),
+        "recommendation": decision.recommendation,
+        "reason": decision.reason,
+        "days_until_end": decision.days_until_end,
+    }
+    return gateway.execute(
+        AIRequest(
+            task="contract_follow_up",
+            request_id=request_id,
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            context=context,
+            fallback=lambda: decision,
+            deterministic_explanation=decision.reason,
+        )
+    )

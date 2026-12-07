@@ -14,6 +14,7 @@ const errors = {
   membership_consent_required: "موافقت مشتری برای عضویت را ثبت کنید.",
   club_member_not_found: "عضوی با این شماره پیدا نشد.",
   club_activity_conflict: "شناسهٔ این فعالیت قبلاً استفاده شده است.",
+  consent_operation_conflict: "شناسهٔ این عملیات قبلاً برای درخواست دیگری استفاده شده است.",
   invalid_club_report_period: "تاریخ آغاز و پایان را بررسی کنید.",
   invalid_request: "مقادیر واردشده را بررسی کنید.",
 };
@@ -24,6 +25,8 @@ const recommendations = {
 };
 const historyLimit = 25;
 let member = null;
+let enrollmentOperation = null;
+let withdrawalOperation = null;
 let activityRequest = null;
 let historyOffset = 0;
 
@@ -43,6 +46,7 @@ async function request(path, token, options = {}) {
   } catch {
     throw new Error("ارتباط با بایوس برقرار نشد. دوباره تلاش کنید.");
   }
+  if (response.status === 204) return {};
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     const detail = data?.detail;
@@ -61,8 +65,15 @@ function clearMember() {
   element("more-history").hidden = true;
 }
 
-element("mobile").addEventListener("input", clearMember);
-element("seller-token").addEventListener("input", clearMember);
+function resetSellerContext() {
+  enrollmentOperation = null;
+  withdrawalOperation = null;
+  element("consent").checked = false;
+  clearMember();
+}
+
+element("mobile").addEventListener("input", resetSellerContext);
+element("seller-token").addEventListener("input", resetSellerContext);
 
 function show(panel) {
   for (const name of ["seller", "owner"]) {
@@ -122,11 +133,16 @@ function findMember(enroll) {
       payload.consent = element("consent").checked;
       if (!payload.consent) throw new Error(errors.membership_consent_required);
       payload.first_name = element("first-name").value || null;
+      payload.policy_version = "sandbox-v1";
+      enrollmentOperation ??= crypto.randomUUID();
+      payload.operation_id = enrollmentOperation;
     }
     clearMember();
     member = await request(enroll ? "members" : "members/lookup", sellerToken(), {
       method: "POST", body: JSON.stringify(payload),
     });
+    enrollmentOperation = null;
+    withdrawalOperation = null;
     element("first-name").value = "";
     element("consent").checked = false;
     element("member-name").textContent = member.first_name || "عضو باشگاه";
@@ -136,6 +152,17 @@ function findMember(enroll) {
   });
 }
 
+element("withdraw-consent").addEventListener("click", () => sellerAction(async () => {
+  if (!member) throw new Error("ابتدا مشتری را پیدا کنید.");
+  withdrawalOperation ??= crypto.randomUUID();
+  await request(`members/${member.member_id}/consent/withdraw`, sellerToken(), {
+    method: "POST", body: JSON.stringify({operation_id: withdrawalOperation}),
+  });
+  withdrawalOperation = null;
+  activityRequest = null;
+  element("consent").checked = false;
+  return "رضایت لغو شد.";
+}));
 element("lookup").addEventListener("click", () => findMember(false));
 element("enroll").addEventListener("click", () => findMember(true));
 element("more-history").addEventListener("click", () => sellerAction(async () => {

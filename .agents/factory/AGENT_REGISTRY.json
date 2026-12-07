@@ -1,0 +1,14 @@
+{
+  "factory_id": "BAIOS-CDF-001",
+  "orchestration_mode": "Antigravity Native Subagents (local desktop; /swarm requires explicit /swarm invocation and Remote Agents cloud runtime)",
+  "agents": [
+    {"id": "A00", "role": "Chief Orchestrator", "scope": "Mission coordination, single-active-mission enforcement, Codex/Dot conflict avoidance", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A01", "role": "Architecture & Roadmap", "scope": "ADR-084/085 compliance, roadmap sequencing, dependency analysis", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A02", "role": "Core Developer", "scope": "Kernel, Container, use cases, HTTP/CLI wiring", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A03", "role": "AI Gateway & Business Memory", "scope": "src/core/ai_gateway and Consent/Tenant-isolated Business Memory (src/domains/memory)", "status": "active", "mechanism": "primary_agent"},
+    {"id": "A04", "role": "Security Guardian", "scope": "PII/secret redaction, fail-closed policy, auth/audit, 24h autonomy gate", "status": "active", "mechanism": "subagent_verified"},
+    {"id": "A05", "role": "QA & CI", "scope": "pytest memory/postgres/chromium verification and CLI evaluation harness", "status": "active", "mechanism": "pytest_and_cli_eval"},
+    {"id": "A06", "role": "DevOps & Cloud", "scope": "Environment setup (.agents/environment.json), GitHub branch push, browser Draft PR & Automations", "status": "active", "mechanism": "primary_plus_browser_subagent"},
+    {"id": "A07", "role": "Independent Reviewer", "scope": "Read-only independent code & security review before PR readiness", "status": "active", "mechanism": "subagent:7a785a13-3340-4db4-9c0e-a8f132e8a483"}
+  ]
+}

@@ -15,14 +15,33 @@ async function run() {
 
     await page.goto(new URL("/customer-club", process.env.BAIOS_TEST_BROWSER_ORIGIN).href);
     await page.locator("#seller-token").fill(process.env.BAIOS_TEST_SELLER_KEY);
+    await page.locator("#mobile").fill("۰۹۰۰۰۰۰۰۰۰۸");
+    const consent = page.locator("#consent");
+    await consent.check();
     await page.locator("#mobile").fill("۰۹۰۰۰۰۰۰۰۰۷");
+    assert.equal(await consent.isChecked(), false, "changing mobile clears prior consent");
+    await consent.check();
+    await page.locator("#seller-token").fill("");
+    assert.equal(await consent.isChecked(), false, "changing seller credentials clears prior consent");
+    await page.locator("#seller-token").fill(process.env.BAIOS_TEST_SELLER_KEY);
     await page.locator("#first-name").fill("عضو آزمایشی");
+    const enrollments = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/customer-club/members") {
+        enrollments.push(request.postDataJSON());
+      }
+    });
     await page.locator("#enroll").click();
     await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
-    await page.locator("#consent").check();
+    await consent.check();
     await page.locator("#enroll").click();
     await waitFor("عضویت آماده است.");
+    assert.deepEqual(enrollments.map(({ mobile, consent }) => ({ mobile, consent })), [
+      { mobile: "۰۹۰۰۰۰۰۰۰۰۷", consent: true },
+    ]);
 
+    assert.equal(enrollments[0].policy_version, "sandbox-v1");
+    assert.match(enrollments[0].operation_id, /^[0-9a-f-]{36}$/);
     await page.locator("#mobile").fill("09000000007");
     await page.locator("#lookup").click();
     await waitFor("عضو پیدا شد.");
@@ -48,6 +67,11 @@ async function run() {
     await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
     await waitFor("پیشنهاد آماده است.");
     assert.match(await page.locator("#recommendation").textContent(), /در هر دو بازه باید فعالیت ثبت شده باشد/);
+    await page.locator("#show-seller").click();
+    await page.locator("#withdraw-consent").click();
+    await waitFor("رضایت لغو شد.");
+    await page.locator("#purchase").click();
+    await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log("Customer Club browser rehearsal passed");

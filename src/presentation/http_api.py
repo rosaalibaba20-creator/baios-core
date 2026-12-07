@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -20,16 +20,17 @@ from application.use_cases.insurance_renewals import InvalidRenewalMetricsPeriod
 from application.use_cases.recommend_contract_follow_up import (
     FollowUp,
     FollowUpReason,
-    assess_contract_follow_up,
+    assess_contract_follow_up_via_gateway,
 )
 from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from bootstrap.container import Container
+from core.ai_gateway import AIRequest, CircuitState
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
 from presentation.customer_club_api import (
-    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH,
-    register_customer_club_routes,
+    ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH, WITHDRAW_PATH,
+    attach_ai_provenance_headers, register_customer_club_routes,
 )
 from presentation.customer_club_ui import register_customer_club_ui
 from presentation.sandbox_identity import (
@@ -48,10 +49,13 @@ _POLICIES_PATH = "/v1/insurance/policies"
 _RENEWALS_PATH = "/v1/insurance/renewals"
 _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
+_AI_GATEWAY_METRICS_PATH = "/v1/ai-gateway/metrics"
 _TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{action}"
 _ROUTE_ACTIONS = {
     _TENANT_PERMISSION_PATH: "tenant_authorize",
+    _AI_GATEWAY_METRICS_PATH: "ai_gateway_metrics",
     MEMBERS_PATH: "club_enroll",
+    WITHDRAW_PATH: "club_consent_withdraw",
     LOOKUP_PATH: "club_lookup",
     REPORT_PATH: "club_report",
     RECOMMENDATION_PATH: "club_recommendation",
@@ -139,6 +143,17 @@ class RenewalMetricsResponse(BaseModel):
     expired_count: int
     followed_up_on_time_count: int
     followed_up_percentage: float | None
+
+
+class AIGatewayMetricsResponse(BaseModel):
+    live_model_enabled: bool
+    total_requests: int
+    model_assisted_count: int
+    rule_based_count: int
+    total_redactions: int
+    circuit_state: CircuitState
+    consecutive_failures: int
+    fallback_reasons: dict[str, int]
 
 
 def create_app(
@@ -388,14 +403,25 @@ def create_app(
     @app.get(_RECOMMENDATION_PATH)
     def get_contract_recommendation(
         contract_id: str,
-        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+        request: Request,
+        response: Response,
+        actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> ContractFollowUpResponse:
         result = container.get_contract_use_case.lookup(contract_id)
         if isinstance(result, Failure):
             raise HTTPException(404, detail=result.error)
         contract = result.value
         as_of = datetime.now(UTC).date()
-        decision = assess_contract_follow_up(contract, as_of=as_of)
+        actor_id = actor.actor_id or f"role:{actor.role}"
+        gateway_result = assess_contract_follow_up_via_gateway(
+            contract,
+            as_of=as_of,
+            gateway=container.ai_gateway,
+            request_id=request.state.request_id,
+            actor_id=actor_id,
+        )
+        decision = gateway_result.value
+        attach_ai_provenance_headers(response, gateway_result)
         return ContractFollowUpResponse(
             as_of=as_of,
             recommendation=decision.recommendation,
@@ -420,25 +446,58 @@ def create_app(
 
     @app.get(_RENEWALS_PATH)
     def list_renewals(
-        _actor: Annotated[SandboxIdentity, Depends(authorize_read)],
+        request: Request,
+        response: Response,
+        actor: Annotated[SandboxIdentity, Depends(authorize_read)],
     ) -> DailyRenewalsResponse:
         today, due = container.insurance_renewals.daily()
-        policies = [
-            RenewalResponse(
-                **PolicyResponse.model_validate(policy).model_dump(),
-                days_until_expiry=(policy.end_date - today).days,
-                recommendation="review_renewal" if policy.followed_up_at is None else None,
-                reason="within_renewal_window" if policy.followed_up_at is None else None,
-            )
-            for policy in due
-        ]
         followed_up = sum(policy.followed_up_at is not None for policy in due)
+        actor_id = actor.actor_id or f"role:{actor.role}"
+        gateway_result = container.ai_gateway.execute(
+            AIRequest(
+                task="insurance_renewal_follow_up",
+                request_id=request.state.request_id,
+                actor_id=actor_id,
+                context={
+                    "as_of": today.isoformat(),
+                    "due_count": len(due),
+                    "followed_up_count": followed_up,
+                    "pending_count": len(due) - followed_up,
+                },
+                fallback=lambda: [
+                    RenewalResponse(
+                        **PolicyResponse.model_validate(policy).model_dump(),
+                        days_until_expiry=(policy.end_date - today).days,
+                        recommendation="review_renewal" if policy.followed_up_at is None else None,
+                        reason="within_renewal_window" if policy.followed_up_at is None else None,
+                    )
+                    for policy in due
+                ],
+            )
+        )
+        attach_ai_provenance_headers(response, gateway_result)
         return DailyRenewalsResponse(
             as_of=today,
             due_count=len(due),
             followed_up_count=followed_up,
             followed_up_percentage=round(100 * followed_up / len(due), 2) if due else None,
-            policies=policies,
+            policies=gateway_result.value,
+        )
+
+    @app.get(_AI_GATEWAY_METRICS_PATH)
+    def ai_gateway_metrics(
+        _actor: Annotated[SandboxIdentity, Depends(authorize_owner)],
+    ) -> AIGatewayMetricsResponse:
+        metrics = container.ai_gateway.metrics()
+        return AIGatewayMetricsResponse(
+            live_model_enabled=metrics.live_model_enabled,
+            total_requests=metrics.total_requests,
+            model_assisted_count=metrics.model_assisted_count,
+            rule_based_count=metrics.rule_based_count,
+            total_redactions=metrics.total_redactions,
+            circuit_state=metrics.circuit_state,
+            consecutive_failures=metrics.consecutive_failures,
+            fallback_reasons=metrics.fallback_reasons,
         )
 
     @app.get(_RENEWAL_METRICS_PATH)
@@ -477,6 +536,7 @@ def create_app(
 
     register_customer_club_routes(
         app, container.customer_club, authorize_write, authorize_read, authorize_owner,
+        ai_gateway=container.ai_gateway,
     )
     register_customer_club_ui(app)
     if outcome_tenant is not None:
