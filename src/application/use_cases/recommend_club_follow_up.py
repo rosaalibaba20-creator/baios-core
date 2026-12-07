@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
+from uuid import UUID
 
 from application.use_cases.customer_club import CustomerClub
+from core.ai_gateway import AIGateway, AIGatewayResult, AIRequest
 
 
 ClubRecommendationReason = Literal[
@@ -41,4 +43,38 @@ def recommend_club_follow_up(
     return ClubFollowUpRecommendation(
         from_date, to_date, previous_from, previous_to,
         current.returning_members, previous.returning_members, reason,
+    )
+
+
+def recommend_club_follow_up_via_gateway(
+    club: CustomerClub,
+    from_date: date,
+    to_date: date,
+    *,
+    gateway: AIGateway,
+    request_id: UUID,
+    actor_id: str | None,
+    tenant_id: UUID | None = None,
+) -> AIGatewayResult[ClubFollowUpRecommendation]:
+    """Compute a read-only A1 club recommendation and route it through the AI Gateway."""
+    recommendation = recommend_club_follow_up(club, from_date, to_date)
+    context = {
+        "from_date": recommendation.from_date.isoformat(),
+        "to_date": recommendation.to_date.isoformat(),
+        "previous_from_date": recommendation.previous_from_date.isoformat(),
+        "previous_to_date": recommendation.previous_to_date.isoformat(),
+        "returning_members": recommendation.returning_members,
+        "previous_returning_members": recommendation.previous_returning_members,
+        "reason": recommendation.reason,
+    }
+    return gateway.execute(
+        AIRequest(
+            task="club_follow_up",
+            request_id=request_id,
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            context=context,
+            fallback=lambda: recommendation,
+            deterministic_explanation=recommendation.reason,
+        )
     )

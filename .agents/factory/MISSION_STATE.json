@@ -1,0 +1,64 @@
+{
+  "project_id": "BAIOS-CDF-001",
+  "active_mission": "AG-BAIOS-001",
+  "phase": "AWAITING_GITHUB_LOGIN_FOR_DRAFT_PR_AND_CI",
+  "base_branch": "main",
+  "base_commit": "10c3fd4",
+  "working_branch": "antigravity/core-development",
+  "last_pushed_commit": "4e80ab51aec08d184111965d72fc391953efb4b1",
+  "previous_verified_commit": "503655b4ce7a94acbe8ce1080f7c4967c8e903f0",
+  "draft_pr_url": null,
+  "draft_pr_prepare_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/new/antigravity/core-development",
+  "github_actions_runs_on_branch": 0,
+  "official_documented_progress": {
+    "mission50_b09_audit_percent": 41.1,
+    "mission50_b09_audit_points": "575/1400",
+    "historical_insurance_baseline_percent": 53.6,
+    "historical_insurance_baseline_points": "750/1400",
+    "note": "Official score updates only after exact-head Memory/PostgreSQL/Chromium CI and independent review."
+  },
+  "environment": {
+    "mode": "local_windows_desktop_remote_control",
+    "host": "CLIENT1",
+    "remote_control_hostname": "client1-spectral-beacon",
+    "cloud_environment_id": null,
+    "remote_agent_status": "not_available_in_local_desktop_session_requires_antigravity_google_com_setup",
+    "github_git_push_verified": true,
+    "github_browser_login_required": true,
+    "github_pr_cli_or_token_available": false,
+    "postgres_local_available": false
+  },
+  "next_mission_priority_order": [
+    "1. Persistent AI Gateway Audit (isolated/after M85 Migration 9 settles)",
+    "2. Business Memory Foundation + Consent-aware + Tenant-isolated Memory (ADR-076/077)",
+    "3. Event Envelope Compatibility (ADR-056)",
+    "4. Mission Engine & Multi-Agent Orchestration",
+    "5. Value Engine & Management Dashboard (post-L4/pilot evidence)"
+  ],
+  "automations": [
+    {
+      "id": "baios-dev-controller",
+      "display_name": "BAIOS Development Controller",
+      "schedule": "CRON_TZ=Asia/Tehran */30 * * * *",
+      "role": "development_controller",
+      "enabled_by_agent": false,
+      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
+    },
+    {
+      "id": "baios-quality-guardian",
+      "display_name": "BAIOS Quality Guardian",
+      "schedule": "CRON_TZ=Asia/Tehran 0 */6 * * *",
+      "role": "quality_guardian_readonly",
+      "enabled_by_agent": false,
+      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
+    },
+    {
+      "id": "baios-daily-executive-report",
+      "display_name": "BAIOS Daily Executive Report",
+      "schedule": "CRON_TZ=Asia/Tehran 0 9 * * *",
+      "role": "daily_executive_report",
+      "enabled_by_agent": false,
+      "next_scheduled_run": "pending_user_enable_in_automations_dashboard"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ from application.use_cases.get_contract import GetContractUseCase
 from application.use_cases.insurance_renewals import InsuranceRenewals
 from bootstrap.database import DatabaseProvider
 from bootstrap.repositories import RepositoryProvider
+from core.ai_gateway import AIGateway
 from core.dispatcher.event_dispatcher import EventDispatcher
 from core.event_bus.event_bus import EventBus
 from domains.contracts.events.contract_created import ContractCreated
@@ -17,7 +18,7 @@ from infrastructure.outbox.outbox_processor import OutboxProcessor
 
 
 class Container:
-    def __init__(self, database_url=None, *, backend=None):
+    def __init__(self, database_url=None, *, backend=None, ai_gateway=None):
         self.database_provider = DatabaseProvider(database_url, backend=backend)
         self.unit_of_work = self.database_provider.get_unit_of_work()
         session = self.database_provider.session
@@ -63,6 +64,7 @@ class Container:
         )
         self.create_contract_handler = CreateContractHandler(self.create_contract_use_case)
         self.get_contract_use_case = GetContractUseCase(self.contract_repository)
+        self.ai_gateway = ai_gateway if ai_gateway is not None else AIGateway()
 
     def get_event_bus(self):
         return self.bus
@@ -99,3 +101,6 @@ class Container:
 
     def get_create_contract_use_case(self):
         return self.create_contract_use_case
+
+    def get_ai_gateway(self):
+        return self.ai_gateway
