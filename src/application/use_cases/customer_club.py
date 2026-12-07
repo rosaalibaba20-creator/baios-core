@@ -52,7 +52,10 @@ class CustomerClub:
             stored = self.repository.insert_member(member)
             if stored.member_id == member.member_id:
                 event = ClubMemberEnrolled(
-                    member.member_id, event_id=str(uuid4()), occurred_at=member.joined_at,
+                    member.member_id,
+                    event_id=str(uuid4()),
+                    occurred_at=member.joined_at,
+                    correlation_id=request_id,
                 )
                 self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
             return stored
@@ -88,7 +91,12 @@ class CustomerClub:
                 raise ActivityConflict
             return stored, None
         event = ClubActivityRecorded(
-            member_id, activity_id, kind, event_id=str(uuid4()), occurred_at=activity.recorded_at,
+            member_id,
+            activity_id,
+            kind,
+            event_id=str(uuid4()),
+            occurred_at=activity.recorded_at,
+            correlation_id=request_id,
         )
         self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
         return stored, event

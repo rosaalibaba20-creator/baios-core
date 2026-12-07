@@ -73,7 +73,12 @@ class InsuranceRenewals:
                 return policy
 
             self.repository.save_follow_up(confirmed)
-            event = RenewalFollowUpRecorded(policy_id, event_id=str(uuid4()), occurred_at=now)
+            event = RenewalFollowUpRecorded(
+                policy_id,
+                event_id=str(uuid4()),
+                occurred_at=now,
+                correlation_id=request_id,
+            )
             self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
             return confirmed
 

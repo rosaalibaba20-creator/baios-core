@@ -47,7 +47,11 @@ class CreateContractUseCase:
                     )
                 return stored, None
 
-            event = ContractCreated(candidate.id, event_id=str(uuid4()))
+            event = ContractCreated(
+                candidate.id,
+                event_id=str(uuid4()),
+                correlation_id=command.request_id,
+            )
             self.outbox_repository.save(OutboxMessage.from_event(event, request_id=command.request_id))
             return candidate, event.event_id
 
