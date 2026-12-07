@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۷ دسامبر ۲۰۲۶، سازگاری Event Envelope در DomainEvent و Outbox (AG-BAIOS-003)
+
+- فرادادهٔ Envelope شامل `version` (پیش‌فرض `1`)، `correlation_id` و `causation_id` طبق ADR-056 در `DomainEvent`، پنج رویداد ثبت‌شدهٔ دامنه (`ContractCreated`، `ClubMemberEnrolled`، `ClubActivityRecorded`، `RenewalFollowUpRecorded` و `SyntheticImportRecorded`) و `OutboxMessage` با حفظ شکل پیشین `to_payload()` و سازگاری کامل با رویدادهای قدیمی افزوده شد.
+- `OutboxProcessor` هنگام بازسازی و تحویل رویداد به `EventDispatcher`/`EventBus`، فرادادهٔ `version`، `correlation_id` و `causation_id` را هم برای کلاس‌های جدید و هم برای زیرکلاس‌های قدیمی (از طریق `apply_envelope`) حفظ می‌کند؛ مسیرهای `CreateContractUseCase`، `CustomerClub` و `InsuranceRenewals` شناسهٔ درخواست (`request_id`) را به‌عنوان `correlation_id` به رویداد و Outbox منتقل می‌کنند.
+- مخزن `PostgresOutboxRepository` بدون تغییر Migration 1..8 یا تداخل با M85 Migration 9، برای ردیف‌های قدیمی پیش‌فرض سازگار (`version=1` و استنتاج `correlation_id` از `request_id`) را بازمی‌گرداند و ذخیرهٔ کامل `version`/`correlation_id`/`causation_id` را از طریق جدول opt-in `baios_outbox_envelopes` (`create_outbox_envelope_schema` و `PostgresOutboxEnvelopeStore`) پشتیبانی می‌کند.
+
 ## باشگاه مشتریان، تمرین بازیابی از API تا Outbox
 
 - تمرین بازیابی از مسیر HTTP ثبت و Audit را آغاز می‌کند. مقصد خالی از ۵۰۳ به ۲۰۰ می‌رسد و عضو، تاریخچه، مجوز نقش مالک و چهار شمارنده از API مقصد بازبینی می‌شوند. همان شناسهٔ درخواست، Audit و پیام Outbox را قبل و بعد از Worker پیدا می‌کند. [روش تمرین و سناریوهای پذیرش](CUSTOMER_CLUB_PILOT_RUNBOOK_FA.md).

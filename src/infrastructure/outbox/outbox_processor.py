@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import inspect
 from itertools import islice
 from threading import RLock
 
@@ -6,6 +7,7 @@ from domains.contracts.events.contract_created import ContractCreated
 from domains.import_events import SyntheticImportRecorded
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
 from domains.insurance.renewal_follow_up_recorded import RenewalFollowUpRecorded
+from shared.events.domain_event import DomainEvent
 
 
 _EVENT_TYPES = {
@@ -119,8 +121,29 @@ class OutboxProcessor:
         event_type = _EVENT_TYPES.get(message.event_type)
         if event_type is None:
             raise ValueError(f"Unknown event type: {message.event_type}")
-        return event_type.from_payload(
+        version = getattr(message, "version", 1)
+        correlation_id = getattr(message, "correlation_id", None)
+        causation_id = getattr(message, "causation_id", None)
+        envelope_kwargs = {
+            "version": version,
+            "correlation_id": correlation_id,
+            "causation_id": causation_id,
+        }
+        parameters = inspect.signature(event_type.from_payload).parameters
+        accepts_var_kw = any(
+            param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters.values()
+        )
+        supported = (
+            envelope_kwargs
+            if accepts_var_kw
+            else {k: v for k, v in envelope_kwargs.items() if k in parameters}
+        )
+        event = event_type.from_payload(
             message.payload,
             event_id=message.message_id,
             occurred_at=message.created_at,
+            **supported,
         )
+        if isinstance(event, DomainEvent) and len(supported) < len(envelope_kwargs):
+            event.apply_envelope(**envelope_kwargs)
+        return event
