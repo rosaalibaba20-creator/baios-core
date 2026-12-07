@@ -759,6 +759,11 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
 
     base_time = datetime(2026, 12, 7, 16, 0, tzinfo=UTC)
     current = {"now": base_time}
+
+    def tick_source_clock() -> datetime:
+        current["now"] = current["now"] + timedelta(seconds=1)
+        return current["now"]
+
     tenant_id, other_tenant_id = uuid4(), uuid4()
     writer_ctx = TenantContext(tenant_id, uuid4())
     approver_ctx = TenantContext(tenant_id, uuid4())
@@ -772,19 +777,19 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
         PostgresTenantMissionRepository(source_session, writer_ctx),
         source.unit_of_work,
         source_outbox,
-        clock=lambda: current["now"],
+        clock=tick_source_clock,
     )
     src_approver = MissionEngineService(
         PostgresTenantMissionRepository(source_session, approver_ctx),
         source.unit_of_work,
         source_outbox,
-        clock=lambda: current["now"],
+        clock=tick_source_clock,
     )
     src_worker = MissionEngineService(
         PostgresTenantMissionRepository(source_session, worker_ctx),
         source.unit_of_work,
         source_outbox,
-        clock=lambda: current["now"],
+        clock=tick_source_clock,
     )
 
     parent_id, child_id = uuid4(), uuid4()
@@ -915,3 +920,10 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
         str(req_clm),
         str(req_child),
     ]
+    assert {e.correlation_id for e in delivered[5:]} == {
+        str(req_rec),
+        str(req_reclaim),
+        str(req_done),
+        str(req_child_app),
+        str(req_child_clm),
+    }

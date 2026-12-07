@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -226,6 +226,12 @@ def test_mission_engine_coexists_with_m85_memory_outbox_envelope_and_ai_gateway(
         assert [row["version"] for row in cursor.fetchall()] == list(range(1, 10))
 
     now = datetime(2026, 12, 7, 15, 15, tzinfo=UTC)
+    tick = {"seconds": 0}
+
+    def next_clock() -> datetime:
+        tick["seconds"] += 1
+        return now + timedelta(seconds=tick["seconds"])
+
     tenant_a, tenant_b = uuid4(), uuid4()
     writer_a, owner_a, writer_b = uuid4(), uuid4(), uuid4()
     ctx_a_writer = TenantContext(tenant_a, writer_a)
@@ -238,7 +244,7 @@ def test_mission_engine_coexists_with_m85_memory_outbox_envelope_and_ai_gateway(
         mem_repo_a,
         core.unit_of_work,
         TenantMemoryOutbox(mem_repo_a.scope, tenant_a),
-        clock=lambda: now,
+        clock=next_clock,
     )
     mem_id = uuid4()
     mem_svc_a.record_memory(
@@ -274,16 +280,16 @@ def test_mission_engine_coexists_with_m85_memory_outbox_envelope_and_ai_gateway(
     mission_repo_a = PostgresTenantMissionRepository(session, ctx_a_writer)
     mission_repo_b = PostgresTenantMissionRepository(session, ctx_b_writer)
     svc_a_writer = MissionEngineService(
-        mission_repo_a, core.unit_of_work, outbox_repo, clock=lambda: now
+        mission_repo_a, core.unit_of_work, outbox_repo, clock=next_clock
     )
     svc_a_owner = MissionEngineService(
         PostgresTenantMissionRepository(session, ctx_a_owner),
         core.unit_of_work,
         outbox_repo,
-        clock=lambda: now,
+        clock=next_clock,
     )
     svc_b = MissionEngineService(
-        mission_repo_b, core.unit_of_work, outbox_repo, clock=lambda: now
+        mission_repo_b, core.unit_of_work, outbox_repo, clock=next_clock
     )
 
     mission_id = uuid4()
