@@ -4,7 +4,45 @@
 
 - دامنهٔ `src/domains/missions` شامل ماشین وضعیت `Mission` (`queued`/`awaiting_approval`/`approved`/`running`/`succeeded`/`failed`/`cancelled`)، سقف اختیار عامل (`A0..A3` و منع صریح `A4` طبق ADR-075)، الزام تأیید انسانی مستقل (`approver_id != requester_id`) برای مأموریت‌های `high`/`critical`، جداسازی Tenant و مهار اسرار/PII در عنوان و چک‌پوینت پیاده‌سازی شد.
 - سرویس `MissionEngineService` در `src/application/use_cases/mission_engine.py` صف‌بندی تکرارناپذیر مأموریت، کنترل وابستگی‌ها، سیاست یک مأموریت فعال در هر سازمان (`enforce_single_running`)، Lease زمانی و بازیابی Lease منقضی‌شده، Retry محدود، ثبت Checkpointها و انتشار رویدادهای اتمیک Outbox (`MissionEnqueued`، `MissionApprovalRequested`، `MissionApproved`، `MissionStarted`، `MissionCompleted`، `MissionCancelled` با شناسه‌های مرجع فقط) را ارائه می‌کند.
-- مخازن `InMemoryMissionRepository` و مخزن opt-in پسگرس `PostgresTenantMissionRepository` (`create_tenant_mission_schema` با جداول `baios_tenant_missions` و `baios_tenant_mission_checkpoints` بدون تداخل با Migration 1..8 یا M85 Migration 9) همراه با قفل صف سازمان و تست‌های واحد، هم‌زمانی و یکپارچگی افزوده شدند.
+- مخازن `InMemoryMissionRepository` و مخزن opt-in پسگرس `PostgresTenantMissionRepository` (`create_tenant_mission_schema` با جداول `baios_tenant_missions` و `baios_tenant_mission_checkpoints` بدون تداخل با Migration 1..9 در `main`) همراه با قفل صف سازمان و تست‌های واحد، هم‌زمانی و یکپارچگی افزوده شدند.
+
+## ۷ دسامبر ۲۰۲۶، ممیزی پیش از ادغام نهایی PR #171 (`integration/m85-antigravity-core`)
+
+- ممیزی مستقل فایل‌به‌فایل (۸۷ فایل تغییریافته در دو بخش M85/Staging/Presentation و AI Gateway/Business Memory/ADR-056/Docs) روی رأس `acce5948c932129b8963fc053446c8fd17c92b8b` انجام شد (۰ یافتهٔ Critical، ۰ یافتهٔ High در کد اجرایی).
+- رفع تمام یافته‌های ممیزی پیش از تأیید نهایی:
+  - اتمی‌سازی `SingleConsent._append` با `append_idempotent` (`ON CONFLICT (evidence_id) DO NOTHING`) در `src/infrastructure/repositories/consent_evidence_repository.py` و `src/application/use_cases/single_consent.py` برای جلوگیری از Race بین اعضای مختلف روی `operation_id` مشترک و بازگشت دقیق `409 consent_operation_conflict`؛ افزودن `latest` به `ConsentEvidenceRepository` Protocol؛ و افزودن پیام فارسی `consent_operation_conflict` در `src/presentation/customer_club_assets/club.js`.
+  - تکمیل بررسی Readiness در `src/infrastructure/database/schemas/postgres_schema.py` برای `recorded_at` (`timestamptz`) و ایندکس یکتای فوری `baios_club_consent_evidence(evidence_id)`.
+  - هم‌ترازسازی `PostgresTenantMemoryRepository.list_active_entries` در `src/infrastructure/tenancy/business_memory.py` با `AND granted_at <= %s` (`as_of`) و آزمون تطبیقی در `tests/tests/test_business_memory.py`.
+  - افزودن `from_payload()` و پارامترهای ADR-056 به `BusinessMemoryRecorded` و `BusinessMemoryConsentRevoked` در `src/domains/memory/events.py` و ثبت آن‌ها در `OutboxProcessor._EVENT_TYPES` (`src/infrastructure/outbox/outbox_processor.py`).
+  - به‌روزرسانی کامل `.agents/factory/*` (`ACCEPTANCE_MATRIX.md`، `MISSION_QUEUE.json`، `MISSION_STATE.json`، `DAILY_REPORT.md`، `RECOVERY_CHECKPOINT.md`، `AGENT_REGISTRY.json`، `SECURITY_REPORT.md`) و اصلاح متن `docs/ROADMAP_STATUS.md`.
+
+## ۷ دسامبر ۲۰۲۶، اسپرینت یکپارچه‌سازی هسته (`integration/m85-antigravity-core`)
+
+- ترکیب ترتیبی `PR #166` (شامل پیش‌نیازهای `#160`/`#163` و Migration 9 + چرخهٔ عمر رضایت B01/B02)، `PR #169` (`AG-BAIOS-003`: Event Envelope طبق ADR-056)، `PR #168` (`AG-BAIOS-002`: Business Memory) و `PR #167` (`AG-BAIOS-001`: Product AI Gateway) بدون حذف هیچ کنترل امنیتی یا تست.
+- رفع تداخل‌های یکپارچه‌سازی در `src/shared/role_policy.py` (جمع مجوزهای `consent.withdraw` و `memory.*`)، `src/presentation/customer_club_api.py` (نگهداری `SingleConsent` در کنار `ai_gateway` و هدرهای `X-AI-Source`)، `src/presentation/http_api.py` (ثبت `WITHDRAW_PATH`، `ai_gateway_metrics` و مسیرهای A1) و به‌روزرسانی بررسی Migration 1..9 در `tests/tests/test_event_envelope.py`.
+- تکمیل آزمون‌های باقیماندهٔ B01/B02 و یکپارچگی سراسری در `tests/tests/test_unified_core_integration.py` و `tests/tests/test_postgres_restore.py` (`test_single_consent_withdrawal_survives_restore`، هم‌زمانی لغو رضایت در `SingleConsent`، هم‌بستگی Outbox در `SingleConsent`/`BusinessMemoryService` و ایزوله‌سازی چندمستأجری).
+
+## ۷ دسامبر ۲۰۲۶، سازگاری Event Envelope در DomainEvent و Outbox (AG-BAIOS-003)
+
+- فرادادهٔ Envelope شامل `version` (پیش‌فرض `1`)، `correlation_id` و `causation_id` طبق ADR-056 در `DomainEvent`، پنج رویداد ثبت‌شدهٔ دامنه (`ContractCreated`، `ClubMemberEnrolled`، `ClubActivityRecorded`، `RenewalFollowUpRecorded` و `SyntheticImportRecorded`) و `OutboxMessage` با حفظ شکل پیشین `to_payload()` و سازگاری کامل با رویدادهای قدیمی افزوده شد.
+- `OutboxProcessor` هنگام بازسازی و تحویل رویداد به `EventDispatcher`/`EventBus`، فرادادهٔ `version`، `correlation_id` و `causation_id` را هم برای کلاس‌های جدید و هم برای زیرکلاس‌های قدیمی (از طریق `apply_envelope`) حفظ می‌کند؛ مسیرهای `CreateContractUseCase`، `CustomerClub` و `InsuranceRenewals` شناسهٔ درخواست (`request_id`) را به‌عنوان `correlation_id` به رویداد و Outbox منتقل می‌کنند.
+- مخزن `PostgresOutboxRepository` بدون تغییر Migrationهای هسته یا تداخل با M85 Migration 9، برای ردیف‌های قدیمی پیش‌فرض سازگار (`version=1` و استنتاج `correlation_id` از `request_id`) را بازمی‌گرداند و ذخیرهٔ کامل `version`/`correlation_id`/`causation_id` را از طریق جدول opt-in `baios_outbox_envelopes` (`create_outbox_envelope_schema` و `PostgresOutboxEnvelopeStore`) پشتیبانی می‌کند.
+
+## ۷ دسامبر ۲۰۲۶، پایهٔ Business Memory با Consent و Tenant Isolation (AG-BAIOS-002)
+
+- دامنهٔ `src/domains/memory` شامل `MemoryConsent` (هدف‌مند، دارای انقضا و ابطال تکرارناپذیر و غیرقابل‌برگشت)، `MemoryEntry` (اعتبارسنجی کلید، مهار بایت NUL و رد PII/اسرار خام) و رویدادهای `BusinessMemoryRecorded` و `BusinessMemoryConsentRevoked` (تنها شامل شناسه‌ها و فرادادهٔ غیرحساس) پیاده‌سازی شد.
+- سرویس `BusinessMemoryService` در `src/application/use_cases/business_memory.py` کنترل دسترسی نقش/سازمان (`authorize_tenant_action`)، نگاشت مجوز `memory.read`/`memory.write`/`memory.revoke` در `src/shared/role_policy.py`، بررسی فعال‌بودن Consent در نوشتن و خواندن (fail-closed)، هم‌توانی و Rollback اتمیک با Outbox را اعمال می‌کند.
+- مخازن `InMemoryBusinessMemoryRepository` و مخزن opt-in پسگرس `PostgresTenantMemoryRepository` (`create_tenant_memory_schema` با جدول مستقل `baios_tenant_business_memories` بدون تداخل با Migration 9 در M85) همراه با تست‌های واحد و یکپارچگی `tests/tests/test_business_memory.py` افزوده شدند و در بازبینی مستقل (`A07`) تأیید شدند.
+
+## ۶ دسامبر ۲۰۲۶، پایهٔ Product AI Gateway و ارزیابی A1 (AG-BAIOS-001)
+
+- پکیج `src/core/ai_gateway` شامل `AIGatewayPolicy`، `sanitize_ai_context`، `AIGateway` (همراه با Circuit Breaker تک‌پروب در وضعیت `half_open`، بودجهٔ پنجره‌ای و آمار `AIGatewayMetrics`)، `AIGatewayAuditEvent` و `evaluate_a1_gateway` برای یک AI Assistant ساده (A1) پیاده‌سازی شد. پیش‌فرض دروازه `live_model_enabled=False` است، هیچ فراخوانی بیرونی یا هزینهٔ جدیدی فعال نمی‌شود، داده‌های حساس در کلیدها و مقادیر پیش از آداپتور مدل پالوده می‌شوند و هر خطا، اتمام بودجه، Circuit باز یا خروجی ناامن به نتیجهٔ قطعی دامنه برمی‌گردد.
+- `Container` به `ai_gateway` مجهز شد، سه مسیر خواندنی A1 (`/v1/customer-club/recommendation`، `/v1/contracts/recommendations` و `/v1/insurance/renewals`) بدون تغییر بدنهٔ JSON قبلی به دروازه متصل شدند، مسیر مالک-محور `GET /v1/ai-gateway/metrics` با ممیزی دسترسی و `Cache-Control: no-store` افزوده شد و CLI ارزیابی `python -m bootstrap.ai_gateway_cli evaluate` ساخته شد.
+- در بازبینی مستقل امنیتی (`baios-independent-reviewer`) ۸ یافته (۱ High، ۴ Medium، ۳ Low) شناسایی و همه برطرف شدند. در اجرای محلی پس از آخرین ویرایش با پایتون ایزوله، آزمون‌های حافظه‌ای (`pytest -q -m "not postgres"`) شامل ۳۲۸ تست موفق (۳۰۹ تست مبنا + ۱۹ تست جدید `tests/tests/test_ai_gateway.py`)، ارزیابی `ai_gateway_cli evaluate` برابر ۴ از ۴ (۱۰۰٪) و ۲۱۷ تست PostgreSQL در وضعیت deselected (به‌دلیل نبود PostgreSQL محلی روی این میزبان ویندوزی) ثبت شد. اجرای CI کامل PostgreSQL و Chromium روی رأس شاخهٔ `antigravity/core-development` لازم است.
+
+## باشگاه مشتریان، رضایت صریح در API و Outbox
+
+- آزمون یکپارچهٔ ثبت عضو، نبود رضایت، مقدار نامعتبر و رضایت ردشده را بدون ایجاد عضو یا پیام Outbox بررسی می‌کند. پاسخ ۴۲۲ با شناسهٔ درخواست در Audit ردیابی می‌شود. ثبت معتبر همان شناسه را به پیام عضویت پیوند می‌دهد و درخواست تکراری بدون رضایت، پیام قبلی را تغییر نمی‌دهد. تغییر شماره یا کلید فروشنده، رضایت قبلی را در فرم پاک می‌کند؛ آزمون مرورگر فقط یک درخواست پس از رضایت تازه ثبت می‌کند.
 
 ## باشگاه مشتریان، تمرین بازیابی از API تا Outbox
 

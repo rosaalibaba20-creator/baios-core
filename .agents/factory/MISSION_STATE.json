@@ -1,0 +1,37 @@
+{
+  "project_id": "BAIOS-CDF-001",
+  "active_mission": "AG-BAIOS-004-UNIFIED",
+  "phase": "FINAL_PRE_MERGE_AUDIT_FOR_PR_171",
+  "base_branch": "main",
+  "base_commit": "10c3fd4cd48d58db9e4912be95ba988df88d36af",
+  "working_branch": "integration/m85-antigravity-core",
+  "audited_integration_commit": "acce5948c932129b8963fc053446c8fd17c92b8b",
+  "draft_pr_url": "https://github.com/rosaalibaba20-creator/baios-core/pull/171",
+  "related_draft_prs": {
+    "M85_B01_B02": "https://github.com/rosaalibaba20-creator/baios-core/pull/166",
+    "AG_BAIOS_001": "https://github.com/rosaalibaba20-creator/baios-core/pull/167",
+    "AG_BAIOS_002": "https://github.com/rosaalibaba20-creator/baios-core/pull/168",
+    "AG_BAIOS_003": "https://github.com/rosaalibaba20-creator/baios-core/pull/169",
+    "AG_BAIOS_004_MISSION_ENGINE": "https://github.com/rosaalibaba20-creator/baios-core/pull/170"
+  },
+  "official_documented_progress": {
+    "mission50_b09_audit_percent": 41.1,
+    "mission50_b09_audit_points": "575/1400",
+    "historical_insurance_baseline_percent": 53.6,
+    "historical_insurance_baseline_points": "750/1400",
+    "note": "Official score on main remains unchanged until owner approves and merges PR #171."
+  },
+  "environment": {
+    "mode": "local_windows_desktop_remote_control",
+    "host": "CLIENT1",
+    "cloud_environment_id": null,
+    "github_git_push_verified": true,
+    "postgres_local_available": false
+  },
+  "next_mission_priority_order": [
+    "1. Owner review and merge decision on PR #171 (Unified Core Integration)",
+    "2. Merge or integrate PR #170 (AG-BAIOS-004 Mission Engine Foundation)",
+    "3. Persistent AI Gateway Audit + Multi-Agent Tool Catalog (ADR-075, A4 forbidden)",
+    "4. Value Engine & Management Dashboard (post-L4/pilot evidence)"
+  ]
+}

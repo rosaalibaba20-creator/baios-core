@@ -5,11 +5,74 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from infrastructure.outbox.outbox_message import OutboxMessage
+from shared.events.domain_event import normalize_event_version, normalize_trace_id
+
+
+def create_outbox_envelope_schema(session):
+    """Create the opt-in ADR-056 envelope sidecar table without touching baios_schema_migrations."""
+    if not session.is_active():
+        raise RuntimeError("Outbox envelope schema changes require an active transaction")
+    with session.cursor() as cursor:
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS baios_outbox_envelopes (
+                message_id text PRIMARY KEY REFERENCES baios_outbox (message_id) ON DELETE CASCADE,
+                version integer NOT NULL CHECK (version >= 1),
+                correlation_id text,
+                causation_id text
+            )
+            """
+        )
+
+
+class PostgresOutboxEnvelopeStore:
+    """Opt-in PostgreSQL storage for ADR-056 envelope metadata (version/correlation/causation)."""
+
+    def __init__(self, session):
+        self.session = session
+
+    def save(self, message) -> None:
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO baios_outbox_envelopes
+                    (message_id, version, correlation_id, causation_id)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (message_id) DO NOTHING
+                """,
+                (
+                    message.message_id,
+                    normalize_event_version(getattr(message, "version", 1), default=1),
+                    normalize_trace_id(
+                        getattr(message, "correlation_id", None),
+                        field_name="correlation_id",
+                    ),
+                    normalize_trace_id(
+                        getattr(message, "causation_id", None),
+                        field_name="causation_id",
+                    ),
+                ),
+            )
+
+    def get_by_ids(self, message_ids: list[str]) -> dict[str, dict]:
+        if not message_ids:
+            return {}
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT message_id, version, correlation_id, causation_id
+                FROM baios_outbox_envelopes
+                WHERE message_id = ANY(%s)
+                """,
+                (message_ids,),
+            )
+            return {row["message_id"]: row for row in cursor.fetchall()}
 
 
 class PostgresOutboxRepository:
-    def __init__(self, session):
+    def __init__(self, session, *, envelope_store=None):
         self.session = session
+        self.envelope_store = envelope_store
 
     @contextmanager
     def processing_lock(self, message_id):
@@ -56,6 +119,8 @@ class PostgresOutboxRepository:
                     message.request_id,
                 ),
             )
+        if self.envelope_store is not None:
+            self.envelope_store.save(message)
         return message
 
     def get_by_id(self, message_id):
@@ -68,7 +133,7 @@ class PostgresOutboxRepository:
         if row is None:
             return None
 
-        return _message_from_row(row)
+        return self._hydrate_row(row)
 
     def get_unprocessed(self):
         with self.session.cursor() as cursor:
@@ -78,7 +143,22 @@ class PostgresOutboxRepository:
                 ORDER BY created_at, message_id
                 """
             )
-            return [_message_from_row(row) for row in cursor]
+            rows = cursor.fetchall()
+        return self._hydrate_rows(rows)
+
+    def _hydrate_row(self, row):
+        envelope = (
+            self.envelope_store.get_by_ids([row["message_id"]]).get(row["message_id"])
+            if self.envelope_store is not None
+            else None
+        )
+        return _message_from_row(row, envelope=envelope)
+
+    def _hydrate_rows(self, rows):
+        if not rows or self.envelope_store is None:
+            return [_message_from_row(row) for row in rows]
+        envelopes = self.envelope_store.get_by_ids([row["message_id"] for row in rows])
+        return [_message_from_row(row, envelope=envelopes.get(row["message_id"])) for row in rows]
 
     def trace_request(self, request_id: UUID) -> list[dict]:
         # CLI diagnostics must not wait indefinitely on a concurrent table lock.
@@ -190,7 +270,7 @@ class PostgresOutboxRepository:
         if row is None:
             return None
 
-        return _message_from_row(row)
+        return self._hydrate_row(row)
 
 
 class PostgresDeadLetterRepository:
@@ -218,7 +298,7 @@ class PostgresDeadLetterRepository:
                 ORDER BY created_at, message_id
                 """
             )
-            return [_message_from_row(row) for row in cursor]
+            return self.outbox_repository._hydrate_rows(cursor.fetchall())
 
     def list_summaries(self, *, limit: int, offset: int):
         session = self.outbox_repository.session
@@ -238,13 +318,20 @@ class PostgresDeadLetterRepository:
             return cursor.fetchall()
 
 
-def _message_from_row(row):
+def _message_from_row(row, *, envelope=None):
+    default_correlation = str(row["request_id"]) if row["request_id"] is not None else None
+    version = envelope["version"] if envelope is not None else 1
+    correlation_id = envelope["correlation_id"] if envelope is not None else default_correlation
+    causation_id = envelope["causation_id"] if envelope is not None else None
     message = OutboxMessage(
         message_id=row["message_id"],
         event_type=row["event_type"],
         payload=row["payload"],
         max_attempts=row["max_attempts"],
         request_id=row["request_id"],
+        version=version,
+        correlation_id=correlation_id,
+        causation_id=causation_id,
     )
     message.created_at = row["created_at"]
     message.processed_at = row["processed_at"]

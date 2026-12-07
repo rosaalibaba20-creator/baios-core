@@ -45,6 +45,7 @@ class _ScopedJourneyOutbox(TenantClubOutbox):
         return OutboxMessage(
             str(row["message_id"]), row["event_type"], row["payload"],
             created_at=row["created_at"], request_id=row["request_id"],
+            correlation_id=row["request_id"],
         ) if row else None
 
     def trace_request(self, request_id):

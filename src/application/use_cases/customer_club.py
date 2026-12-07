@@ -35,6 +35,13 @@ class CustomerClub:
     ) -> Member:
         if consent is not True:
             raise MembershipConsentRequired
+        return self.unit_of_work.run(lambda: self.enroll_in_transaction(mobile, first_name, consent=consent, request_id=request_id))
+
+    def enroll_in_transaction(self, mobile, first_name, *, consent, request_id):
+        if not self.unit_of_work.is_active():
+            raise RuntimeError("Active unit of work required for enrollment")
+        if consent is not True:
+            raise MembershipConsentRequired
         member = Member(
             uuid4(), normalize_mobile(mobile),
             (first_name or "").strip() or None,
@@ -45,12 +52,15 @@ class CustomerClub:
             stored = self.repository.insert_member(member)
             if stored.member_id == member.member_id:
                 event = ClubMemberEnrolled(
-                    member.member_id, event_id=str(uuid4()), occurred_at=member.joined_at,
+                    member.member_id,
+                    event_id=str(uuid4()),
+                    occurred_at=member.joined_at,
+                    correlation_id=request_id,
                 )
                 self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
             return stored
 
-        return self.unit_of_work.run(operation)
+        return operation()
 
     def lookup(self, mobile: str) -> Member | None:
         return self.repository.get_by_mobile(normalize_mobile(mobile))
@@ -81,7 +91,12 @@ class CustomerClub:
                 raise ActivityConflict
             return stored, None
         event = ClubActivityRecorded(
-            member_id, activity_id, kind, event_id=str(uuid4()), occurred_at=activity.recorded_at,
+            member_id,
+            activity_id,
+            kind,
+            event_id=str(uuid4()),
+            occurred_at=activity.recorded_at,
+            correlation_id=request_id,
         )
         self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
         return stored, event

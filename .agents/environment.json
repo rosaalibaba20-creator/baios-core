@@ -1,0 +1,32 @@
+{
+  "project_id": "BAIOS-CDF-001",
+  "repository": "https://github.com/rosaalibaba20-creator/baios-core",
+  "base_branch": "main",
+  "working_branch_prefix": "antigravity/",
+  "python_requires": ">=3.11",
+  "setup_commands": [
+    "python -m pip install -e . -r requirements.txt"
+  ],
+  "test_commands": {
+    "memory": "python -m pytest -q -m \"not postgres\"",
+    "postgres": "python -m pytest -q -m postgres --junitxml=postgres-results.xml",
+    "browser": "python -m pytest -q tests/browser/customer_club_browser.py",
+    "ai_gateway_eval": "python -m bootstrap.ai_gateway_cli evaluate"
+  },
+  "required_env_vars": {
+    "postgres_tests": [
+      "BAIOS_TEST_POSTGRES_URL"
+    ],
+    "http_sandbox": [
+      "BAIOS_DATABASE_URL",
+      "BAIOS_SANDBOX_IDENTITIES"
+    ]
+  },
+  "ci_workflow": ".github/workflows/tests.yml",
+  "local_host_notes": {
+    "os": "Windows 10 (CLIENT1)",
+    "isolated_venv_path": "D:\\.baios-venv",
+    "postgres_available_locally": false,
+    "gh_cli_installed": false
+  }
+}

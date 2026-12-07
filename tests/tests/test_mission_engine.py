@@ -377,7 +377,7 @@ def test_mission_lifecycle_approval_dependencies_and_tenant_isolation(mission_ha
 
         with container.database_provider.session.cursor() as cursor:
             cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-            assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8]
+            assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
         def attempt_a4_insert():
             with container.database_provider.session.cursor() as cursor:

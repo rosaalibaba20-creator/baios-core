@@ -181,7 +181,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
 
     baseline = migration_history(source)
-    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     assert migration_history(restored) == baseline
     migrate(restored)
     assert migration_history(restored) == baseline
@@ -391,7 +391,7 @@ def test_customer_club_restore_preserves_activity_and_monitoring(
     report_dates = {"from_date": "2026-01-15", "to_date": "2026-01-15"}
     with TestClient(create_app(source)) as client:
         enrolled = client.post(
-            members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True}, headers=seller,
+            members_path, json={"mobile": "۰۹۰۰۰۰۰۰۰۰۸", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}, headers=seller,
         )
         assert enrolled.status_code == 200
         member = enrolled.json()
@@ -592,3 +592,133 @@ def test_in05_logical_restore_and_full_projection_reconciliation(
         "matched_tables":len(origin),"before_restore":baseline,"after_recovery":final,
         "gap_detected":True,"tamper_detected":True,"net_before_restore":35,
         "pending_processed_once":True,"source_unchanged":True},sort_keys=True))
+
+
+def test_consent_evidence_survives_logical_backup_and_restore(backup_databases, tmp_path):
+    from domains.customer_club.consent_evidence import ConsentEvidence
+    from infrastructure.repositories.consent_evidence_repository import PostgresConsentEvidenceRepository
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    member = source.customer_club.enroll("09000000001", None, consent=True, request_id=uuid4())
+    legacy = source.customer_club.enroll("09000000002", None, consent=True, request_id=uuid4())
+    repo = PostgresConsentEvidenceRepository(source.database_provider.session)
+    granted = ConsentEvidence(uuid4(), member.member_id, "club_membership", "v1",
+                              "granted", datetime.now(UTC), "seller-01", uuid4())
+    withdrawn = ConsentEvidence(uuid4(), member.member_id, "club_membership", "v1",
+                                "withdrawn", datetime.now(UTC), "seller-01", uuid4())
+
+    def append_history():
+        repo.append(granted)
+        repo.append(withdrawn)
+
+    source.unit_of_work.run(append_history)
+    restore_database(source_url, target_url, tmp_path / "club-consent.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready()
+    restored = PostgresConsentEvidenceRepository(target.database_provider.session)
+    assert restored.get(granted.evidence_id) == granted
+    assert restored.get(withdrawn.evidence_id) == withdrawn
+    assert target.customer_club.lookup(member.mobile) == member
+    assert target.customer_club.lookup(legacy.mobile) == legacy
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT count(*) AS n FROM baios_club_consent_evidence")
+        assert cursor.fetchone()["n"] == 2
+        cursor.execute("SELECT count(*) AS n FROM baios_club_consent_evidence WHERE member_id = %s",
+                       (legacy.member_id,))
+        assert cursor.fetchone()["n"] == 0
+    assert migration_history(target) == migration_history(source)
+    migrate(target)
+    assert migration_history(target) == migration_history(source)
+    assert restored.get(granted.evidence_id) == granted
+    assert restored.get(withdrawn.evidence_id) == withdrawn
+
+
+def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from infrastructure.tenancy.customer_club import create_tenant_club_schema
+    from presentation.tenant_club_api import MEMBERS
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(session))
+    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    actor = {"id": str(uuid4()), "tenant_id": str(uuid4()), "role": "writer",
+             "kind": "user", "token": "synthetic-" + str(uuid4())}
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([actor]))
+    headers = {"Authorization": "Bearer " + actor["token"]}
+    grant = {"mobile": "09000000061", "consent": True, "policy_version": "sandbox-v1", "operation_id": str(uuid4())}
+    with TestClient(create_app(source, enable_tenant_club=True)) as client:
+        response = client.post(MEMBERS, json=grant, headers=headers)
+        assert response.status_code == 200
+        path = MEMBERS + "/" + response.json()["member_id"]
+        withdrawal = {"operation_id": str(uuid4())}
+        assert client.post(path + "/consent/withdraw", json=withdrawal, headers=headers).status_code == 204
+    restore_database(source_url, target_url, tmp_path / "m85-consent.dump")
+    target = Container(target_url)
+    with TestClient(create_app(target, enable_tenant_club=True)) as client:
+        assert client.post(path + "/consent/withdraw", json=withdrawal, headers=headers).status_code == 204
+        assert client.post(MEMBERS, json=grant, headers=headers).status_code == 200
+        assert client.post(path + "/activities", json={"activity_id": str(uuid4()), "kind": "visit"}, headers=headers).status_code == 403
+    with target.database_provider.session.cursor() as cur:
+        cur.execute("SELECT decision FROM baios_tenant_club_consent ORDER BY sequence")
+        assert [row["decision"] for row in cur.fetchall()] == ["granted", "withdrawn"]
+
+
+def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from presentation.customer_club_api import MEMBERS_PATH
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    actors = [
+        {"id": "seller-01", "kind": "user", "role": "writer", "token": "single-writer"},
+        {"id": "owner-01", "kind": "user", "role": "owner", "token": "single-owner"},
+    ]
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(actors))
+    writer_headers = {"Authorization": "Bearer single-writer"}
+    grant = {
+        "mobile": "09000000066",
+        "consent": True,
+        "policy_version": "sandbox-v1",
+        "operation_id": str(uuid4()),
+    }
+    with TestClient(create_app(source)) as client:
+        enrolled = client.post(MEMBERS_PATH, json=grant, headers=writer_headers)
+        assert enrolled.status_code == 200
+        member_id = enrolled.json()["member_id"]
+        withdraw_op = {"operation_id": str(uuid4())}
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/consent/withdraw", json=withdraw_op, headers=writer_headers).status_code
+            == 204
+        )
+
+    restore_database(source_url, target_url, tmp_path / "single-consent.dump")
+    target = Container(target_url)
+    with TestClient(create_app(target)) as client:
+        # Replaying withdrawal or original enrollment does not reactivate consent.
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/consent/withdraw", json=withdraw_op, headers=writer_headers).status_code
+            == 204
+        )
+        assert client.post(MEMBERS_PATH, json=grant, headers=writer_headers).status_code == 200
+        activity = {"activity_id": str(uuid4()), "kind": "visit"}
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/activities", json=activity, headers=writer_headers).status_code
+            == 403
+        )
+        # Fresh explicit re-enrollment re-enables activity recording.
+        regrant = {**grant, "operation_id": str(uuid4())}
+        assert client.post(MEMBERS_PATH, json=regrant, headers=writer_headers).status_code == 200
+        assert (
+            client.post(f"{MEMBERS_PATH}/{member_id}/activities", json=activity, headers=writer_headers).status_code
+            == 200
+        )
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute(
+            "SELECT decision FROM baios_club_consent_evidence WHERE member_id = %s ORDER BY recorded_at",
+            (member_id,),
+        )
+        assert [row["decision"] for row in cursor.fetchall()] == ["granted", "withdrawn", "granted"]
