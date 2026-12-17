@@ -7,14 +7,12 @@ cannot collectively exceed the cap and a process restart cannot reset the
 counter. All timestamps are UTC; when the caller does not pass ``now`` the
 database clock (``clock_timestamp()``) is the reference, per the spec.
 
-Session handling follows the existing ``PostgresSession`` pattern
-(``infrastructure/database/postgres.py``): when the session already has an
-active unit of work, the ledger joins it and the caller owns commit and
-rollback (the advisory lock is then held until the caller commits, so keep
-such units of work short); otherwise the ledger opens and commits its own
-transaction. Note that ``PostgresSession.cursor()`` falls back to an
-autocommit connection when no unit of work is active, which is why this
-class always calls ``begin()`` itself instead of using a bare cursor.
+Session handling follows the existing ``PostgresSession`` pattern. Every
+ledger operation must own an independent transaction: joining a caller's
+unit of work is rejected because a worker could otherwise start a handler
+before the reservation has committed, then roll back its budget charge.
+Read Committed ensures the count after the advisory lock sees the last
+worker's commit even when the connection default uses a stricter snapshot.
 
 Any database error is raised as :class:`BudgetLedgerUnavailable` so callers
 fail closed and do not execute.
@@ -228,19 +226,25 @@ class PostgresBudgetLedger:
 
     def _run_in_transaction(self, work):
         """Run ``work(cursor)`` transactionally; fail closed on DB errors."""
-        owns_transaction = not self.session.is_active()
+        if self.session.is_active():
+            raise BudgetLedgerUnavailable("budget ledger requires an independent transaction")
         try:
-            if owns_transaction:
-                self.session.begin()
-            try:
-                with self.session.cursor() as cursor:
-                    result = work(cursor)
-            except BaseException:
-                if owns_transaction:
-                    self.session.rollback()
-                raise
-            if owns_transaction:
-                self.session.commit()
+            self.session.begin()
+            with self.session.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                cursor.execute("SET LOCAL lock_timeout = '5s'")
+                cursor.execute("SET LOCAL statement_timeout = '10s'")
+                result = work(cursor)
+            self.session.commit()
             return result
-        except Error as exc:
-            raise BudgetLedgerUnavailable("budget ledger database unavailable") from exc
+        except BaseException as exc:
+            # A failed commit can leave a session active. Never reuse that
+            # transaction as if the reservation had durably persisted.
+            if self.session.is_active():
+                try:
+                    self.session.rollback()
+                except Exception:
+                    exc.add_note("budget ledger rollback failed")
+            if isinstance(exc, Error):
+                raise BudgetLedgerUnavailable("budget ledger database unavailable") from exc
+            raise

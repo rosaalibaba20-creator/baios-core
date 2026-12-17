@@ -11,6 +11,8 @@ from application.use_cases.mission_engine import MissionEngineService
 from application.use_cases.mission_runner import GovernedMissionRunner
 from bootstrap.container import Container
 from domains.missions.schedule import MissionExecutionBudget
+from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+from infrastructure.database.postgres import PostgresSession
 from infrastructure.tenancy.mission_store import PostgresTenantMissionRepository
 from shared.tenant_context import TenantContext
 
@@ -67,10 +69,12 @@ def main(argv: list[str] | None = None) -> int:
             outbox_processor=container.outbox_processor,
             ai_gateway=container.ai_gateway,
             budget_policy=budget,
+            # Use a dedicated session: reservation must commit before any handler.
+            budget_ledger=PostgresBudgetLedger(PostgresSession(container.database_provider.connection)),
         )
         report = runner.run_once(context, actor_kind="user", role="owner")
         print(json.dumps(_serialize_report(report), ensure_ascii=False))
-        return 0
+        return 1 if report.status == "budget_unavailable" else 0
     except Error as error:
         code = (
             "database_unavailable"

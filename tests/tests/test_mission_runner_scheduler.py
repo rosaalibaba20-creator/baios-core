@@ -512,3 +512,52 @@ def test_mission_runner_cli_fails_closed_without_database_config(monkeypatch, ca
     )
     assert exit_code == 1
     assert '"database_not_configured"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("runner_harness", [pytest.param("postgres", marks=pytest.mark.postgres)], indirect=True)
+def test_runner_durable_budget_survives_restart_and_fails_closed(runner_harness):
+    from application.budget_ledger import MISSION_EXECUTION_SCOPE
+    from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+    from infrastructure.database.postgres import PostgresSession
+
+    _, container, make_services, _, mission_clock = runner_harness
+    ctx = TenantContext(uuid4(), uuid4())
+    svc, _, _ = make_services(ctx)
+    ids = [uuid4(), uuid4()]
+    for i, mission_id in enumerate(ids):
+        svc.enqueue_mission(ctx, actor_kind="user", role="writer", mission_id=mission_id,
+            mission_key=f"BUDGET-TEST-{i}", title="Synthetic budget check", agent_level="A1",
+            risk_level=MissionRiskLevel.LOW, requires_approval=False, request_id=uuid4())
+        svc.approve_mission(ctx, actor_kind="user", role="owner", mission_id=mission_id,
+                            request_id=uuid4())
+
+    handled = []
+    def handler(mission, _context):
+        handled.append(mission.mission_id)
+        return "synthetic-checkpoint"
+
+    def new_runner():
+        service, _, _ = make_services(ctx, fresh=True)
+        ledger = PostgresBudgetLedger(PostgresSession(container.database_provider.connection))
+        return GovernedMissionRunner(service, handlers={"BUDGET-TEST": handler},
+            budget_policy=MissionExecutionBudget(max_executions_per_window=1),
+            budget_ledger=ledger, clock=mission_clock)
+
+    first = new_runner().run_once(ctx)
+    assert first.status == "executed_succeeded" and len(handled) == 1
+    assert new_runner().run_once(ctx).status == "budget_exhausted"
+    # The worker's clock is deliberately fixed in the past by the harness;
+    # only the PostgreSQL clock is used for the durable counting window.
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT status, reserved_at, clock_timestamp() AS db_now "
+            "FROM baios_budget_ledger WHERE tenant_id=%s AND scope=%s", (ctx.tenant_id, MISSION_EXECUTION_SCOPE))
+        row = cursor.fetchone()
+        assert row["status"] == "committed"
+        assert timedelta(0) <= row["db_now"] - row["reserved_at"] < timedelta(minutes=1)
+        cursor.execute("ALTER TABLE baios_budget_ledger RENAME TO ledger_unavailable")
+    unavailable = new_runner().run_once(ctx)
+    assert unavailable.status == "budget_unavailable"
+    assert unavailable.error_code == "budget_ledger_unavailable"
+    assert len(handled) == 1
+    remaining = svc.list_missions(ctx, actor_kind="user", role="owner", status=MissionStatus.APPROVED)
+    assert len(remaining) == 1 and remaining[0].mission_id not in handled

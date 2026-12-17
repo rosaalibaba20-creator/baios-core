@@ -173,7 +173,9 @@ def postgres_schema_is_ready(cursor) -> bool:
                m.member_id, m.mobile, m.first_name, m.joined_at,
                ca.activity_id, ca.member_id, ca.kind, ca.recorded_at,
                ce.evidence_id, ce.member_id, ce.purpose, ce.policy_version,
-               ce.decision, ce.recorded_at, ce.actor_id, ce.request_id
+               ce.decision, ce.recorded_at, ce.actor_id, ce.request_id,
+               bl.ledger_id, bl.tenant_id, bl.scope, bl.subject_id, bl.idempotency_key,
+               bl.status, bl.reserved_at, bl.expires_at, bl.request_id
         FROM baios_contracts AS c
         CROSS JOIN baios_outbox AS o
         CROSS JOIN baios_processed_events AS p
@@ -182,9 +184,12 @@ def postgres_schema_is_ready(cursor) -> bool:
         CROSS JOIN baios_club_members AS m
         CROSS JOIN baios_club_activities AS ca
         CROSS JOIN baios_club_consent_evidence AS ce
+        CROSS JOIN baios_budget_ledger AS bl
         WHERE o.request_id = NULL::uuid AND a.request_id = NULL::uuid
           AND ce.evidence_id = NULL::uuid AND ce.member_id = NULL::uuid
           AND ce.request_id = NULL::uuid
+          AND bl.ledger_id = NULL::uuid AND bl.tenant_id = NULL::uuid
+          AND bl.subject_id = NULL::uuid AND bl.request_id = NULL::uuid
         LIMIT 0
         """
     )
@@ -200,6 +205,36 @@ def postgres_schema_is_ready(cursor) -> bool:
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_at) = 'timestamptz'::regtype
             AND pg_typeof((NULL::baios_insurance_policies).followed_up_by) = 'text'::regtype
             AND pg_typeof((NULL::baios_club_consent_evidence).recorded_at) = 'timestamptz'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).ledger_id) = 'uuid'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).tenant_id) = 'uuid'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).subject_id) = 'uuid'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).request_id) = 'uuid'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).scope) = 'text'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).idempotency_key) = 'text'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).status) = 'text'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).reserved_at) = 'timestamptz'::regtype
+            AND pg_typeof((NULL::baios_budget_ledger).expires_at) = 'timestamptz'::regtype
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_attribute AS budget_column
+                WHERE budget_column.attrelid = 'baios_budget_ledger'::regclass
+                  AND budget_column.attname IN ('ledger_id', 'tenant_id', 'scope',
+                      'idempotency_key', 'status', 'reserved_at', 'expires_at')
+                  AND NOT budget_column.attnotnull
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_catalog.pg_index AS idx
+                WHERE idx.indrelid = 'baios_budget_ledger'::regclass
+                  AND idx.indisunique AND idx.indimmediate AND idx.indisvalid
+                  AND idx.indisready AND idx.indislive AND idx.indpred IS NULL
+                  AND idx.indnkeyatts = 3
+                  AND (
+                      SELECT array_agg(col.attname::text ORDER BY col.attname::text)
+                      FROM unnest(idx.indkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute AS col
+                        ON col.attrelid = idx.indrelid AND col.attnum = k.attnum
+                      WHERE k.position <= idx.indnkeyatts
+                  ) = ARRAY['idempotency_key', 'scope', 'tenant_id']
+            )
             AND NOT EXISTS (
                 SELECT 1
                 FROM pg_catalog.pg_attribute AS policy_date

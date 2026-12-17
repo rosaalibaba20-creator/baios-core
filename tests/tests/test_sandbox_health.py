@@ -118,6 +118,10 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
         pytest.param("ALTER TABLE baios_outbox DROP COLUMN request_id", id="missing-outbox-request"),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param("DROP TABLE baios_club_consent_evidence", id="missing-consent-evidence"),
+        pytest.param("DROP TABLE baios_budget_ledger", id="missing-budget-ledger"),
+        pytest.param("ALTER TABLE baios_budget_ledger DROP CONSTRAINT baios_budget_ledger_tenant_id_scope_idempotency_key_key", id="missing-budget-idempotency-key"),
+        pytest.param("ALTER TABLE baios_budget_ledger ALTER COLUMN expires_at TYPE timestamp USING expires_at AT TIME ZONE 'UTC'", id="budget-expiry-type"),
+        pytest.param("ALTER TABLE baios_budget_ledger ALTER COLUMN status DROP NOT NULL", id="budget-nullable-status"),
         pytest.param("ALTER TABLE baios_club_consent_evidence DROP COLUMN policy_version", id="missing-consent-policy-version"),
         pytest.param(
             "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey",

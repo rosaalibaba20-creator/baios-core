@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from application.budget_ledger import (
     MISSION_EXECUTION_SCOPE,
+    STATUS_RESERVED,
     BudgetLedger,
     BudgetLedgerUnavailable,
 )
@@ -159,7 +160,15 @@ class GovernedMissionRunner:
                 outbox_delivered=delivered,
             )
 
-        budget_key = self._reserve_budget_slot(context, now)
+        try:
+            budget_key = self._reserve_budget_slot(context, now)
+        except BudgetLedgerUnavailable:
+            return self._build_report(
+                status="budget_unavailable",
+                mission_id=None,
+                recovered_ids=recovered_ids,
+                error_code="budget_ledger_unavailable",
+            )
         if budget_key is None:
             delivered = self._flush_outbox()
             return self._build_report(
@@ -325,19 +334,16 @@ class GovernedMissionRunner:
         if self.budget_ledger is None:
             return "" if self._consume_in_memory_slot(now) else None
         key = f"mission-execution:{uuid4()}"
-        try:
-            reservation = self.budget_ledger.reserve(
-                tenant_id=context.tenant_id,
-                scope=MISSION_EXECUTION_SCOPE,
-                idempotency_key=key,
-                limit=self.budget_policy.max_executions_per_window,
-                window_seconds=self.budget_policy.window_seconds,
-                request_id=uuid4(),
-                now=now,
-            )
-        except BudgetLedgerUnavailable:
-            return None
-        if reservation is None or not reservation.is_active:
+        # No worker wall-clock override: the durable ledger uses the DB clock.
+        reservation = self.budget_ledger.reserve(
+            tenant_id=context.tenant_id,
+            scope=MISSION_EXECUTION_SCOPE,
+            idempotency_key=key,
+            limit=self.budget_policy.max_executions_per_window,
+            window_seconds=self.budget_policy.window_seconds,
+            request_id=uuid4(),
+        )
+        if reservation is None or reservation.status != STATUS_RESERVED:
             return None
         return key
 
