@@ -8,6 +8,11 @@ from threading import Event, Lock
 from typing import TypeVar
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
+from application.budget_ledger import (
+    MISSION_EXECUTION_SCOPE,
+    BudgetLedger,
+    BudgetLedgerUnavailable,
+)
 from application.use_cases.mission_engine import MissionDependencyError, MissionEngineService
 from core.ai_gateway import AIGateway, AIGatewayResult, AIRequest
 from domains.missions.mission import Mission, MissionRiskLevel, MissionStatus, validate_safe_text
@@ -108,6 +113,7 @@ class GovernedMissionRunner:
         outbox_processor=None,
         ai_gateway: AIGateway | None = None,
         budget_policy: MissionExecutionBudget | None = None,
+        budget_ledger: BudgetLedger | None = None,
         outbox_batch_limit: int = 50,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -118,6 +124,7 @@ class GovernedMissionRunner:
         self.outbox_processor = outbox_processor
         self.ai_gateway = ai_gateway
         self.budget_policy = budget_policy if budget_policy is not None else MissionExecutionBudget()
+        self.budget_ledger = budget_ledger
         self.outbox_batch_limit = outbox_batch_limit
         self._clock = clock or (lambda: datetime.now(UTC))
         self._budget_lock = Lock()
@@ -152,7 +159,8 @@ class GovernedMissionRunner:
                 outbox_delivered=delivered,
             )
 
-        if not self._consume_budget_slot(now):
+        budget_key = self._reserve_budget_slot(context, now)
+        if budget_key is None:
             delivered = self._flush_outbox()
             return self._build_report(
                 status="budget_exhausted",
@@ -163,7 +171,7 @@ class GovernedMissionRunner:
 
         candidate = self._select_ready_mission(context, actor_kind=actor_kind, role=role)
         if candidate is None:
-            self._refund_budget_slot()
+            self._refund_budget_slot(context, budget_key)
             delivered = self._flush_outbox()
             return self._build_report(
                 status="recovered_only" if recovered_ids else "idle",
@@ -184,7 +192,7 @@ class GovernedMissionRunner:
                 request_id=uuid4(),
             )
         except (MissionConflictError, MissionDependencyError):
-            self._refund_budget_slot()
+            self._refund_budget_slot(context, budget_key)
             delivered = self._flush_outbox()
             return self._build_report(
                 status="busy_active_mission",
@@ -212,6 +220,7 @@ class GovernedMissionRunner:
                 checkpoint_ref=checkpoint_ref,
                 request_id=uuid4(),
             )
+            self._commit_budget_slot(context, budget_key)
             delivered = self._flush_outbox()
             return self._build_report(
                 status="executed_succeeded",
@@ -232,6 +241,7 @@ class GovernedMissionRunner:
                 allow_requeue=True,
                 request_id=uuid4(),
             )
+            self._commit_budget_slot(context, budget_key)
             delivered = self._flush_outbox()
             return self._build_report(
                 status="executed_failed",
@@ -310,7 +320,28 @@ class GovernedMissionRunner:
                 continue
         return tuple(recovered)
 
-    def _consume_budget_slot(self, now: datetime) -> bool:
+    def _reserve_budget_slot(self, context: TenantContext, now: datetime) -> str | None:
+        """Hold one execution slot; return its key, or None if capped/unavailable."""
+        if self.budget_ledger is None:
+            return "" if self._consume_in_memory_slot(now) else None
+        key = f"mission-execution:{uuid4()}"
+        try:
+            reservation = self.budget_ledger.reserve(
+                tenant_id=context.tenant_id,
+                scope=MISSION_EXECUTION_SCOPE,
+                idempotency_key=key,
+                limit=self.budget_policy.max_executions_per_window,
+                window_seconds=self.budget_policy.window_seconds,
+                request_id=uuid4(),
+                now=now,
+            )
+        except BudgetLedgerUnavailable:
+            return None
+        if reservation is None or not reservation.is_active:
+            return None
+        return key
+
+    def _consume_in_memory_slot(self, now: datetime) -> bool:
         cutoff = now - timedelta(seconds=self.budget_policy.window_seconds)
         with self._budget_lock:
             while self._execution_timestamps and self._execution_timestamps[0] <= cutoff:
@@ -320,10 +351,36 @@ class GovernedMissionRunner:
             self._execution_timestamps.append(now)
             return True
 
-    def _refund_budget_slot(self) -> None:
-        with self._budget_lock:
-            if self._execution_timestamps:
-                self._execution_timestamps.pop()
+    def _refund_budget_slot(self, context: TenantContext, key: str) -> None:
+        if self.budget_ledger is None:
+            with self._budget_lock:
+                if self._execution_timestamps:
+                    self._execution_timestamps.pop()
+            return
+        try:
+            self.budget_ledger.refund(
+                tenant_id=context.tenant_id,
+                scope=MISSION_EXECUTION_SCOPE,
+                idempotency_key=key,
+            )
+        except BudgetLedgerUnavailable:
+            # The slot stays reserved until window expiry: fail-closed,
+            # never silently over-admit.
+            pass
+
+    def _commit_budget_slot(self, context: TenantContext, key: str) -> None:
+        if self.budget_ledger is None:
+            return
+        try:
+            self.budget_ledger.commit(
+                tenant_id=context.tenant_id,
+                scope=MISSION_EXECUTION_SCOPE,
+                idempotency_key=key,
+            )
+        except BudgetLedgerUnavailable:
+            # A reserved slot counts exactly like a committed one until
+            # expiry, so a lost commit cannot over-admit executions.
+            pass
 
     def _flush_outbox(self) -> int:
         if self.outbox_processor is None:

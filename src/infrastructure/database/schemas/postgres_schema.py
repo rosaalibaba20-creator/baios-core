@@ -119,6 +119,28 @@ _CLUB_CONSENT_EVIDENCE = (
     """,
 )
 
+_BUDGET_LEDGER = (
+    """
+    CREATE TABLE baios_budget_ledger (
+        ledger_id uuid PRIMARY KEY CHECK (ledger_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+        tenant_id uuid NOT NULL CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+        scope text NOT NULL CHECK (scope ~ '^[a-z][a-z0-9_]{0,63}$'),
+        subject_id uuid CHECK (subject_id IS NULL OR subject_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+        idempotency_key text NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+        status text NOT NULL CHECK (status IN ('reserved', 'committed', 'refunded')),
+        reserved_at timestamptz NOT NULL,
+        expires_at timestamptz NOT NULL CHECK (expires_at > reserved_at),
+        request_id uuid CHECK (request_id IS NULL OR request_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+        UNIQUE (tenant_id, scope, idempotency_key)
+    )
+    """,
+    """
+    CREATE INDEX baios_budget_ledger_window_idx
+    ON baios_budget_ledger (tenant_id, scope, expires_at)
+    WHERE status IN ('reserved', 'committed')
+    """,
+)
+
 _MIGRATIONS = (
     (1, STATEMENTS),
     (2, _ACCESS_AUDIT_SCHEMA),
@@ -129,6 +151,7 @@ _MIGRATIONS = (
     (7, _CLUB_MEMBERS),
     (8, _CLUB_ACTIVITIES),
     (9, _CLUB_CONSENT_EVIDENCE),
+    (10, _BUDGET_LEDGER),
 )
 
 
