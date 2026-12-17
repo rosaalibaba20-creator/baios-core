@@ -148,16 +148,13 @@ def test_v2_migration_upgrades_a_versioned_database(empty_postgres_url, monkeypa
 
     migrate(empty_postgres_url)
 
-    first, second, third, fourth, fifth, sixth, seventh, eighth, ninth = applied_migrations(container)
-    assert first == baseline
-    assert second["version"] == 2
-    assert third["version"] == 3
-    assert fourth["version"] == 4
-    assert fifth["version"] == 5
-    assert sixth["version"] == 6
-    assert seventh["version"] == 7
-    assert eighth["version"] == 8
-    assert ninth["version"] == 9
+    migrations = applied_migrations(container)
+    assert migrations[0] == baseline
+    # Verify the full ordered history explicitly, including the new ledger.
+    assert [row["version"] for row in migrations] == list(range(1, 11))
+    with container.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('baios_budget_ledger') AS ledger")
+        assert cursor.fetchone()["ledger"] == "baios_budget_ledger"
 
 
 def test_v3_migration_preserves_legacy_audit_rows(empty_postgres_url, monkeypatch):
