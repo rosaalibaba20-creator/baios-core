@@ -39,7 +39,7 @@ def test_empty_schema_is_versioned_and_can_be_migrated_twice(empty_postgres_url)
     container = Container(empty_postgres_url)
     first = applied_migrations(container)
 
-    assert [row["version"] for row in first] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in first] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert all(row["applied_at"] is not None for row in first)
     assert container.contract_repository.get_by_id("MISSING") is None
 
@@ -93,7 +93,7 @@ def test_migration_adopts_legacy_schema_with_existing_data(empty_postgres_url, m
         assert response.json() == {"status": "ready"}
 
     after = Container(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(after)] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in applied_migrations(after)] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert vars(after.contract_repository.get_by_id(contract.id)) == vars(contract)
     still_pending, = after.outbox_repository.get_unprocessed()
     assert vars(still_pending) == vars(pending)
@@ -104,7 +104,7 @@ def test_failed_migration_rolls_back_ddl_and_version_history(empty_postgres_url,
         patch.setattr(
             postgres_schema,
             "_MIGRATIONS",
-            postgres_schema._MIGRATIONS + ((10, ("SELECT 1 / 0",)),),
+            postgres_schema._MIGRATIONS + ((11, ("SELECT 1 / 0",)),),
         )
         with pytest.raises(DivisionByZero):
             migrate(empty_postgres_url)
@@ -118,7 +118,7 @@ def test_failed_migration_rolls_back_ddl_and_version_history(empty_postgres_url,
         assert cursor.fetchone() == {"contracts": None, "migrations": None}
 
     migrate(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 
 def test_two_migration_runners_record_one_version(empty_postgres_url):
@@ -134,7 +134,7 @@ def test_two_migration_runners_record_one_version(empty_postgres_url):
             result.result(timeout=10)
 
     container = Container(empty_postgres_url)
-    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in applied_migrations(container)] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 
 def test_v2_migration_upgrades_a_versioned_database(empty_postgres_url, monkeypatch):

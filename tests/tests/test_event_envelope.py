@@ -344,7 +344,7 @@ def test_postgres_legacy_outbox_defaults_and_opt_in_envelope_sidecar_roundtrip(p
     assert replayed_explicit.correlation_id == "corr-pg-root"
     assert replayed_explicit.causation_id == legacy_msg.message_id
 
-    # Core migrations remain unchanged at M85 Migration 9 (1..9).
+    # Core migrations include the budget ledger at Migration 10 (1..10).
     with restarted.database_provider.session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

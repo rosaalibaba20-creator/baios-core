@@ -365,4 +365,4 @@ def test_unified_postgres_m85_b02_memory_envelope_and_gateway(postgres_url, monk
 
     with session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == list(range(1, 10))
+        assert [row["version"] for row in cursor] == list(range(1, 11))

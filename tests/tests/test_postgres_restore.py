@@ -181,7 +181,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
 
     baseline = migration_history(source)
-    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert migration_history(restored) == baseline
     migrate(restored)
     assert migration_history(restored) == baseline
@@ -840,7 +840,7 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
 
     with target_session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 10))
+        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 11))
 
     current["now"] = base_time + timedelta(seconds=120)
     target_outbox = PostgresOutboxRepository(

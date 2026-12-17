@@ -55,4 +55,4 @@ def test_upgrade_from_eight_preserves_legacy_member_without_inferred_consent(emp
         cursor.execute("SELECT count(*) AS n FROM baios_club_consent_evidence")
         assert cursor.fetchone()["n"] == 0
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == list(range(1, 10))
+        assert [row["version"] for row in cursor] == list(range(1, 11))
