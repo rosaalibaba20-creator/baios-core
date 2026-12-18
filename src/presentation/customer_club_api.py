@@ -114,7 +114,7 @@ def register_customer_club_routes(app, club, authorize_write, authorize_read, au
     @app.post(LOOKUP_PATH)
     def lookup_member(body: LookupMemberRequest, _actor=Depends(authorize_read)) -> MemberResponse:
         try:
-            member = club.lookup(body.mobile)
+            member = lifecycle.lookup(body.mobile)
         except ValueError as error:
             raise HTTPException(422, detail="invalid_mobile") from error
         if member is None:
@@ -143,7 +143,7 @@ def register_customer_club_routes(app, club, authorize_write, authorize_read, au
         offset: int = Query(0, ge=0, le=2147483647), _actor=Depends(authorize_read),
     ) -> list[ActivityResponse]:
         try:
-            activities = club.history(member_id, limit=limit, offset=offset)
+            activities = lifecycle.history(member_id, limit=limit, offset=offset)
         except MemberNotFound as error:
             raise HTTPException(404, detail="club_member_not_found") from error
         return [ActivityResponse.model_validate(activity) for activity in activities]

@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from domains.customer_club.activity import Activity
 from domains.customer_club.membership import Member
@@ -39,6 +40,7 @@ class InMemoryCustomerClubRepository:
     def report(self, starts_at: datetime, ends_at: datetime) -> ClubReport:
         with self.store.table("club_members") as members, self.store.table("club_activities") as activities:
             new_members = sum(starts_at <= member.joined_at < ends_at for member in members.values())
+            tehran = ZoneInfo("Asia/Tehran")
             earliest = {}
             for entry in activities.values():
                 earliest[entry.member_id] = min(
@@ -52,7 +54,8 @@ class InMemoryCustomerClubRepository:
             purchases=sum(entry.kind == "purchase" for entry in in_period),
             visits=sum(entry.kind == "visit" for entry in in_period),
             returning_members=len({
-                entry.member_id for entry in in_period if earliest[entry.member_id] < entry.recorded_at
+                entry.member_id for entry in in_period
+                if earliest[entry.member_id].astimezone(tehran).date() < entry.recorded_at.astimezone(tehran).date()
             }),
         )
 
@@ -141,7 +144,7 @@ class PostgresCustomerClubRepository:
                     count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
                         SELECT 1 FROM baios_club_activities AS earlier
                         WHERE earlier.member_id = activity.member_id
-                          AND earlier.recorded_at < activity.recorded_at
+                          AND earlier.recorded_at < date_trunc('day', activity.recorded_at, 'Asia/Tehran')
                     )) AS returning_members
                 FROM baios_club_activities AS activity
                 WHERE activity.recorded_at >= %(start)s AND activity.recorded_at < %(end)s

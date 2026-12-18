@@ -79,7 +79,7 @@ def test_customer_club_in_browser(postgres_url):
         before_restart = _owner_report(origin, owner_key, period)
         assert {name: before_restart[name] for name in (
             "new_members", "purchases", "visits", "returning_members",
-        )} == dict(new_members=1, purchases=1, visits=1, returning_members=1)
+        )} == dict(new_members=1, purchases=1, visits=1, returning_members=0)
 
     # A new service process uses the same isolated database.
     with _running_customer_club_api(env) as origin:
