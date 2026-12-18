@@ -100,12 +100,12 @@ def test_club_api_isolates_consent_activity_reporting_audit_and_outbox(postgres_
                            headers=headers(writer_b)).status_code == 200
         ra = client.get(REPORT, params=REPORT_DATES, headers=headers(owner_a, tb))
         assert ra.status_code == 200
-        assert [ra.json()[key] for key in ("new_members", "purchases", "visits", "returning_members")] == [1, 1, 1, 1]
+        assert [ra.json()[key] for key in ("new_members", "purchases", "visits", "returning_members")] == [1, 1, 1, 0]
         rb = client.get(REPORT, params=REPORT_DATES, headers=headers(owner_b))
         assert [rb.json()[key] for key in ("new_members", "purchases", "visits", "returning_members")] == [1, 0, 1, 0]
         denied_suggestion = client.get(RECOMMENDATION, params=REPORT_DATES, headers=headers(writer_a))
         assert denied_suggestion.status_code == 403
-        for owner, other, expected in ((owner_a, tb, 1), (owner_b, ta, 0)):
+        for owner, other, expected in ((owner_a, tb, 0), (owner_b, ta, 0)):
             suggestion = client.get(RECOMMENDATION, params=REPORT_DATES, headers=headers(owner, other))
             assert suggestion.status_code == 200
             assert suggestion.json()["returning_members"] == expected
@@ -136,3 +136,42 @@ def test_club_api_isolates_consent_activity_reporting_audit_and_outbox(postgres_
         assert len(rows) == expected
         assert all("mobile" not in row["payload"] for row in rows)
         assert any(row["request_id"] == enrolled_id for row in rows) is (tenant == ta)
+
+
+@pytest.mark.postgres
+def test_returning_member_requires_prior_tehran_day_in_same_store(postgres_url):
+    from datetime import date
+
+    from application.use_cases.customer_club import CustomerClub
+    from infrastructure.tenancy.customer_club import PostgresTenantClubRepository, TenantClubOutbox
+
+    core = Container(postgres_url)
+    session = core.database_provider.session
+    core.unit_of_work.run(lambda: create_tenant_schema(session))
+    core.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    a, b, member = uuid4(), uuid4(), uuid4()
+
+    def seed():
+        with session.cursor() as cur:
+            for tenant in (a, b):
+                cur.execute(
+                    "INSERT INTO baios_tenant_club_members VALUES (%s,%s,%s,NULL,%s)",
+                    (tenant, member, "+989000000063", "2026-12-16T00:00:00Z"),
+                )
+                for instant in ("2026-12-17T20:31:00Z", "2026-12-17T20:32:00Z"):
+                    cur.execute(
+                        "INSERT INTO baios_tenant_club_activities VALUES (%s,%s,%s,'visit',%s)",
+                        (tenant, uuid4(), member, instant),
+                    )
+            cur.execute(
+                "INSERT INTO baios_tenant_club_activities VALUES (%s,%s,%s,'visit',%s)",
+                (a, uuid4(), member, "2026-12-17T20:29:00Z"),
+            )
+
+    core.unit_of_work.run(seed)
+    day = date(2026, 12, 18)
+    for tenant, expected in ((a, 1), (b, 0)):
+        repo = PostgresTenantClubRepository(session, TenantContext(tenant, uuid4()))
+        club = CustomerClub(repo, core.unit_of_work, TenantClubOutbox(repo.scope, tenant))
+        assert club.report(day, day).returning_members == expected
+        assert club.report(day.replace(day=17), day).returning_members == expected

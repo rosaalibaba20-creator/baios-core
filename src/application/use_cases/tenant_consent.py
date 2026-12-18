@@ -54,6 +54,9 @@ class TenantConsent:
             member=self.club.enroll_in_transaction(mobile,first_name,consent=True,request_id=request_id)
             self._lock(member.member_id)
             self._append(member.member_id,operation_id,"granted",actor_id,request_id)
+            # A replay after withdrawal cannot return the original personal data.
+            if self._latest(member.member_id) != "granted":
+                raise ConsentConflict("Operation conflict")
             return member
         return self.club.unit_of_work.run(run)
 

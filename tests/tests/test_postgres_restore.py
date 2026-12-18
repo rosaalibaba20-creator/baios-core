@@ -660,7 +660,7 @@ def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monk
     target = Container(target_url)
     with TestClient(create_app(target, enable_tenant_club=True)) as client:
         assert client.post(path + "/consent/withdraw", json=withdrawal, headers=headers).status_code == 204
-        assert client.post(MEMBERS, json=grant, headers=headers).status_code == 200
+        assert client.post(MEMBERS, json=grant, headers=headers).status_code == 409
         assert client.post(path + "/activities", json={"activity_id": str(uuid4()), "kind": "visit"}, headers=headers).status_code == 403
     with target.database_provider.session.cursor() as cur:
         cur.execute("SELECT decision FROM baios_tenant_club_consent ORDER BY sequence")
@@ -703,7 +703,7 @@ def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, 
             client.post(f"{MEMBERS_PATH}/{member_id}/consent/withdraw", json=withdraw_op, headers=writer_headers).status_code
             == 204
         )
-        assert client.post(MEMBERS_PATH, json=grant, headers=writer_headers).status_code == 200
+        assert client.post(MEMBERS_PATH, json=grant, headers=writer_headers).status_code == 409
         activity = {"activity_id": str(uuid4()), "kind": "visit"}
         assert (
             client.post(f"{MEMBERS_PATH}/{member_id}/activities", json=activity, headers=writer_headers).status_code
