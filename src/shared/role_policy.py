@@ -15,7 +15,7 @@ _GRANTS = MappingProxyType({
         'memory.read', 'memory.write', 'memory.revoke',
     }) | _MISSION_WRITER_GRANTS,
     ('user', 'owner'): frozenset({
-        'report.aggregate',
+        'report.aggregate', 'recommendation.read',
         'memory.read', 'memory.write', 'memory.revoke',
     }) | _MISSION_OWNER_GRANTS,
 })

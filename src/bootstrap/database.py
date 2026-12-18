@@ -34,7 +34,7 @@ class DatabaseProvider:
     def get_unit_of_work(self):
         return self.unit_of_work
 
-    def is_ready(self) -> bool:
+    def is_ready(self, *, additional_schema_check=None) -> bool:
         if self.backend == "postgresql":
-            return self.connection.is_ready()
-        return self.connection.is_connected()
+            return self.connection.is_ready(additional_schema_check=additional_schema_check)
+        return additional_schema_check is None and self.connection.is_connected()

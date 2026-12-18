@@ -19,6 +19,8 @@ from shared.tenant_context import TenantContext
 
 def _serialize_report(report) -> dict[str, object]:
     data = asdict(report)
+    if data.get("outbox_error_code") is None:
+        data.pop("outbox_error_code", None)
     data["mission_id"] = str(report.mission_id) if report.mission_id is not None else None
     data["recovered_mission_ids"] = [str(item) for item in report.recovered_mission_ids]
     return data

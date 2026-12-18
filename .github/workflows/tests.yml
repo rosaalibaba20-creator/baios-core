@@ -6,7 +6,8 @@ on:
     # Retargeting an existing PR edits its base instead of opening a new PR.
     types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    # Run the acceptance candidate on its exact pushed SHA as well as PR merge validation.
+    branches: [main, dev/l4-acceptance-001]
 
 permissions:
   contents: read

@@ -561,3 +561,62 @@ def test_runner_durable_budget_survives_restart_and_fails_closed(runner_harness)
     assert len(handled) == 1
     remaining = svc.list_missions(ctx, actor_kind="user", role="owner", status=MissionStatus.APPROVED)
     assert len(remaining) == 1 and remaining[0].mission_id not in handled
+
+
+@pytest.mark.parametrize(
+    "runner_harness",
+    ["memory", pytest.param("postgres", marks=pytest.mark.postgres)],
+    indirect=True,
+)
+def test_runner_preserves_committed_success_when_outbox_is_unavailable(runner_harness, monkeypatch):
+    _, container, make_services, _, clock = runner_harness
+    ctx = TenantContext(uuid4(), uuid4())
+    svc, _, processor = make_services(ctx)
+    mission_id = uuid4()
+    svc.enqueue_mission(
+        ctx, actor_kind="user", role="writer", mission_id=mission_id,
+        mission_key="DELIVERY-01", title="Synthetic delivery check", agent_level="A1",
+        risk_level=MissionRiskLevel.LOW, requires_approval=False, request_id=uuid4(),
+    )
+    svc.approve_mission(
+        ctx, actor_kind="user", role="owner", mission_id=mission_id, request_id=uuid4()
+    )
+
+    handled, completions = [], []
+    container.bus.subscribe(MissionCompleted, completions.append)
+
+    def handle(mission, _exec_ctx):
+        handled.append(mission.mission_id)
+        return "synthetic-checkpoint"
+
+    process_pending = processor.process_pending
+
+    def unavailable(*, limit):
+        raise RuntimeError("simulated outbox outage with private detail")
+
+    runner = GovernedMissionRunner(
+        svc, handlers={"DELIVERY-01": handle}, outbox_processor=processor, clock=clock
+    )
+    monkeypatch.setattr(processor, "process_pending", unavailable)
+    report = runner.run_once(ctx)
+    assert report.status == "executed_succeeded"
+    assert report.checkpoint_ref == "synthetic-checkpoint"
+    assert report.error_code is None
+    assert report.outbox_error_code == "outbox_delivery_unavailable"
+    assert report.outbox_delivered == 0
+    assert "private detail" not in repr(report)
+    assert mission_runner_cli._serialize_report(report)["outbox_error_code"] == report.outbox_error_code
+    assert completions == []
+
+    fresh_service, _, _ = make_services(ctx, fresh=True)
+    persisted = fresh_service.get_mission(ctx, actor_kind="user", role="reader", mission_id=mission_id)
+    assert persisted is not None and persisted.status is MissionStatus.SUCCEEDED
+    assert persisted.attempt_count == 1
+
+    monkeypatch.setattr(processor, "process_pending", process_pending)
+    recovered = runner.run_once(ctx)
+    assert recovered.status == "idle"
+    assert recovered.outbox_delivered > 0
+    assert "outbox_error_code" not in mission_runner_cli._serialize_report(recovered)
+    assert handled == [mission_id]
+    assert [event.mission_id for event in completions] == [mission_id]

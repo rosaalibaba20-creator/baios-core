@@ -40,6 +40,7 @@ class RunnerTickReport:
     checkpoint_ref: str | None
     error_code: str | None
     outbox_delivered: int
+    outbox_error_code: str | None = None
 
 
 class RunnerExecutionContext:
@@ -229,16 +230,6 @@ class GovernedMissionRunner:
                 checkpoint_ref=checkpoint_ref,
                 request_id=uuid4(),
             )
-            self._commit_budget_slot(context, budget_key)
-            delivered = self._flush_outbox()
-            return self._build_report(
-                status="executed_succeeded",
-                mission_id=claimed.mission_id,
-                recovered_ids=recovered_ids,
-                exec_ctx=exec_ctx,
-                checkpoint_ref=checkpoint_ref,
-                outbox_delivered=delivered,
-            )
         except Exception as exc:
             error_code = f"runner_error:{type(exc).__name__}"
             self.mission_service.fail_or_requeue_mission(
@@ -250,16 +241,30 @@ class GovernedMissionRunner:
                 allow_requeue=True,
                 request_id=uuid4(),
             )
-            self._commit_budget_slot(context, budget_key)
+            status = "executed_failed"
+            checkpoint_ref = None
+        else:
+            status = "executed_succeeded"
+            error_code = None
+
+        self._commit_budget_slot(context, budget_key)
+        # Delivery is retried independently of the already committed mission transition.
+        outbox_error_code = None
+        try:
             delivered = self._flush_outbox()
-            return self._build_report(
-                status="executed_failed",
-                mission_id=claimed.mission_id,
-                recovered_ids=recovered_ids,
-                exec_ctx=exec_ctx,
-                error_code=error_code,
-                outbox_delivered=delivered,
-            )
+        except Exception:
+            delivered = 0
+            outbox_error_code = "outbox_delivery_unavailable"
+        return self._build_report(
+            status=status,
+            mission_id=claimed.mission_id,
+            recovered_ids=recovered_ids,
+            exec_ctx=exec_ctx,
+            checkpoint_ref=checkpoint_ref,
+            error_code=error_code,
+            outbox_delivered=delivered,
+            outbox_error_code=outbox_error_code,
+        )
 
     def run_ticks(
         self,
@@ -403,6 +408,7 @@ class GovernedMissionRunner:
         checkpoint_ref: str | None = None,
         error_code: str | None = None,
         outbox_delivered: int = 0,
+        outbox_error_code: str | None = None,
     ) -> RunnerTickReport:
         circuit_state = self.ai_gateway.metrics().circuit_state if self.ai_gateway is not None else None
         return RunnerTickReport(
@@ -416,6 +422,7 @@ class GovernedMissionRunner:
             checkpoint_ref=checkpoint_ref,
             error_code=error_code,
             outbox_delivered=outbox_delivered,
+            outbox_error_code=outbox_error_code,
         )
 
     @staticmethod

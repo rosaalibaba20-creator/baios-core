@@ -5,15 +5,19 @@ from pydantic import BaseModel, ConfigDict
 from application.use_cases.tenant_consent import TenantConsent, ConsentConflict, POLICY_VERSION
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 
 from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from application.use_cases.customer_club import (
     ActivityConflict, CustomerClub, MemberNotFound, MembershipConsentRequired,
 )
+from application.use_cases.recommend_club_follow_up import (
+    ClubFollowUpRecommendation, recommend_club_follow_up_via_gateway,
+)
 from infrastructure.tenancy.customer_club import PostgresTenantClubRepository, TenantClubOutbox
 from presentation.customer_club_api import (
     ActivityRequest, ActivityResponse, ClubReportResponse, EnrollMemberRequest, LookupMemberRequest, MemberResponse,
+    attach_ai_provenance_headers,
 )
 
 PREFIX = "/v1/sandbox/tenant-club"
@@ -22,7 +26,8 @@ LOOKUP = MEMBERS + "/lookup"
 ACTIVITIES = MEMBERS + "/{member_id}/activities"
 WITHDRAW = MEMBERS + "/{member_id}/consent/withdraw"
 REPORT = PREFIX + "/report"
-TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW))
+RECOMMENDATION = PREFIX + "/recommendation"
+TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW, RECOMMENDATION))
 
 
 class TenantEnrollRequest(EnrollMemberRequest):
@@ -50,6 +55,7 @@ def register_tenant_club_routes(app, container, authenticate):
                 raise HTTPException(403, detail="tenant_access_denied") from None
             repository.scope.record_audit(request.state.request_id, action + ":allowed")
             request.state.consent_actor_id = context.actor_id
+            request.state.tenant_club_context = context
             return CustomerClub(repository, container.unit_of_work, TenantClubOutbox(repository.scope, context.tenant_id))
         return dependency
 
@@ -109,3 +115,21 @@ def register_tenant_club_routes(app, container, authenticate):
             from_date=from_date, to_date=to_date, new_members=result.new_members,
             purchases=result.purchases, visits=result.visits, returning_members=result.returning_members,
         )
+
+
+    @app.get(RECOMMENDATION)
+    def recommendation(
+        from_date: date, to_date: date, request: Request, response: Response,
+        club=Depends(authorize("recommendation.read")),
+    ) -> ClubFollowUpRecommendation:
+        context = request.state.tenant_club_context
+        try:
+            result = recommend_club_follow_up_via_gateway(
+                club, from_date, to_date, gateway=container.ai_gateway,
+                request_id=request.state.request_id, actor_id=str(context.actor_id),
+                tenant_id=context.tenant_id,
+            )
+        except ValueError as error:
+            raise HTTPException(422, detail="invalid_club_report_period") from error
+        attach_ai_provenance_headers(response, result)
+        return result.value
