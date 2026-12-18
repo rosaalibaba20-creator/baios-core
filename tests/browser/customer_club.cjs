@@ -34,7 +34,14 @@ async function run() {
     await page.locator("#enroll").click();
     await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
     await consent.check();
-    await page.locator("#enroll").click();
+    const isEnrollment = (response) => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/v1/customer-club/members";
+    const [firstEnrollment] = await Promise.all([
+      page.waitForResponse(isEnrollment),
+      page.locator("#enroll").click(),
+    ]);
+    assert.equal(firstEnrollment.status(), 200);
+    const firstMember = await firstEnrollment.json();
     await waitFor("عضویت آماده است.");
     assert.deepEqual(enrollments.map(({ mobile, consent }) => ({ mobile, consent })), [
       { mobile: "۰۹۰۰۰۰۰۰۰۰۷", consent: true },
@@ -42,6 +49,17 @@ async function run() {
 
     assert.equal(enrollments[0].policy_version, "sandbox-v1");
     assert.match(enrollments[0].operation_id, /^[0-9a-f-]{36}$/);
+    await page.locator("#mobile").fill("+989000000007");
+    await consent.check();
+    const [duplicateEnrollment] = await Promise.all([
+      page.waitForResponse(isEnrollment),
+      page.locator("#enroll").click(),
+    ]);
+    assert.equal(duplicateEnrollment.status(), 200);
+    assert.equal((await duplicateEnrollment.json()).member_id, firstMember.member_id);
+    await waitFor("عضویت آماده است.");
+    assert.equal(enrollments.length, 2);
+    assert.notEqual(enrollments[0].operation_id, enrollments[1].operation_id);
     await page.locator("#mobile").fill("09000000007");
     await page.locator("#lookup").click();
     await waitFor("عضو پیدا شد.");
@@ -58,8 +76,16 @@ async function run() {
     assert.equal(await page.locator("#history li").count(), 2);
 
     await page.locator("#show-owner").click();
+    const reportButton = page.getByRole("button", { name: "دریافت گزارش" });
+    await page.locator("#owner-token").fill(process.env.BAIOS_TEST_SELLER_KEY);
+    const [sellerReport] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/customer-club/report"),
+      reportButton.click(),
+    ]);
+    assert.equal(sellerReport.status(), 403);
+    await waitFor("گزارش به کلید مالک نیاز دارد.");
     await page.locator("#owner-token").fill(process.env.BAIOS_TEST_OWNER_KEY);
-    await page.getByRole("button", { name: "دریافت گزارش" }).click();
+    await reportButton.click();
     await waitFor("گزارش آماده است.");
     for (const id of ["new-members", "purchases", "visits", "returning-members"]) {
       assert.equal(await page.locator("#" + id).textContent(), "۱", id);

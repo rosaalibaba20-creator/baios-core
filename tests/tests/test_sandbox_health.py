@@ -10,6 +10,8 @@ from bootstrap.container import Container
 from bootstrap.postgres_cli import main as postgres_cli
 from infrastructure.database.postgres import PostgresConnection
 from infrastructure.database.schemas.postgres_schema import initialize_postgres_schema
+from infrastructure.tenancy.customer_club import create_tenant_club_schema
+from infrastructure.tenancy.postgres import create_tenant_schema
 from presentation.http_api import create_app
 
 
@@ -106,7 +108,7 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
     with session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert container.outbox_repository.get_unprocessed() == []
 
 
@@ -155,6 +157,10 @@ def test_cli_readiness_is_read_only_before_and_after_migration(
         ),
         pytest.param("DROP TABLE baios_insurance_policies", id="missing-insurance-policies"),
         pytest.param("DROP TABLE baios_club_consent_evidence", id="missing-consent-evidence"),
+        pytest.param("DROP TABLE baios_budget_ledger", id="missing-budget-ledger"),
+        pytest.param("ALTER TABLE baios_budget_ledger DROP CONSTRAINT baios_budget_ledger_tenant_id_scope_idempotency_key_key", id="missing-budget-idempotency-key"),
+        pytest.param("ALTER TABLE baios_budget_ledger ALTER COLUMN expires_at TYPE timestamp USING expires_at AT TIME ZONE 'UTC'", id="budget-expiry-type"),
+        pytest.param("ALTER TABLE baios_budget_ledger ALTER COLUMN status DROP NOT NULL", id="budget-nullable-status"),
         pytest.param("ALTER TABLE baios_club_consent_evidence DROP COLUMN policy_version", id="missing-consent-policy-version"),
         pytest.param(
             "ALTER TABLE baios_insurance_policies DROP CONSTRAINT baios_insurance_policies_pkey",
@@ -241,7 +247,7 @@ def test_readiness_rejects_incompatible_schema_with_current_ledger(
     with container.database_provider.session.cursor() as cursor:
         cursor.execute(schema_change)
         cursor.execute("SELECT max(version) AS version FROM baios_schema_migrations")
-        assert cursor.fetchone()["version"] == 9
+        assert cursor.fetchone()["version"] == 10
 
     with sandbox_client(container) as client:
         response = client.get("/health/ready")
@@ -315,3 +321,32 @@ def test_worker_cli_preserves_pending_event_when_postgres_is_unavailable(
     assert delivered.is_processed()
     assert delivered.attempt_count == 1
     assert worker.processed_event_repository.exists(pending.message_id)
+
+
+@pytest.mark.postgres
+def test_tenant_club_readiness_requires_opt_in_schema_without_initializing_it(postgres_url):
+    container = Container(postgres_url)
+    session = container.database_provider.session
+    scoped_app = create_app(
+        container, read_token="synthetic-read", write_token="synthetic-write",
+        enable_tenant_club=True,
+    )
+    with sandbox_client(container) as legacy, TestClient(scoped_app) as scoped:
+        assert legacy.get("/health/ready").json() == {"status": "ready"}
+        unavailable = scoped.get("/health/ready")
+        assert unavailable.status_code == 503
+        assert unavailable.json() == {"status": "not_ready"}
+        assert scoped.get("/health/live").status_code == 200
+        with session.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('baios_tenant_resources') AS tenant_resources")
+            assert cursor.fetchone()["tenant_resources"] is None
+        container.unit_of_work.run(lambda: create_tenant_schema(session))
+        assert scoped.get("/health/ready").status_code == 503
+        assert legacy.get("/health/ready").status_code == 200
+        container.unit_of_work.run(lambda: create_tenant_club_schema(session))
+        assert scoped.get("/health/ready").json() == {"status": "ready"}
+        assert legacy.get("/health/ready").status_code == 200
+        with session.cursor() as cursor:
+            cursor.execute("ALTER TABLE baios_tenant_outbox ALTER COLUMN request_id TYPE text")
+        assert scoped.get("/health/ready").status_code == 503
+        assert legacy.get("/health/ready").status_code == 200

@@ -104,6 +104,7 @@ class AIGateway:
         *,
         clock: Callable[[], datetime] | None = None,
         audit_sink: Callable[[AIGatewayAuditEvent], None] | None = None,
+        model_call_guard: Callable[[UUID | None, UUID, int, int], str | None] | None = None,
         max_audit_records: int = 256,
     ) -> None:
         if type(max_audit_records) is not int or max_audit_records <= 0:
@@ -112,6 +113,7 @@ class AIGateway:
         self._provider = provider
         self._clock = clock if clock is not None else (lambda: datetime.now(UTC))
         self._audit_sink = audit_sink
+        self._model_call_guard = model_call_guard
         self._lock = Lock()
         self._call_timestamps: deque[datetime] = deque()
         self._audit_events: deque[AIGatewayAuditEvent] = deque(maxlen=max_audit_records)
@@ -218,7 +220,7 @@ class AIGateway:
         if self._provider is None:
             return "rule_based", "provider_unconfigured", None, None, fallback_text
 
-        rejection_reason = self._acquire_provider_slot()
+        rejection_reason = self._acquire_provider_slot(request)
         if rejection_reason is not None:
             return "rule_based", rejection_reason, None, None, fallback_text
 
@@ -275,7 +277,7 @@ class AIGateway:
             return "open"
         return "half_open"
 
-    def _acquire_provider_slot(self) -> str | None:
+    def _acquire_provider_slot(self, request: AIRequest[T]) -> str | None:
         with self._lock:
             now = self._clock()
             state = self._current_circuit_state_locked(now)
@@ -285,6 +287,21 @@ class AIGateway:
                 return "circuit_open"
             if not self._consume_budget_locked(now):
                 return "budget_exhausted"
+            # Keep the existing process-local cap as a conservative second
+            # limit. Admit the half-open probe only after the durable guard
+            # has committed its slot, preventing races on the probe flag.
+            if self._model_call_guard is not None:
+                try:
+                    reason = self._model_call_guard(
+                        request.tenant_id, request.request_id,
+                        self.policy.max_calls_per_window, self.policy.window_seconds,
+                    )
+                    if reason is not None:
+                        if reason in ("budget_exhausted", "budget_tenant_required", "budget_unavailable"):
+                            return reason
+                        return "budget_unavailable"
+                except Exception:
+                    return "budget_unavailable"
             if state == "half_open":
                 self._half_open_probe_in_flight = True
             return None

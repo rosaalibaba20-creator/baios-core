@@ -223,7 +223,7 @@ def test_mission_engine_coexists_with_m85_memory_outbox_envelope_and_ai_gateway(
 
     with session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 10))
+        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 11))
 
     now = datetime(2026, 12, 7, 15, 15, tzinfo=UTC)
     tick = {"seconds": 0}

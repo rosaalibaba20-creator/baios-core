@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۱۸ دسامبر ۲۰۲۶، نامزد L4 باشگاه مشتریان
+
+- نتیجهٔ ثبت‌شدهٔ مأموریت از خطای تحویل Outbox جدا شد؛ رگرسیون حافظه و PostgreSQL افزوده شد.
+- آمادگی scoped، ستون و نوع ضروری را بدون خواندن داده می‌سنجد؛ پیشنهاد مالک با tenant سروری و ورودی تجمیعی اضافه شد.
+- Chromium ثبت تکراری، رد فروشنده و ثبات گزارش پس از restart API را بررسی می‌کند. نتایج و محدودیت‌ها: [گزارش L4](L4_ACCEPTANCE_REPORT_FA.md). پایلوت، ادغام و مدل واقعی انجام نشدند.
+
 ## ۷ دسامبر ۲۰۲۶، اجراکنندهٔ حاکمیتی، زمان‌بند و پیوند بودجهٔ AI (`AG-BAIOS-006`)
 
 - پس از ادغام `PR #170` در `main` (`1f697a9699006d6ee6494adeebfba799e917f202`، [CI Run `47889619959`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/47889619959))، شاخهٔ جدید `antigravity/mission-ag-baios-006` ایجاد شد.
@@ -391,3 +397,11 @@
 - اجرای محلی ۲۱۸ تست موفق روی PostgreSQL 16.2 و ۱۳۲ تست موفق در مجموعهٔ حافظه‌ای داشت. ادغام آزمون بازیابی، با وجود ثبت موفق هر دو job شاخه، در بازبینی خودکار متوقف شد. اصلاح Readiness روی main با ۱۳۲ تست حافظه‌ای و ۸۶ تست PostgreSQL 16 موفق تأیید شد. [PR #73](https://github.com/rosaalibaba20-creator/baios-core/pull/73) · [CI روی main](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820780809) · [`4fff920`](https://github.com/rosaalibaba20-creator/baios-core/commit/4fff9200e66f0f8c51119f797ff6fc1051ad8643) نتیجهٔ بازبینی و ادغام نهایی PR بازیابی در بالای همین دفتر ثبت شد. [PR #72](https://github.com/rosaalibaba20-creator/baios-core/pull/72) · [CI شاخهٔ PR](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/44820065623) · [`8aa9f84`](https://github.com/rosaalibaba20-creator/baios-core/commit/8aa9f84c0dbdb29b97f51168aa1b9a26b6e2db70)
 
 برای هر اقدام بعدی نتیجهٔ آزمون، شناسهٔ PR و کامیت، معیار پذیرش، وضعیت CI و اولین کار باقی‌مانده را ثبت کنید.
+
+## 2026-12-18 — BAIOS-INFRA-STABILIZATION-001، مرحله ۱ (نامزد مستقل)
+
+دو شکست PR175 در تست ساعت بیمه و فهرست migration اصلاح شدند؛ رفتار دامنه بدون تغییر. اجرای محلی روی PostgreSQL 16.2 ایزوله: 245 پاس، حافظه: 403 پاس، بدون شکست/skip. شواهد و محدودیت Chromium در [گزارش تثبیت](STABILIZATION_PR175_FA.md). **در main ادغام نشده**؛ گام بعد آزمون دفتر بودجه پایدار و CI دقیق head است.
+
+## 2026-12-18 — BAIOS-INFRA-STABILIZATION-001، مرحله ۲ (نامزد مستقل)
+
+دفتر بودجهٔ شمارش اجرای مأموریت و تلاش فراخوانی مدل در scope جداگانه تست و تقویت شد؛ clock DB، تراکنش مستقل fail-closed، بررسی readiness و سیم‌کشی CLI. مدل زنده خاموش و هیچ handler تازه یا استقرار تولید فعال نشد. [گزارش آزمون](STABILIZATION_PR175_FA.md) و [چک‌لیست دروازه MVP](MVP_GATE_STABILIZATION_FA.md). این نامزد هنوز main نیست؛ سیاست سقف سراسری و مدل/هزینه واقعی خارج این آزمون است.

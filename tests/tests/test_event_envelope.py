@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 from application.commands.create_contract import CreateContractCommand
+from application.use_cases import insurance_renewals
 from bootstrap.container import Container
 from domains.contracts.events.contract_created import ContractCreated
 from domains.customer_club.events import ClubActivityRecorded, ClubMemberEnrolled
@@ -218,7 +219,17 @@ def test_outbox_processor_propagates_envelope_and_supports_legacy_event_classes(
     )
 
 
-def test_in_memory_use_cases_propagate_correlation_id_to_event_bus():
+def test_in_memory_use_cases_propagate_correlation_id_to_event_bus(monkeypatch):
+    # This envelope test uses a fixed renewal date; freeze the pilot clock
+    # rather than changing the domain eligibility rule as wall time advances.
+    fixed_now = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now.astimezone(tz)
+
+    monkeypatch.setattr(insurance_renewals, "datetime", FixedDateTime)
     container = Container()
     contract_events = []
     club_enrolled = []
@@ -261,6 +272,7 @@ def test_in_memory_use_cases_propagate_correlation_id_to_event_bus():
     assert club_activities[0].correlation_id == str(req_activity)
     assert len(renewals) == 1
     assert renewals[0].correlation_id == str(req_renewal)
+    assert renewals[0].occurred_at == fixed_now
 
 
 @pytest.mark.postgres
@@ -344,7 +356,7 @@ def test_postgres_legacy_outbox_defaults_and_opt_in_envelope_sidecar_roundtrip(p
     assert replayed_explicit.correlation_id == "corr-pg-root"
     assert replayed_explicit.causation_id == legacy_msg.message_id
 
-    # Core migrations remain unchanged at M85 Migration 9 (1..9).
+    # Core migrations include the budget ledger at Migration 10 (1..10).
     with restarted.database_provider.session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        assert [row["version"] for row in cursor] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

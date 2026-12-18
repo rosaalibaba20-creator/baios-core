@@ -64,7 +64,19 @@ class Container:
         )
         self.create_contract_handler = CreateContractHandler(self.create_contract_use_case)
         self.get_contract_use_case = GetContractUseCase(self.contract_repository)
-        self.ai_gateway = ai_gateway if ai_gateway is not None else AIGateway()
+        if ai_gateway is not None:
+            # Custom gateways preserve their explicit caller-supplied policy.
+            self.ai_gateway = ai_gateway
+        elif uses_postgres:
+            from application.ai_call_budget import DurableAICallGuard
+            from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+            from infrastructure.database.postgres import PostgresSession
+
+            ledger = PostgresBudgetLedger(PostgresSession(self.database_provider.connection))
+            # Default policy remains live_model_enabled=False; no model is wired.
+            self.ai_gateway = AIGateway(model_call_guard=DurableAICallGuard(ledger))
+        else:
+            self.ai_gateway = AIGateway()
 
     def get_event_bus(self):
         return self.bus

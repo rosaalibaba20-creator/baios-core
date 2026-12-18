@@ -26,10 +26,12 @@ class PostgresConnection:
             cursor.execute("SET LOCAL statement_timeout = '2s'")
             yield cursor
 
-    def is_ready(self) -> bool:
+    def is_ready(self, *, additional_schema_check=None) -> bool:
         try:
             with self.probe_cursor() as cursor:
-                return postgres_schema_is_ready(cursor)
+                if not postgres_schema_is_ready(cursor):
+                    return False
+                return additional_schema_check is None or additional_schema_check(cursor)
         except Error:
             return False
 

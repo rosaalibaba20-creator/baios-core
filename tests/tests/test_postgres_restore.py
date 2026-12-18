@@ -181,7 +181,7 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     assert json.loads(capsys.readouterr().out) == {"status": "ready"}
 
     baseline = migration_history(source)
-    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [row["version"] for row in baseline] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert migration_history(restored) == baseline
     migrate(restored)
     assert migration_history(restored) == baseline
@@ -840,7 +840,7 @@ def test_mission_engine_and_outbox_survive_logical_restore(backup_databases, tmp
 
     with target_session.cursor() as cursor:
         cursor.execute("SELECT version FROM baios_schema_migrations ORDER BY version")
-        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 10))
+        assert [row["version"] for row in cursor.fetchall()] == list(range(1, 11))
 
     current["now"] = base_time + timedelta(seconds=120)
     target_outbox = PostgresOutboxRepository(
@@ -1074,3 +1074,27 @@ def test_mission_schedule_and_runner_survive_logical_restore(backup_databases, t
         assert loaded.status is MissionStatus.SUCCEEDED
     assert len(delivered) == 8
     assert all(ev.version == 1 for ev in delivered)
+
+
+def test_budget_ledger_survives_logical_restore_without_resetting_cap(backup_databases, tmp_path):
+    from application.budget_ledger import MISSION_EXECUTION_SCOPE, STATUS_COMMITTED
+    from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    tenant = uuid4()
+    ledger = PostgresBudgetLedger(source.database_provider.session)
+    options = dict(tenant_id=tenant, scope=MISSION_EXECUTION_SCOPE, limit=1, window_seconds=3600)
+    initial = ledger.reserve(idempotency_key="consumed", **options)
+    assert initial is not None
+    assert ledger.commit(tenant_id=tenant, scope=MISSION_EXECUTION_SCOPE, idempotency_key="consumed")
+    restore_database(source_url, target_url, tmp_path / "budget-ledger.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready()
+    restored_ledger = PostgresBudgetLedger(target.database_provider.session)
+    restored = restored_ledger.reserve(idempotency_key="consumed", **options)
+    assert restored.ledger_id == initial.ledger_id and restored.status == STATUS_COMMITTED
+    assert restored.reserved_at == initial.reserved_at and restored.expires_at == initial.expires_at
+    assert restored_ledger.reserve(idempotency_key="must-not-reset", **options) is None
+    assert migration_history(target) == migration_history(source)

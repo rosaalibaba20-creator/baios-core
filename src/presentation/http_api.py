@@ -28,6 +28,7 @@ from core.ai_gateway import AIRequest, CircuitState
 from domains.contracts.entities.contract import ContractValidationError
 from domains.insurance.policy import Policy, RenewalNotEligible
 from infrastructure.security.access_audit_repository import AccessDecision
+from infrastructure.tenancy.customer_club import tenant_club_schema_is_ready
 from presentation.customer_club_api import (
     ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH, WITHDRAW_PATH,
     attach_ai_provenance_headers, register_customer_club_routes,
@@ -200,7 +201,9 @@ def create_app(
 
     @app.get("/health/ready")
     def readiness() -> JSONResponse:
-        ready = container.database_provider.is_ready()
+        ready = container.database_provider.is_ready(
+            additional_schema_check=tenant_club_schema_is_ready if enable_tenant_club else None,
+        )
         return JSONResponse(
             status_code=200 if ready else 503,
             content={"status": "ready" if ready else "not_ready"},

@@ -72,6 +72,40 @@ _SCHEMA = (
 )
 
 
+def tenant_club_schema_is_ready(cursor) -> bool:
+    """Resolve required scoped relations without reading business rows."""
+    cursor.execute(
+        """
+        SELECT r.tenant_id, r.resource_id, r.payload,
+               o.tenant_id, o.message_id, o.resource_id, o.event_type,
+               o.request_id, o.payload, o.created_at,
+               a.tenant_id, a.request_id, a.actor_id, a.action,
+               m.tenant_id, m.member_id, m.mobile, m.first_name, m.joined_at,
+               act.tenant_id, act.activity_id, act.member_id, act.kind, act.recorded_at,
+               c.tenant_id, c.operation_id, c.member_id, c.actor_id, c.request_id,
+               c.purpose, c.policy_version, c.decision, c.sequence, c.recorded_at
+          FROM baios_tenant_resources AS r
+          CROSS JOIN baios_tenant_outbox AS o
+          CROSS JOIN baios_tenant_audit AS a
+          CROSS JOIN baios_tenant_club_members AS m
+          CROSS JOIN baios_tenant_club_activities AS act
+          CROSS JOIN baios_tenant_club_consent AS c
+         LIMIT 0
+        """
+    )
+    # PostgreSQL wire type OIDs for built-in types, in projection order.
+    types = {"uuid": 2950, "jsonb": 3802, "text": 25, "timestamptz": 1184, "bigint": 20}
+    expected = (
+        "uuid", "uuid", "jsonb",  # resources
+        "uuid", "uuid", "uuid", "text", "uuid", "jsonb", "timestamptz",  # outbox
+        "uuid", "uuid", "uuid", "text",  # audit
+        "uuid", "uuid", "text", "text", "timestamptz",  # members
+        "uuid", "uuid", "uuid", "text", "timestamptz",  # activities
+        "uuid", "uuid", "uuid", "uuid", "uuid", "text", "text", "text", "bigint", "timestamptz",  # consent
+    )
+    return tuple(column.type_code for column in cursor.description) == tuple(types[k] for k in expected)
+
+
 def create_tenant_club_schema(session):
     if not session.is_active():
         raise RuntimeError("Tenant Club migrations require an active transaction")
