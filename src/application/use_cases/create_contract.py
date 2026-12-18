@@ -2,7 +2,7 @@ from datetime import date
 from uuid import uuid4
 
 from application.commands.create_contract import CreateContractCommand
-from domains.contracts.entities.contract import Contract
+from domains.contracts.entities.contract import Contract, ContractValidationError
 from domains.contracts.events.contract_created import ContractCreated
 from infrastructure.database.unit_of_work import UnitOfWork
 from infrastructure.outbox.outbox_message import OutboxMessage
@@ -26,6 +26,11 @@ class CreateContractUseCase:
         self.process_outbox_message = process_outbox_message
 
     def execute(self, command: CreateContractCommand):
+        for field in ("contract_id", "customer_id"):
+            value = getattr(command, field)
+            if not isinstance(value, str) or not value.strip():
+                raise ContractValidationError(f"{field} must contain non-whitespace text.")
+
         candidate = Contract(
             title=command.title,
             start_date=command.start_date,
