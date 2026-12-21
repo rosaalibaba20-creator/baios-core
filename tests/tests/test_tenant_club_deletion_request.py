@@ -91,8 +91,10 @@ def test_request_recorded_pending_without_deleting_anything():
     assert status == DELETION_REQUEST_PENDING == "pending_owner_policy"
     joined = "\n".join(club.statements).upper()
     assert "INSERT INTO BAIOS_TENANT_CLUB_DELETION_REQUESTS" in joined
-    assert "DELETE" not in joined
-    assert "UPDATE" not in joined
+    # The member-row lock legitimately uses FOR UPDATE; what must never
+    # appear is a data-changing DELETE or UPDATE statement.
+    assert "DELETE FROM" not in joined
+    assert "UPDATE BAIOS" not in joined
 
 
 def test_request_unknown_or_foreign_member_is_not_found():
