@@ -7,37 +7,48 @@ from uuid import UUID
 
 from psycopg import Error, OperationalError
 
+from application.use_cases.club_follow_up_mission import (
+    CLUB_FOLLOW_UP_MISSION_KEY_PREFIX,
+    make_club_follow_up_handler,
+)
+from application.use_cases.customer_club import CustomerClub
 from application.use_cases.mission_engine import MissionEngineService
 from application.use_cases.mission_runner import GovernedMissionRunner, MissionHandler
 from bootstrap.container import Container
 from domains.missions.schedule import MissionExecutionBudget
 from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
 from infrastructure.database.postgres import PostgresSession
+from infrastructure.tenancy.customer_club import PostgresTenantClubRepository, TenantClubOutbox
 from infrastructure.tenancy.mission_store import PostgresTenantMissionRepository
 from shared.tenant_context import TenantContext
 
 
-def build_mission_handlers() -> dict[str, MissionHandler]:
+def build_mission_handlers(club_factory) -> dict[str, MissionHandler]:
     """Return the production mission-handler registry for the CLI runner.
 
     This is the single registration seam for executable mission handlers,
     keyed by exact mission key or mission-key prefix (see
     ``GovernedMissionRunner._resolve_handler``).
 
-    It is intentionally empty today: the system defines no production
-    mission types (``mission_key`` is a free-form validated string and a
-    ``Mission`` carries no execution payload), and no existing domain use
-    case can run from a mission alone without inventing a key/payload
-    convention and tenant semantics. Registering a placeholder that marks
-    missions succeeded without doing the work would be worse than none.
+    One production mission type is registered: the read-only club
+    follow-up recommendation (``CLUB-FOLLOW-UP-YYYYMMDD-YYYYMMDD``,
+    see ``application.use_cases.club_follow_up_mission``). It runs the
+    existing deterministic rule over tenant-scoped aggregate counts,
+    requires an independent human approval, makes no AI Gateway call,
+    sends nothing and writes no customer data; its only output is the
+    mission checkpoint, which requires owner action. ``club_factory``
+    must build a ``CustomerClub`` scoped to the runner tenant context;
+    it is required so the registry can never silently fall back to an
+    unscoped club.
 
-    Until a real handler is registered here, ``run-once`` still recovers
-    expired leases and flushes the outbox, but reports approved waiting
-    work explicitly as ``status="no_handler"`` /
-    ``error_code="no_handler_registered"`` and exits non-zero, instead of
-    reporting a misleading ``idle``.
+    Approved work whose key resolves to no handler is still reported
+    explicitly as ``status="no_handler"`` /
+    ``error_code="no_handler_registered"`` and exits non-zero, instead
+    of reporting a misleading ``idle``.
     """
-    return {}
+    return {
+        CLUB_FOLLOW_UP_MISSION_KEY_PREFIX: make_club_follow_up_handler(club_factory)
+    }
 
 
 def _serialize_report(report) -> dict[str, object]:
@@ -85,7 +96,20 @@ def main(argv: list[str] | None = None) -> int:
         context = TenantContext(args.tenant_id, args.actor_id)
         repo = PostgresTenantMissionRepository(container.database_provider.session, context)
         service = MissionEngineService(repo, container.unit_of_work, container.outbox_repository)
-        handlers = build_mission_handlers()
+
+        def club_factory(tenant_context: TenantContext) -> CustomerClub:
+            # Same tenant-scoped wiring as the tenant-club API routes;
+            # never the container's unscoped single-shop club.
+            repository = PostgresTenantClubRepository(
+                container.database_provider.session, tenant_context
+            )
+            return CustomerClub(
+                repository,
+                container.unit_of_work,
+                TenantClubOutbox(repository.scope, tenant_context.tenant_id),
+            )
+
+        handlers = build_mission_handlers(club_factory)
         if args.command == "status":
             missions = service.list_missions(context, actor_kind="user", role="reader")
             # Surface the handler gap in status too: how much approved work

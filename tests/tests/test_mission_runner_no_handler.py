@@ -141,6 +141,10 @@ def test_invalid_handler_registry_entries_fail_fast():
 
 
 def test_cli_registry_is_the_single_explicit_seam():
-    # No production mission handler exists yet; the registry must say so
-    # explicitly instead of the CLI passing a bare ``handlers={}`` literal.
-    assert mission_runner_cli.build_mission_handlers() == {}
+    # Exactly one production mission type is registered (the read-only
+    # club follow-up recommendation); the registry must say so explicitly
+    # instead of the CLI passing a bare ``handlers={}`` literal, and it
+    # requires the tenant-scoped club factory.
+    handlers = mission_runner_cli.build_mission_handlers(lambda context: None)
+    assert list(handlers) == ["CLUB-FOLLOW-UP"]
+    assert callable(handlers["CLUB-FOLLOW-UP"])
