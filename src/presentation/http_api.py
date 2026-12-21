@@ -40,7 +40,16 @@ from presentation.sandbox_identity import (
     configured_identities,
     credential_digest,
 )
-from presentation.tenant_club_api import TENANT_CLUB_ROUTES, register_tenant_club_routes
+from presentation.tenant_club_api import (
+    ACTIVITIES as TENANT_CLUB_ACTIVITIES_PATH,
+    LOOKUP as TENANT_CLUB_LOOKUP_PATH,
+    MEMBERS as TENANT_CLUB_MEMBERS_PATH,
+    RECOMMENDATION as TENANT_CLUB_RECOMMENDATION_PATH,
+    REPORT as TENANT_CLUB_REPORT_PATH,
+    TENANT_CLUB_ROUTES,
+    WITHDRAW as TENANT_CLUB_WITHDRAW_PATH,
+    register_tenant_club_routes,
+)
 from shared.result import Failure
 
 
@@ -71,6 +80,12 @@ _ROUTE_ACTIONS = {
     ("/v1/outcomes/experiments/{exp}/lock","POST"): "outcome_lock",
     ("/v1/outcomes/actions/{action}/simulate","POST"): "outcome_simulate",
     ("/v1/outcomes/experiments/{exp}","GET"): "outcome_evaluate",
+    TENANT_CLUB_MEMBERS_PATH: "tenant_club_enroll",
+    TENANT_CLUB_LOOKUP_PATH: "tenant_club_lookup",
+    TENANT_CLUB_ACTIVITIES_PATH: "tenant_club_record_activity",
+    TENANT_CLUB_WITHDRAW_PATH: "tenant_club_consent_withdraw",
+    TENANT_CLUB_REPORT_PATH: "tenant_club_report",
+    TENANT_CLUB_RECOMMENDATION_PATH: "tenant_club_recommendation",
 }
 _POLICY_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 
@@ -546,7 +561,10 @@ def create_app(
         from presentation.outcome_api import register_outcome_routes
         register_outcome_routes(app, container, identities, outcome_tenant, authenticate, record_access)
     if enable_tenant_club:
-        register_tenant_club_routes(app, container, authenticate)
+        # record_access wires scoped decisions into the operator access
+        # audit so the middleware records the final HTTP outcome for them,
+        # exactly as it already does for the IN-05 outcome routes.
+        register_tenant_club_routes(app, container, authenticate, record_access)
     return app
 
 

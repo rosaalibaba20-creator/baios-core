@@ -49,6 +49,10 @@ def _serialize_report(report) -> dict[str, object]:
     data["unhandled_mission_ids"] = [
         str(item) for item in getattr(report, "unhandled_mission_ids", ())
     ]
+    # asdict leaves the UUID raw; serialize it (None when no reservation was
+    # attempted) so run-once JSON stays encodable and traceable.
+    execution_id = getattr(report, "execution_id", None)
+    data["execution_id"] = str(execution_id) if execution_id is not None else None
     return data
 
 
