@@ -17,15 +17,15 @@ import pytest
 
 
 @contextmanager
-def _running_customer_club_api(env):
+def _running_customer_club_api(env, app="presentation.http_api:create_app", cwd=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
         server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "presentation.http_api:create_app",
+            [sys.executable, "-m", "uvicorn", app,
              "--factory", "--no-access-log", "--fd", str(listener.fileno())],
-            env=env, pass_fds=(listener.fileno(),),
+            env=env, pass_fds=(listener.fileno(),), cwd=cwd,
         )
     origin = f"http://127.0.0.1:{port}"
     try:
@@ -94,3 +94,47 @@ def _owner_report(origin, owner_key, period):
     with urlopen(request, timeout=5) as response:
         assert response.status == 200
         return json.load(response)
+
+
+@pytest.mark.postgres
+def test_tenant_club_in_browser(postgres_url):
+    # Scoped counterpart: seller/owner keys bound to one synthetic shop,
+    # served by the tenant-club opt-in exactly as staging enables it.
+    from uuid import uuid4
+
+    from bootstrap.container import Container
+    from infrastructure.tenancy.customer_club import create_tenant_club_schema
+    from infrastructure.tenancy.postgres import create_tenant_schema
+
+    container = Container(postgres_url)
+    session = container.database_provider.session
+    container.unit_of_work.run(lambda: create_tenant_schema(session))
+    container.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    tenant = str(uuid4())
+    seller_key, owner_key = token_urlsafe(30), token_urlsafe(30)
+    browser_dir = Path(__file__).resolve().parent
+    env = dict(
+        os.environ,
+        BAIOS_DATABASE_URL=postgres_url,
+        BAIOS_SANDBOX_IDENTITIES=json.dumps([
+            {"id": str(uuid4()), "kind": "user", "role": "writer",
+             "tenant_id": tenant, "token": seller_key},
+            {"id": str(uuid4()), "kind": "user", "role": "owner",
+             "tenant_id": tenant, "token": owner_key},
+        ]),
+        PYTHONPATH=str(browser_dir.parents[1] / "src"),
+    )
+    with _running_customer_club_api(
+        env, app="tenant_club_server:create", cwd=browser_dir,
+    ) as origin:
+        driver = browser_dir / "tenant_club.cjs"
+        subprocess.run(
+            ["node", str(driver)],
+            env=dict(
+                os.environ,
+                BAIOS_TEST_BROWSER_ORIGIN=origin,
+                BAIOS_TEST_SELLER_KEY=seller_key,
+                BAIOS_TEST_OWNER_KEY=owner_key,
+            ),
+            check=True, timeout=60,
+        )

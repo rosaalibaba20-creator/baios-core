@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [tool.setuptools.package-data]
-presentation = ["customer_club_assets/*.html", "customer_club_assets/*.css", "customer_club_assets/*.js"]
+presentation = ["customer_club_assets/*.html", "customer_club_assets/*.css", "customer_club_assets/*.js", "tenant_club_assets/*.html", "tenant_club_assets/*.js"]
 
 [tool.pytest.ini_options]
 pythonpath = [
