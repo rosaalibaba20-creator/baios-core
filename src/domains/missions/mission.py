@@ -282,12 +282,27 @@ class Mission:
             updated_at=utc_now,
         )
 
+    def _require_active_lease(self, *, worker_id: UUID, action: str, utc_now: datetime) -> None:
+        """Fail closed unless ``worker_id`` holds a lease that is still live.
+
+        Ownership alone is not enough: once ``lease_expires_at`` passes, the
+        mission may already have been recovered and re-claimed by another
+        worker, so a stale worker must not complete, fail, or requeue it.
+        The expiry instant itself counts as expired, matching
+        :meth:`recover_stale_lease`.
+        """
+        if self.lease_owner != worker_id:
+            raise PermissionError(f"Active lease owner required to {action} mission")
+        if self.lease_expires_at is None or self.lease_expires_at <= utc_now:
+            raise PermissionError(
+                f"Mission lease has expired; recover the stale lease before trying to {action} it"
+            )
+
     def complete(self, *, worker_id: UUID, checkpoint_ref: str, now: datetime) -> "Mission":
         if self.status is not MissionStatus.RUNNING:
             raise ValueError("Only running missions can be completed")
-        if self.lease_owner != worker_id:
-            raise PermissionError("Active lease owner required to complete mission")
         utc_now = require_utc_datetime(now)
+        self._require_active_lease(worker_id=worker_id, action="complete", utc_now=utc_now)
         safe_ref = validate_safe_text(checkpoint_ref, field_name="checkpoint_ref", max_length=160)
         target = transition_mission_status(self.status, MissionStatus.SUCCEEDED)
         return replace(
@@ -311,9 +326,10 @@ class Mission:
         if self.status is not MissionStatus.RUNNING:
             raise ValueError("Only running missions can fail or requeue")
         require_nonzero_uuid(actor_id, field_name="actor_id")
-        if self.lease_owner != actor_id:
-            raise PermissionError("Active lease owner required to fail or requeue mission")
         utc_now = require_utc_datetime(now)
+        self._require_active_lease(
+            worker_id=actor_id, action="fail or requeue", utc_now=utc_now
+        )
         validate_safe_text(reason, field_name="reason", max_length=200)
         can_retry = allow_requeue and self.attempt_count < self.max_attempts
         target = MissionStatus.APPROVED if can_retry else MissionStatus.FAILED
