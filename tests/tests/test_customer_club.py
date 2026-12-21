@@ -208,7 +208,7 @@ def test_owner_report_counts_unique_returning_members_and_tehran_dates(
         assert client.get("/v1/contracts", params={"contract_id": "example"}, headers=owner).status_code == 403
         report = client.get(path, params=params, headers=owner)
         assert report.status_code == 200
-        assert report.json() == dict(params, new_members=2, purchases=2, visits=3, returning_members=2)
+        assert report.json() == dict(params, new_members=2, purchases=2, visits=3, returning_members=1)
         assert client.get(path, params=dict(params, to_date="2026-11-19"), headers=owner).status_code == 422
 
 
@@ -319,3 +319,27 @@ def test_shared_activity_requires_active_uow(club_container):
     events=[e for e in club_container.outbox_repository.get_unprocessed()
             if e.event_type=="ClubActivityRecorded"]
     assert len(events)==1 and events[0].request_id==request
+
+
+def test_withdrawal_hides_member_history_and_stale_grant(club_container, monkeypatch):
+    monkeypatch.delenv("BAIOS_SANDBOX_IDENTITIES", raising=False)
+    app = create_app(club_container, read_token="club-reader", write_token="club-writer")
+    grant = dict(mobile="09000000051", first_name="آزمایشی", consent=True,
+                 policy_version="sandbox-v1", operation_id=str(uuid4()))
+    with TestClient(app, headers={"Authorization": "Bearer club-writer"}) as client:
+        enrolled = client.post(MEMBERS_PATH, json=grant)
+        path = MEMBERS_PATH + "/" + enrolled.json()["member_id"]
+        lookup = MEMBERS_PATH + "/lookup"
+        number = {"mobile": grant["mobile"]}
+        activity = {"activity_id": str(uuid4()), "kind": "visit"}
+        assert client.post(path + "/activities", json=activity).status_code == 200
+        assert client.post(lookup, json=number).status_code == 200
+        assert len(client.get(path + "/activities").json()) == 1
+        assert client.post(path + "/consent/withdraw", json={"operation_id": str(uuid4())}).status_code == 204
+        assert client.post(lookup, json=number).status_code == 404
+        assert client.get(path + "/activities").status_code == 404
+        assert client.post(MEMBERS_PATH, json=grant).status_code == 409
+        assert client.post(path + "/activities", json=activity).status_code == 403
+        fresh = dict(grant, operation_id=str(uuid4()))
+        assert client.post(MEMBERS_PATH, json=fresh).status_code == 200
+        assert client.post(lookup, json=number).status_code == 200

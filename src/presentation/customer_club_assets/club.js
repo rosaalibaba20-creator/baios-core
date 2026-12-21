@@ -158,9 +158,10 @@ element("withdraw-consent").addEventListener("click", () => sellerAction(async (
   await request(`members/${member.member_id}/consent/withdraw`, sellerToken(), {
     method: "POST", body: JSON.stringify({operation_id: withdrawalOperation}),
   });
-  withdrawalOperation = null;
-  activityRequest = null;
-  element("consent").checked = false;
+  resetSellerContext();
+  element("first-name").value = "";
+  element("mobile").value = "";
+  element("member-name").textContent = "";
   return "رضایت لغو شد.";
 }));
 element("lookup").addEventListener("click", () => findMember(false));

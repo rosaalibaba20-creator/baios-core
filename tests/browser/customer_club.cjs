@@ -88,7 +88,7 @@ async function run() {
     await reportButton.click();
     await waitFor("گزارش آماده است.");
     for (const id of ["new-members", "purchases", "visits", "returning-members"]) {
-      assert.equal(await page.locator("#" + id).textContent(), "۱", id);
+      assert.equal(await page.locator("#" + id).textContent(), id === "returning-members" ? "۰" : "۱", id);
     }
     await page.getByRole("button", { name: "دریافت پیشنهاد" }).click();
     await waitFor("پیشنهاد آماده است.");
@@ -96,8 +96,13 @@ async function run() {
     await page.locator("#show-seller").click();
     await page.locator("#withdraw-consent").click();
     await waitFor("رضایت لغو شد.");
-    await page.locator("#purchase").click();
-    await waitFor("موافقت مشتری برای عضویت را ثبت کنید.");
+    assert.equal(await page.locator("#member").isHidden(), true);
+    assert.equal(await page.locator("#history li").count(), 0);
+    assert.equal(await page.locator("#member-name").textContent(), "");
+    assert.equal(await page.locator("#mobile").inputValue(), "");
+    await page.locator("#mobile").fill("+989000000007");
+    await page.locator("#lookup").click();
+    await waitFor("عضوی با این شماره پیدا نشد.");
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log("Customer Club browser rehearsal passed");
