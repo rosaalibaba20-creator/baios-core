@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 from application.use_cases.customer_club import MemberNotFound, MembershipConsentRequired
 
 POLICY_VERSION = "sandbox-v1"
+DELETION_REQUEST_PENDING = "pending_owner_policy"
 
 class ConsentConflict(ValueError):
     pass
@@ -65,6 +66,41 @@ class TenantConsent:
             self._lock(member_id)
             self._append(member_id,operation_id,"withdrawn",actor_id,request_id)
         self.club.unit_of_work.run(run)
+
+    def request_deletion(self, member_id, operation_id, actor_id, request_id):
+        """Record a member deletion request; never execute the deletion.
+
+        Intake only: the request is stored tenant-scoped and idempotently
+        with status ``pending_owner_policy``. Member rows, activities and
+        consent history are left untouched, and consent is neither granted
+        nor withdrawn by this call, so a request can be recorded before or
+        after withdrawal. Retention period, anonymization versus hard
+        deletion, and audit/outbox handling stay owner-policy decisions;
+        nothing here decides or performs them.
+        """
+        if operation_id.int == 0:
+            raise ConsentConflict("Invalid operation")
+        def run():
+            self._lock(member_id)
+            with self.repo.session.cursor() as cur:
+                cur.execute("""INSERT INTO baios_tenant_club_deletion_requests
+                    (tenant_id,operation_id,member_id,actor_id,request_id,status)
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (tenant_id,operation_id) DO NOTHING""",
+                    (self.repo.tenant_id,operation_id,member_id,actor_id,request_id,
+                     DELETION_REQUEST_PENDING))
+                if cur.rowcount:
+                    return DELETION_REQUEST_PENDING
+                cur.execute("""SELECT member_id,actor_id,status
+                    FROM baios_tenant_club_deletion_requests
+                    WHERE tenant_id=%s AND operation_id=%s""",
+                    (self.repo.tenant_id,operation_id))
+                row=cur.fetchone()
+            if not row or (row["member_id"],row["actor_id"],row["status"]) != (
+                    member_id,actor_id,DELETION_REQUEST_PENDING):
+                raise ConsentConflict("Operation conflict")
+            return DELETION_REQUEST_PENDING
+        return self.club.unit_of_work.run(run)
 
     def activity(self, member_id, activity_id, kind, request_id):
         def run():

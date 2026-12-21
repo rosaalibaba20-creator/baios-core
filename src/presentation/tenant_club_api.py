@@ -25,9 +25,10 @@ MEMBERS = PREFIX + "/members"
 LOOKUP = MEMBERS + "/lookup"
 ACTIVITIES = MEMBERS + "/{member_id}/activities"
 WITHDRAW = MEMBERS + "/{member_id}/consent/withdraw"
+DELETION_REQUEST = MEMBERS + "/{member_id}/deletion-request"
 REPORT = PREFIX + "/report"
 RECOMMENDATION = PREFIX + "/recommendation"
-TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW, RECOMMENDATION))
+TENANT_CLUB_ROUTES = frozenset((MEMBERS, LOOKUP, ACTIVITIES, REPORT, WITHDRAW, DELETION_REQUEST, RECOMMENDATION))
 
 
 class TenantEnrollRequest(EnrollMemberRequest):
@@ -37,6 +38,9 @@ class TenantEnrollRequest(EnrollMemberRequest):
 class WithdrawRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: UUID
+
+class DeletionRequestResponse(BaseModel):
+    status: str
 
 def register_tenant_club_routes(app, container, authenticate, record_access=None):
     # ``record_access`` is the operator access-audit recorder from the HTTP
@@ -101,6 +105,28 @@ def register_tenant_club_routes(app, container, authenticate, record_access=None
             raise HTTPException(404, detail="club_member_not_found") from error
         except ConsentConflict as error:
             raise HTTPException(409, detail="consent_operation_conflict") from error
+
+    @app.post(DELETION_REQUEST, status_code=202)
+    def deletion_request(member_id: UUID, body: WithdrawRequest, request: Request,
+                         club=Depends(authorize(
+                             "consent.withdraw",
+                             audit_action="member.deletion_request",
+                         ))) -> DeletionRequestResponse:
+        # Intake only, reusing the existing writer grant that records a
+        # consent withdrawal; no new policy grant is invented and the
+        # owner/reader access boundary is unchanged. Recording a request
+        # deletes nothing and decides no retention policy: execution and
+        # any separate grant stay owner decisions.
+        try:
+            status = TenantConsent(club).request_deletion(
+                member_id, body.operation_id,
+                request.state.consent_actor_id, request.state.request_id,
+            )
+        except MemberNotFound as error:
+            raise HTTPException(404, detail="club_member_not_found") from error
+        except ConsentConflict as error:
+            raise HTTPException(409, detail="consent_operation_conflict") from error
+        return DeletionRequestResponse(status=status)
 
     @app.post(LOOKUP)
     def lookup(body: LookupMemberRequest, club=Depends(authorize("member.lookup"))) -> MemberResponse:
