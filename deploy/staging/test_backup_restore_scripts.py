@@ -1,0 +1,167 @@
+"""Stub-based tests for backup.sh / restore_drill.sh.
+
+No Docker daemon or PostgreSQL is needed: a fake `docker` executable
+records its arguments and emulates pg_dump / psql / pg_restore output.
+The real end-to-end drill still has to run on the approved host; see
+docs/BACKUP_RESTORE_DRILL_FA.md.
+"""
+
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+HERE = Path(__file__).parent
+BACKUP = HERE / "backup.sh"
+RESTORE = HERE / "restore_drill.sh"
+
+STUB = """#!/usr/bin/env bash
+echo "$@" >> "$STUB_LOG"
+args=" $* "
+case "$args" in
+  *" pg_dump "*)
+    if [ "${STUB_FAIL_DUMP:-0}" = "1" ]; then echo "stub dump error" >&2; exit 1; fi
+    printf 'FAKE-CUSTOM-DUMP'
+    ;;
+  *" ps "*)
+    echo "stub-container-id"
+    ;;
+  *" psql "*)
+    case "$args" in
+      *pg_database*) : ;;                       # target does not exist yet
+      *"count(*)"*) echo 3 ;;
+      *"max(version)"*) echo 10 ;;
+      *) : ;;
+    esac
+    ;;
+  *" pg_restore "*)
+    cat >/dev/null
+    ;;
+esac
+exit 0
+"""
+
+
+def make_env(tmp_path, **extra):
+    stub = tmp_path / "docker"
+    stub.write_text(STUB)
+    stub.chmod(0o755)
+    env_file = tmp_path / ".staging.env"
+    env_file.write_text("")
+    compose = tmp_path / "compose.yml"
+    compose.write_text("services: {}\n")
+    env = {
+        **os.environ,
+        "DOCKER_BIN": str(stub),
+        "STUB_LOG": str(tmp_path / "stub.log"),
+        "BAIOS_ENV_FILE": str(env_file),
+        "BAIOS_COMPOSE_FILE": str(compose),
+        "BAIOS_BACKUP_DIR": str(tmp_path / "backups"),
+    }
+    env.pop("BAIOS_STAGING_DB_PASSWORD", None)
+    env.pop("BAIOS_RESTORE_CONFIRM", None)
+    env.update(extra)
+    return env
+
+
+def run(script, env, *args):
+    return subprocess.run(
+        ["bash", str(script), *args],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+
+
+def stub_log(env):
+    path = Path(env["STUB_LOG"])
+    return path.read_text() if path.exists() else ""
+
+
+def test_backup_writes_timestamped_dump_and_rotates(tmp_path):
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="2")
+    backup_dir = Path(env["BAIOS_BACKUP_DIR"])
+    backup_dir.mkdir()
+    for stamp in ("20260101T000000Z", "20260102T000000Z"):
+        old = backup_dir / f"baios_staging-{stamp}.dump"
+        old.write_bytes(b"old")
+        Path(str(old) + ".sha256").write_text("x")
+
+    result = run(BACKUP, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "SUCCESS" in result.stdout
+    dumps = sorted(p.name for p in backup_dir.glob("*.dump"))
+    assert len(dumps) == 2                       # newest 2 retained
+    assert "baios_staging-20260101T000000Z.dump" not in dumps
+    newest = backup_dir / dumps[-1]
+    assert newest.read_bytes() == b"FAKE-CUSTOM-DUMP"
+    assert stat.S_IMODE(newest.stat().st_mode) == 0o600
+    assert Path(str(newest) + ".sha256").exists()
+    assert "pg_dump" in stub_log(env)
+    assert "--format=custom" in stub_log(env)
+
+
+def test_backup_failure_keeps_no_partial_dump(tmp_path):
+    env = make_env(tmp_path, STUB_FAIL_DUMP="1")
+    result = run(BACKUP, env)
+    assert result.returncode != 0
+    assert "FAIL" in result.stderr
+    backup_dir = Path(env["BAIOS_BACKUP_DIR"])
+    assert list(backup_dir.glob("*.dump")) == []
+    assert list(backup_dir.glob("*.partial")) == []
+
+
+def test_backup_dry_run_calls_no_docker(tmp_path):
+    env = make_env(tmp_path)
+    result = run(BACKUP, env, "--dry-run")
+    assert result.returncode == 0
+    assert "DRY-RUN" in result.stdout
+    assert stub_log(env) == ""
+
+
+def make_dump(tmp_path):
+    dump = tmp_path / "baios_staging-20260101T000000Z.dump"
+    dump.write_bytes(b"FAKE-CUSTOM-DUMP")
+    return dump
+
+
+def test_restore_defaults_to_separate_drill_database(tmp_path):
+    env = make_env(tmp_path)
+    result = run(RESTORE, env, str(make_dump(tmp_path)))
+    assert result.returncode == 0, result.stderr
+    assert "SUCCESS" in result.stdout
+    assert "baios_club_members = 3" in result.stdout
+    assert "baios_club_consent_evidence = 3" in result.stdout
+    assert "Observed restore time" in result.stdout
+    log = stub_log(env)
+    assert "pg_restore" in log
+    assert "baios_staging_restore_drill_" in log
+    # pg_restore must not target the live database name exactly.
+    for line in log.splitlines():
+        if "pg_restore" in line:
+            assert "--dbname baios_staging " not in line + " "
+
+
+def test_restore_over_live_database_is_refused_without_both_gates(tmp_path):
+    dump = make_dump(tmp_path)
+    env = make_env(tmp_path)
+    refused = run(RESTORE, env, "--target-db", "baios_staging", str(dump))
+    assert refused.returncode != 0
+    assert "refusing to restore over live database" in refused.stderr
+    assert "pg_restore" not in stub_log(env)
+
+    env_flag_only = make_env(tmp_path)
+    refused2 = run(
+        RESTORE, env_flag_only,
+        "--target-db", "baios_staging",
+        "--i-understand-this-overwrites-live-db", str(dump),
+    )
+    assert refused2.returncode != 0
+    assert "pg_restore" not in stub_log(env_flag_only)
+
+
+def test_restore_rejects_unsafe_target_name(tmp_path):
+    env = make_env(tmp_path)
+    result = run(RESTORE, env, "--target-db", 'x"; DROP DATABASE y; --',
+                 str(make_dump(tmp_path)))
+    assert result.returncode != 0
+    assert stub_log(env) == ""

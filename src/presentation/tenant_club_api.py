@@ -38,11 +38,20 @@ class WithdrawRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: UUID
 
-def register_tenant_club_routes(app, container, authenticate):
+def register_tenant_club_routes(app, container, authenticate, record_access=None):
+    # ``record_access`` is the operator access-audit recorder from the HTTP
+    # entry point (same wiring as the IN-05 outcome routes). Recording the
+    # scoped decision there is what lets the request middleware attach the
+    # final HTTP outcome (status) to the same request_id; without it a
+    # scoped club request has a tenant audit decision but no outcome and is
+    # invisible to ``audit-trace``. It stays optional so existing callers
+    # that register these routes standalone keep their previous behaviour.
     def authorize(action):
         def dependency(request: Request, actor=Depends(authenticate)):
             context = actor.tenant_context
             if context is None:
+                if record_access is not None:
+                    record_access(request, actor, "forbidden")
                 raise HTTPException(403, detail="tenant_access_denied")
             repository = PostgresTenantClubRepository(container.database_provider.session, context)
             try:
@@ -52,7 +61,14 @@ def register_tenant_club_routes(app, container, authenticate):
                 )
             except PermissionError:
                 repository.scope.record_audit(request.state.request_id, action + ":forbidden")
+                if record_access is not None:
+                    record_access(request, actor, "forbidden")
                 raise HTTPException(403, detail="tenant_access_denied") from None
+            # Operator audit first: an allowed decision that cannot be
+            # recorded fails closed (503 audit_unavailable) before any
+            # tenant-scoped evidence or business work is written.
+            if record_access is not None:
+                record_access(request, actor, "allowed")
             repository.scope.record_audit(request.state.request_id, action + ":allowed")
             request.state.consent_actor_id = context.actor_id
             request.state.tenant_club_context = context

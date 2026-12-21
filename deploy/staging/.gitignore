@@ -1,1 +1,4 @@
 .staging.env
+backups/
+*.dump
+*.dump.sha256

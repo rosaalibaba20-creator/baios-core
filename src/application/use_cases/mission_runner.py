@@ -51,6 +51,14 @@ class RunnerTickReport:
     # Non-empty means work is waiting that this runner cannot execute; it is
     # reported explicitly instead of being folded into a misleading "idle".
     unhandled_mission_ids: tuple[UUID, ...] = ()
+    # One execution id per tick, minted before the budget reservation and
+    # reused as the reservation's request_id / idempotency-key suffix and as
+    # the request_id (event correlation_id) of claim and complete/fail, so a
+    # budget-ledger row can be traced to the mission transition it paid for
+    # and back. None only when no reservation was attempted (a mission was
+    # already running); on budget_exhausted / budget_unavailable it is the id
+    # the attempted reservation carried.
+    execution_id: UUID | None = None
 
 
 class RunnerExecutionContext:
@@ -191,14 +199,19 @@ class GovernedMissionRunner:
                 outbox_delivered=delivered,
             )
 
+        # Mint the tick's execution id before reserving (reservation still
+        # precedes candidate selection, as before) and thread that one id
+        # through reserve -> claim -> complete/fail / refund / commit.
+        execution_id = uuid4()
         try:
-            budget_key = self._reserve_budget_slot(context, now)
+            budget_key = self._reserve_budget_slot(context, now, execution_id)
         except BudgetLedgerUnavailable:
             return self._build_report(
                 status="budget_unavailable",
                 mission_id=None,
                 recovered_ids=recovered_ids,
                 error_code="budget_ledger_unavailable",
+                execution_id=execution_id,
             )
         if budget_key is None:
             delivered = self._flush_outbox()
@@ -207,6 +220,7 @@ class GovernedMissionRunner:
                 mission_id=None,
                 recovered_ids=recovered_ids,
                 outbox_delivered=delivered,
+                execution_id=execution_id,
             )
 
         candidate, unhandled_ids = self._select_ready_mission(
@@ -226,12 +240,14 @@ class GovernedMissionRunner:
                     error_code="no_handler_registered",
                     outbox_delivered=delivered,
                     unhandled_ids=unhandled_ids,
+                    execution_id=execution_id,
                 )
             return self._build_report(
                 status="recovered_only" if recovered_ids else "idle",
                 mission_id=None,
                 recovered_ids=recovered_ids,
                 outbox_delivered=delivered,
+                execution_id=execution_id,
             )
 
         mission, handler = candidate
@@ -243,7 +259,7 @@ class GovernedMissionRunner:
                 mission_id=mission.mission_id,
                 lease_seconds=self.budget_policy.lease_seconds,
                 enforce_single_running=True,
-                request_id=uuid4(),
+                request_id=execution_id,
             )
         except (MissionConflictError, MissionDependencyError):
             self._refund_budget_slot(context, budget_key)
@@ -254,6 +270,7 @@ class GovernedMissionRunner:
                 recovered_ids=recovered_ids,
                 outbox_delivered=delivered,
                 unhandled_ids=unhandled_ids,
+                execution_id=execution_id,
             )
 
         exec_ctx = RunnerExecutionContext(
@@ -273,7 +290,7 @@ class GovernedMissionRunner:
                 role=role,
                 mission_id=claimed.mission_id,
                 checkpoint_ref=checkpoint_ref,
-                request_id=uuid4(),
+                request_id=execution_id,
             )
         except Exception as exc:
             error_code = f"runner_error:{type(exc).__name__}"
@@ -284,7 +301,7 @@ class GovernedMissionRunner:
                 mission_id=claimed.mission_id,
                 reason=error_code,
                 allow_requeue=True,
-                request_id=uuid4(),
+                request_id=execution_id,
             )
             status = "executed_failed"
             checkpoint_ref = None
@@ -310,6 +327,7 @@ class GovernedMissionRunner:
             outbox_delivered=delivered,
             outbox_error_code=outbox_error_code,
             unhandled_ids=unhandled_ids,
+            execution_id=execution_id,
         )
 
     def run_ticks(
@@ -390,11 +408,19 @@ class GovernedMissionRunner:
                 continue
         return tuple(recovered)
 
-    def _reserve_budget_slot(self, context: TenantContext, now: datetime) -> str | None:
-        """Hold one execution slot; return its key, or None if capped/unavailable."""
+    def _reserve_budget_slot(
+        self, context: TenantContext, now: datetime, execution_id: UUID
+    ) -> str | None:
+        """Hold one execution slot; return its key, or None if capped/unavailable.
+
+        The reservation carries ``execution_id`` both as its ``request_id``
+        (the ledger's correlation column) and inside its idempotency key, so
+        refund/commit by key and claim/complete by request_id all name the
+        same execution.
+        """
         if self.budget_ledger is None:
             return "" if self._consume_in_memory_slot(now) else None
-        key = f"mission-execution:{uuid4()}"
+        key = f"mission-execution:{execution_id}"
         # No worker wall-clock override: the durable ledger uses the DB clock.
         reservation = self.budget_ledger.reserve(
             tenant_id=context.tenant_id,
@@ -402,7 +428,7 @@ class GovernedMissionRunner:
             idempotency_key=key,
             limit=self.budget_policy.max_executions_per_window,
             window_seconds=self.budget_policy.window_seconds,
-            request_id=uuid4(),
+            request_id=execution_id,
         )
         if reservation is None or reservation.status != STATUS_RESERVED:
             return None
@@ -466,6 +492,7 @@ class GovernedMissionRunner:
         outbox_delivered: int = 0,
         outbox_error_code: str | None = None,
         unhandled_ids: tuple[UUID, ...] = (),
+        execution_id: UUID | None = None,
     ) -> RunnerTickReport:
         circuit_state = self.ai_gateway.metrics().circuit_state if self.ai_gateway is not None else None
         return RunnerTickReport(
@@ -481,6 +508,7 @@ class GovernedMissionRunner:
             outbox_delivered=outbox_delivered,
             outbox_error_code=outbox_error_code,
             unhandled_mission_ids=tuple(unhandled_ids),
+            execution_id=execution_id,
         )
 
     @staticmethod
