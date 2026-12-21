@@ -129,6 +129,18 @@ def upgrade_tenant_consent_schema(session):
                     cursor.execute(statement)
 
 
+# Read the decision and the protected row within the same SQL snapshot.
+# A missing decision (legacy membership) is not permission to disclose.
+_CURRENT_MEMBERSHIP = """
+    AND (
+        SELECT c.decision FROM baios_tenant_club_consent AS c
+        WHERE c.tenant_id = item.tenant_id AND c.member_id = item.member_id
+          AND c.purpose = 'club_membership' AND c.policy_version = 'sandbox-v1'
+        ORDER BY c.sequence DESC LIMIT 1
+    ) = 'granted'
+"""
+
+
 class PostgresTenantClubRepository:
     def __init__(self, session, context):
         self.session = session
@@ -150,15 +162,19 @@ class PostgresTenantClubRepository:
             if cursor.rowcount:
                 self.scope.insert_resource(TenantResourceKey(self.tenant_id, member.member_id), {"kind": "club_member"})
                 return member
-        return self.get_by_mobile(member.mobile)
+        # Re-enrollment must find the original member before a fresh grant.
+        return self._find_member(member.mobile, enrolling=True)
 
     def get_by_mobile(self, mobile):
+        return self._find_member(mobile, enrolling=False)
+
+    def _find_member(self, mobile, *, enrolling):
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT member_id, mobile, first_name, joined_at
-                FROM baios_tenant_club_members WHERE tenant_id = %s AND mobile = %s
-                """,
+                FROM baios_tenant_club_members AS item WHERE tenant_id = %s AND mobile = %s
+                """ + ("" if enrolling else _CURRENT_MEMBERSHIP),
                 (self.tenant_id, mobile),
             )
             row = cursor.fetchone()
@@ -203,7 +219,8 @@ class PostgresTenantClubRepository:
             cursor.execute(
                 """
                 SELECT activity_id, member_id, kind, recorded_at
-                FROM baios_tenant_club_activities WHERE tenant_id = %s AND member_id = %s
+                FROM baios_tenant_club_activities AS item WHERE tenant_id = %s AND member_id = %s
+                """ + _CURRENT_MEMBERSHIP + """
                 ORDER BY recorded_at DESC, activity_id DESC
                 LIMIT %s OFFSET %s
                 """,
@@ -224,7 +241,7 @@ class PostgresTenantClubRepository:
                     count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
                         SELECT 1 FROM baios_tenant_club_activities AS earlier
                         WHERE earlier.tenant_id = activity.tenant_id AND earlier.member_id = activity.member_id
-                          AND earlier.recorded_at < activity.recorded_at
+                          AND earlier.recorded_at < date_trunc('day', activity.recorded_at, 'Asia/Tehran')
                     )) AS returning_members
                 FROM baios_tenant_club_activities AS activity
                 WHERE activity.tenant_id = %(tenant)s AND activity.recorded_at >= %(start)s
