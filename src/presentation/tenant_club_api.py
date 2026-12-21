@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 from application.use_cases.tenant_consent import TenantConsent, ConsentConflict, POLICY_VERSION
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 
 from application.use_cases.authorize_tenant_action import authorize_tenant_action
 from application.use_cases.customer_club import (
@@ -46,7 +46,12 @@ def register_tenant_club_routes(app, container, authenticate, record_access=None
     # scoped club request has a tenant audit decision but no outcome and is
     # invisible to ``audit-trace``. It stays optional so existing callers
     # that register these routes standalone keep their previous behaviour.
-    def authorize(action):
+    def authorize(action, audit_action=None):
+        # ``audit_action`` only names the tenant-scoped audit evidence when
+        # it must be distinguishable from the policy action (activity
+        # history reuses the existing member.lookup read grant; see the
+        # history route). It never grants anything by itself.
+        audit_action = audit_action or action
         def dependency(request: Request, actor=Depends(authenticate)):
             context = actor.tenant_context
             if context is None:
@@ -60,7 +65,7 @@ def register_tenant_club_routes(app, container, authenticate, record_access=None
                     resource_tenant=context.tenant_id, action=action,
                 )
             except PermissionError:
-                repository.scope.record_audit(request.state.request_id, action + ":forbidden")
+                repository.scope.record_audit(request.state.request_id, audit_action + ":forbidden")
                 if record_access is not None:
                     record_access(request, actor, "forbidden")
                 raise HTTPException(403, detail="tenant_access_denied") from None
@@ -69,7 +74,7 @@ def register_tenant_club_routes(app, container, authenticate, record_access=None
             # tenant-scoped evidence or business work is written.
             if record_access is not None:
                 record_access(request, actor, "allowed")
-            repository.scope.record_audit(request.state.request_id, action + ":allowed")
+            repository.scope.record_audit(request.state.request_id, audit_action + ":allowed")
             request.state.consent_actor_id = context.actor_id
             request.state.tenant_club_context = context
             return CustomerClub(repository, container.unit_of_work, TenantClubOutbox(repository.scope, context.tenant_id))
@@ -120,6 +125,21 @@ def register_tenant_club_routes(app, container, authenticate, record_access=None
             raise HTTPException(403, detail="membership_consent_required") from error
         except ActivityConflict as error:
             raise HTTPException(409, detail="club_activity_conflict") from error
+
+    @app.get(ACTIVITIES)
+    def history(member_id: UUID, limit: int = Query(50, ge=1, le=100),
+                offset: int = Query(0, ge=0, le=2147483647),
+                club=Depends(authorize("member.lookup", audit_action="activity.history"))) -> list[ActivityResponse]:
+        # No new policy grant: history is a member read, so it reuses the
+        # existing member.lookup grant (reader/writer; owner is denied
+        # exactly as for lookup, mirroring the single-shop history route
+        # behind authorize_read). Giving the owner history access, or a
+        # separate history grant, is an owner policy decision.
+        try:
+            activities = TenantConsent(club).history(member_id, limit=limit, offset=offset)
+        except MemberNotFound as error:
+            raise HTTPException(404, detail="club_member_not_found") from error
+        return [ActivityResponse.model_validate(activity) for activity in activities]
 
     @app.get(REPORT)
     def report(from_date: date, to_date: date, club=Depends(authorize("report.aggregate"))) -> ClubReportResponse:

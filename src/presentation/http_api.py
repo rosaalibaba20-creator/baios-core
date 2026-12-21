@@ -33,7 +33,7 @@ from presentation.customer_club_api import (
     ACTIVITIES_PATH, LOOKUP_PATH, MEMBERS_PATH, RECOMMENDATION_PATH, REPORT_PATH, WITHDRAW_PATH,
     attach_ai_provenance_headers, register_customer_club_routes,
 )
-from presentation.customer_club_ui import register_customer_club_ui
+from presentation.customer_club_ui import register_customer_club_ui, register_tenant_club_ui
 from presentation.sandbox_identity import (
     SandboxIdentity,
     authenticate_token,
@@ -82,7 +82,8 @@ _ROUTE_ACTIONS = {
     ("/v1/outcomes/experiments/{exp}","GET"): "outcome_evaluate",
     TENANT_CLUB_MEMBERS_PATH: "tenant_club_enroll",
     TENANT_CLUB_LOOKUP_PATH: "tenant_club_lookup",
-    TENANT_CLUB_ACTIVITIES_PATH: "tenant_club_record_activity",
+    (TENANT_CLUB_ACTIVITIES_PATH, "POST"): "tenant_club_record_activity",
+    (TENANT_CLUB_ACTIVITIES_PATH, "GET"): "tenant_club_activity_history",
     TENANT_CLUB_WITHDRAW_PATH: "tenant_club_consent_withdraw",
     TENANT_CLUB_REPORT_PATH: "tenant_club_report",
     TENANT_CLUB_RECOMMENDATION_PATH: "tenant_club_recommendation",
@@ -565,6 +566,7 @@ def create_app(
         # audit so the middleware records the final HTTP outcome for them,
         # exactly as it already does for the IN-05 outcome routes.
         register_tenant_club_routes(app, container, authenticate, record_access)
+        register_tenant_club_ui(app)
     return app
 
 

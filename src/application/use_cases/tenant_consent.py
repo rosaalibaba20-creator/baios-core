@@ -74,3 +74,16 @@ class TenantConsent:
             stored,_=self.club.record_activity_in_transaction(member_id,activity_id,kind,request_id=request_id)
             return stored
         return self.club.unit_of_work.run(run)
+
+    def history(self, member_id, *, limit, offset):
+        # Mirror SingleConsent.history (D02): after withdrawal the member
+        # and their activity history are hidden as not-found, exactly like
+        # the tenant-scoped lookup. The repository list query also filters
+        # on the current granted decision, so a concurrent withdrawal
+        # cannot leak rows between this check and the read.
+        def run():
+            self._lock(member_id)
+            if self._latest(member_id) != "granted":
+                raise MemberNotFound
+            return self.club.history(member_id, limit=limit, offset=offset)
+        return self.club.unit_of_work.run(run)
