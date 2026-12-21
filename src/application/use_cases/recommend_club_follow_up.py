@@ -11,6 +11,28 @@ ClubRecommendationReason = Literal[
     "insufficient_activity", "fewer_returning_members", "no_decline_in_returning_members",
 ]
 
+# Small-count suppression at the external model boundary. Exact aggregate
+# counts of 1..4 returning members can be attributable to identifiable
+# people in a small shop, so they never enter the AI Gateway context (the
+# only surface that can reach an external provider or its audit trail).
+# Zero identifies nobody and counts at or above the threshold stay exact.
+# Owner-facing surfaces (club report, recommendation API/UI, mission
+# checkpoint) keep exact counts: that is the owner's own tenant data.
+# The threshold is a provisional engineering default pending owner
+# confirmation before real pilot data; the coarse reason is still derived
+# from exact counts internally and reveals no exact small count.
+SMALL_COUNT_THRESHOLD = 5
+SUPPRESSED_SMALL_COUNT = "suppressed_small_count"
+
+
+def suppress_small_count(value: int) -> int | str:
+    """Return ``value`` exact, or a suppression marker for small counts."""
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid aggregate count")
+    if 0 < value < SMALL_COUNT_THRESHOLD:
+        return SUPPRESSED_SMALL_COUNT
+    return value
+
 
 @dataclass(frozen=True)
 class ClubFollowUpRecommendation:
@@ -63,8 +85,10 @@ def recommend_club_follow_up_via_gateway(
         "to_date": recommendation.to_date.isoformat(),
         "previous_from_date": recommendation.previous_from_date.isoformat(),
         "previous_to_date": recommendation.previous_to_date.isoformat(),
-        "returning_members": recommendation.returning_members,
-        "previous_returning_members": recommendation.previous_returning_members,
+        "returning_members": suppress_small_count(recommendation.returning_members),
+        "previous_returning_members": suppress_small_count(
+            recommendation.previous_returning_members
+        ),
         "reason": recommendation.reason,
     }
     return gateway.execute(
