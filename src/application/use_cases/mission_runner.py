@@ -16,7 +16,13 @@ from application.budget_ledger import (
 )
 from application.use_cases.mission_engine import MissionDependencyError, MissionEngineService
 from core.ai_gateway import AIGateway, AIGatewayResult, AIRequest
-from domains.missions.mission import Mission, MissionRiskLevel, MissionStatus, validate_safe_text
+from domains.missions.mission import (
+    Mission,
+    MissionRiskLevel,
+    MissionStatus,
+    validate_mission_key,
+    validate_safe_text,
+)
 from domains.missions.policy import authorize_mission_action
 from domains.missions.schedule import MissionExecutionBudget, MissionSchedule
 from infrastructure.repositories.mission_repository import MissionConflictError
@@ -41,6 +47,10 @@ class RunnerTickReport:
     error_code: str | None
     outbox_delivered: int
     outbox_error_code: str | None = None
+    # Approved, dependency-ready missions no registered handler resolves to.
+    # Non-empty means work is waiting that this runner cannot execute; it is
+    # reported explicitly instead of being folded into a misleading "idle".
+    unhandled_mission_ids: tuple[UUID, ...] = ()
 
 
 class RunnerExecutionContext:
@@ -121,8 +131,19 @@ class GovernedMissionRunner:
     ) -> None:
         if type(outbox_batch_limit) is not int or outbox_batch_limit <= 0:
             raise ValueError("outbox_batch_limit must be positive")
+        # Fail fast on registry entries that could never resolve: a handler
+        # key must be a valid mission key (exact) or mission-key prefix, and
+        # the handler itself must be callable. An empty registry is legal
+        # (lease recovery / outbox flushing still run) but is reported as
+        # "no_handler" whenever approved work is waiting, never as "idle".
+        validated_handlers: dict[str, MissionHandler] = {}
+        for key_or_prefix, handler in handlers.items():
+            validated_key = validate_mission_key(key_or_prefix)
+            if not callable(handler):
+                raise TypeError(f"handler for {validated_key!r} must be callable")
+            validated_handlers[validated_key] = handler
         self.mission_service = mission_service
-        self.handlers = dict(handlers)
+        self.handlers = validated_handlers
         self.outbox_processor = outbox_processor
         self.ai_gateway = ai_gateway
         self.budget_policy = budget_policy if budget_policy is not None else MissionExecutionBudget()
@@ -131,6 +152,15 @@ class GovernedMissionRunner:
         self._clock = clock or (lambda: datetime.now(UTC))
         self._budget_lock = Lock()
         self._execution_timestamps: deque[datetime] = deque()
+
+    @property
+    def registered_handler_keys(self) -> tuple[str, ...]:
+        """Sorted exact keys / prefixes this runner can execute."""
+        return tuple(sorted(self.handlers))
+
+    def resolves_handler(self, mission_key: str) -> bool:
+        """Whether any registered handler would execute ``mission_key``."""
+        return self._resolve_handler(mission_key) is not None
 
     def run_once(
         self,
@@ -179,10 +209,24 @@ class GovernedMissionRunner:
                 outbox_delivered=delivered,
             )
 
-        candidate = self._select_ready_mission(context, actor_kind=actor_kind, role=role)
+        candidate, unhandled_ids = self._select_ready_mission(
+            context, actor_kind=actor_kind, role=role
+        )
         if candidate is None:
             self._refund_budget_slot(context, budget_key)
             delivered = self._flush_outbox()
+            if unhandled_ids:
+                # Fail closed and say so: approved work exists but no
+                # registered handler can run it. The missions stay APPROVED
+                # (nothing is claimed, failed, or silently dropped).
+                return self._build_report(
+                    status="no_handler",
+                    mission_id=unhandled_ids[0],
+                    recovered_ids=recovered_ids,
+                    error_code="no_handler_registered",
+                    outbox_delivered=delivered,
+                    unhandled_ids=unhandled_ids,
+                )
             return self._build_report(
                 status="recovered_only" if recovered_ids else "idle",
                 mission_id=None,
@@ -209,6 +253,7 @@ class GovernedMissionRunner:
                 mission_id=None,
                 recovered_ids=recovered_ids,
                 outbox_delivered=delivered,
+                unhandled_ids=unhandled_ids,
             )
 
         exec_ctx = RunnerExecutionContext(
@@ -264,6 +309,7 @@ class GovernedMissionRunner:
             error_code=error_code,
             outbox_delivered=delivered,
             outbox_error_code=outbox_error_code,
+            unhandled_ids=unhandled_ids,
         )
 
     def run_ticks(
@@ -298,18 +344,28 @@ class GovernedMissionRunner:
 
     def _select_ready_mission(
         self, context: TenantContext, *, actor_kind: str | None, role: str | None
-    ) -> tuple[Mission, MissionHandler] | None:
+    ) -> tuple[tuple[Mission, MissionHandler] | None, tuple[UUID, ...]]:
+        """Pick the first executable mission and list ready-but-unhandled ones.
+
+        "Ready" means APPROVED with all dependencies SUCCEEDED. Ready
+        missions whose key resolves to no handler are returned separately so
+        the tick report can surface them instead of looking idle.
+        """
         all_missions = self.mission_service.list_missions(context, actor_kind=actor_kind, role=role)
         succeeded_ids = {m.mission_id for m in all_missions if m.status is MissionStatus.SUCCEEDED}
+        candidate: tuple[Mission, MissionHandler] | None = None
+        unhandled: list[UUID] = []
         for mission in all_missions:
             if mission.status is not MissionStatus.APPROVED:
                 continue
             if not all(dep_id in succeeded_ids for dep_id in mission.dependencies):
                 continue
             handler = self._resolve_handler(mission.mission_key)
-            if handler is not None:
-                return mission, handler
-        return None
+            if handler is None:
+                unhandled.append(mission.mission_id)
+            elif candidate is None:
+                candidate = (mission, handler)
+        return candidate, tuple(unhandled)
 
     def _recover_expired_leases(
         self, context: TenantContext, *, actor_kind: str | None, role: str | None, now: datetime
@@ -409,6 +465,7 @@ class GovernedMissionRunner:
         error_code: str | None = None,
         outbox_delivered: int = 0,
         outbox_error_code: str | None = None,
+        unhandled_ids: tuple[UUID, ...] = (),
     ) -> RunnerTickReport:
         circuit_state = self.ai_gateway.metrics().circuit_state if self.ai_gateway is not None else None
         return RunnerTickReport(
@@ -423,6 +480,7 @@ class GovernedMissionRunner:
             error_code=error_code,
             outbox_delivered=outbox_delivered,
             outbox_error_code=outbox_error_code,
+            unhandled_mission_ids=tuple(unhandled_ids),
         )
 
     @staticmethod

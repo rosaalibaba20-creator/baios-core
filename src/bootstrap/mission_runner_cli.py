@@ -8,7 +8,7 @@ from uuid import UUID
 from psycopg import Error, OperationalError
 
 from application.use_cases.mission_engine import MissionEngineService
-from application.use_cases.mission_runner import GovernedMissionRunner
+from application.use_cases.mission_runner import GovernedMissionRunner, MissionHandler
 from bootstrap.container import Container
 from domains.missions.schedule import MissionExecutionBudget
 from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
@@ -17,12 +17,38 @@ from infrastructure.tenancy.mission_store import PostgresTenantMissionRepository
 from shared.tenant_context import TenantContext
 
 
+def build_mission_handlers() -> dict[str, MissionHandler]:
+    """Return the production mission-handler registry for the CLI runner.
+
+    This is the single registration seam for executable mission handlers,
+    keyed by exact mission key or mission-key prefix (see
+    ``GovernedMissionRunner._resolve_handler``).
+
+    It is intentionally empty today: the system defines no production
+    mission types (``mission_key`` is a free-form validated string and a
+    ``Mission`` carries no execution payload), and no existing domain use
+    case can run from a mission alone without inventing a key/payload
+    convention and tenant semantics. Registering a placeholder that marks
+    missions succeeded without doing the work would be worse than none.
+
+    Until a real handler is registered here, ``run-once`` still recovers
+    expired leases and flushes the outbox, but reports approved waiting
+    work explicitly as ``status="no_handler"`` /
+    ``error_code="no_handler_registered"`` and exits non-zero, instead of
+    reporting a misleading ``idle``.
+    """
+    return {}
+
+
 def _serialize_report(report) -> dict[str, object]:
     data = asdict(report)
     if data.get("outbox_error_code") is None:
         data.pop("outbox_error_code", None)
     data["mission_id"] = str(report.mission_id) if report.mission_id is not None else None
     data["recovered_mission_ids"] = [str(item) for item in report.recovered_mission_ids]
+    data["unhandled_mission_ids"] = [
+        str(item) for item in getattr(report, "unhandled_mission_ids", ())
+    ]
     return data
 
 
@@ -55,11 +81,21 @@ def main(argv: list[str] | None = None) -> int:
         context = TenantContext(args.tenant_id, args.actor_id)
         repo = PostgresTenantMissionRepository(container.database_provider.session, context)
         service = MissionEngineService(repo, container.unit_of_work, container.outbox_repository)
+        handlers = build_mission_handlers()
         if args.command == "status":
             missions = service.list_missions(context, actor_kind="user", role="reader")
+            # Surface the handler gap in status too: how much approved work
+            # is waiting, and whether any registered handler could run it.
+            probe = GovernedMissionRunner(service, handlers=handlers)
+            approved = [m for m in missions if m.status.value == "approved"]
             payload = {
                 "tenant_id": str(context.tenant_id),
                 "total_missions": len(missions),
+                "approved_missions": len(approved),
+                "registered_handler_keys": list(probe.registered_handler_keys),
+                "unhandled_approved_missions": sum(
+                    1 for m in approved if not probe.resolves_handler(m.mission_key)
+                ),
                 "ai_gateway_live_model_enabled": container.ai_gateway.policy.live_model_enabled,
             }
             print(json.dumps(payload, ensure_ascii=False))
@@ -67,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
         runner = GovernedMissionRunner(
             service,
-            handlers={},
+            handlers=handlers,
             outbox_processor=container.outbox_processor,
             ai_gateway=container.ai_gateway,
             budget_policy=budget,
@@ -76,7 +112,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         report = runner.run_once(context, actor_kind="user", role="owner")
         print(json.dumps(_serialize_report(report), ensure_ascii=False))
-        return 1 if report.status == "budget_unavailable" else 0
+        # Fail closed for schedulers/operators: waiting work that no
+        # registered handler can execute is an error, not a quiet success.
+        return 1 if report.status in ("budget_unavailable", "no_handler") else 0
     except Error as error:
         code = (
             "database_unavailable"
