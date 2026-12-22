@@ -107,6 +107,26 @@ def test_sanitizer_redacts_pii_and_secrets_and_enforces_size():
         sanitize_ai_context({"note": "x" * 100}, max_chars=50)
 
 
+def test_sanitizer_redacts_database_uris():
+    from core.ai_gateway.sanitizer import contains_sensitive_content
+
+    pg_uri = "postgresql://user:s3cr3t@db.internal:5432/baios_prod"
+    short_uri = "postgres://app:pw@localhost/testdb"
+    sanitized, redacted = sanitize_ai_context(
+        {"note": f"retry {pg_uri} and {short_uri}", "ok": "safe"},
+        max_chars=2000,
+    )
+    assert redacted == 2
+    assert pg_uri not in sanitized["note"]
+    assert short_uri not in sanitized["note"]
+    assert "s3cr3t" not in sanitized["note"]
+    assert "db.internal" not in sanitized["note"]
+    assert sanitized["ok"] == "safe"
+    assert contains_sensitive_content(pg_uri) is True
+    assert contains_sensitive_content(short_uri.upper()) is True
+    assert contains_sensitive_content("ordinary summary text") is False
+
+
 def test_gateway_defaults_fail_closed_and_requires_task_and_actor():
     provider = _FakeProvider(lambda *_args: AIModelSuggestion("unused", "fake-model", "synthetic"))
     gateway = AIGateway(provider=provider)
