@@ -83,6 +83,14 @@ class TenantConsent:
         def run():
             self._lock(member_id)
             with self.repo.session.cursor() as cur:
+                # Operation ids are unique across club operations (B01):
+                # an id already spent on enrollment or withdrawal in the
+                # consent ledger cannot be replayed as a deletion request.
+                cur.execute("""SELECT operation_id FROM baios_tenant_club_consent
+                    WHERE tenant_id=%s AND operation_id=%s""",
+                    (self.repo.tenant_id, operation_id))
+                if cur.fetchone() is not None:
+                    raise ConsentConflict("Operation conflict")
                 cur.execute("""INSERT INTO baios_tenant_club_deletion_requests
                     (tenant_id,operation_id,member_id,actor_id,request_id,status)
                     VALUES (%s,%s,%s,%s,%s,%s)

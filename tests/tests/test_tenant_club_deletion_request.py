@@ -84,7 +84,7 @@ class _Club:
 
 def test_request_recorded_pending_without_deleting_anything():
     member_id, actor_id = uuid4(), uuid4()
-    club = _Club([({"member_id": member_id}, 1), (None, 1)])
+    club = _Club([({"member_id": member_id}, 1), (None, 0), (None, 1)])
     status = TenantConsent(club).request_deletion(
         member_id, uuid4(), actor_id, uuid4()
     )
@@ -109,6 +109,7 @@ def test_request_replay_is_idempotent_and_conflict_is_rejected():
     replay = _Club([
         ({"member_id": member_id}, 1),
         (None, 0),
+        (None, 0),
         ({"member_id": member_id, "actor_id": actor_id,
           "status": DELETION_REQUEST_PENDING}, 1),
     ])
@@ -119,6 +120,7 @@ def test_request_replay_is_idempotent_and_conflict_is_rejected():
     conflict = _Club([
         ({"member_id": member_id}, 1),
         (None, 0),
+        (None, 0),
         ({"member_id": uuid4(), "actor_id": actor_id,
           "status": DELETION_REQUEST_PENDING}, 1),
     ])
@@ -126,6 +128,15 @@ def test_request_replay_is_idempotent_and_conflict_is_rejected():
         TenantConsent(conflict).request_deletion(
             member_id, uuid4(), actor_id, uuid4()
         )
+
+
+def test_request_reusing_consent_operation_is_conflict():
+    member_id = uuid4()
+    club = _Club([({"member_id": member_id}, 1), ({"operation_id": uuid4()}, 1)])
+    with pytest.raises(ConsentConflict):
+        TenantConsent(club).request_deletion(member_id, uuid4(), uuid4(), uuid4())
+    joined = "\n".join(club.statements).upper()
+    assert "INSERT INTO BAIOS_TENANT_CLUB_DELETION_REQUESTS" not in joined
 
 
 def test_request_zero_operation_is_rejected_before_any_write():
@@ -175,10 +186,11 @@ def test_scoped_deletion_request_intake_permissions_isolation_and_audit(
     mobile = "۰۹۰۰۰۰۰۰۰۰۸"
 
     with TestClient(create_app(container, enable_tenant_club=True)) as client:
+        enrollment_operation = str(uuid4())
         enrolled = client.post(
             MEMBERS,
             json={"mobile": mobile, "consent": True, "policy_version": "sandbox-v1",
-                  "operation_id": str(uuid4()), "first_name": "ساختگی"},
+                  "operation_id": enrollment_operation, "first_name": "ساختگی"},
             headers=_headers(writer_a),
         )
         assert enrolled.status_code == 200
@@ -252,9 +264,10 @@ def test_scoped_deletion_request_intake_permissions_isolation_and_audit(
 
         # A request can also be recorded after withdrawal, while D02
         # keeps hiding the member.
+        withdrawal_operation = str(uuid4())
         withdrawn = client.post(
             WITHDRAW.format(member_id=member_id),
-            json={"operation_id": str(uuid4())},
+            json={"operation_id": withdrawal_operation},
             headers=_headers(writer_a),
         )
         assert withdrawn.status_code == 204
@@ -265,6 +278,16 @@ def test_scoped_deletion_request_intake_permissions_isolation_and_audit(
         assert client.post(
             LOOKUP, json={"mobile": mobile}, headers=_headers(writer_a)
         ).status_code == 404
+
+        # B01: operation ids already spent in the consent ledger (enrollment
+        # or withdrawal) cannot be replayed as a deletion request.
+        for spent_operation in (enrollment_operation, withdrawal_operation):
+            reused = client.post(
+                path, json={"operation_id": spent_operation},
+                headers=_headers(writer_a),
+            )
+            assert reused.status_code == 409
+            assert reused.json() == {"detail": "consent_operation_conflict"}
 
         record = access_audit.get_by_request_id(
             UUID(accepted.headers["X-Request-ID"])
