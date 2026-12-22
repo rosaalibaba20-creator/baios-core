@@ -1,5 +1,12 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ دوم)، تکمیل بررسی راه‌اندازی و پروب staging
+
+- PR #188 در `main` (`4d0546f`، [CI `51198607676`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51198607676): `470` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.
+- در `deploy/staging/start.py` بررسی کامل‌بودن جداول scoped پس از ارتقا فقط ۶ جدول را می‌سنجید و جدول `baios_tenant_club_deletion_requests` (افزوده‌شده در PR #186) جا افتاده بود؛ این بررسی اکنون هر ۷ جدول را پس از `upgrade_tenant_club_schema` تأیید می‌کند.
+- در `deploy/staging/probe.py` بررسی فقط‌خواندنی مسیر پیشنهاد A1 مالک (هدرهای `X-AI-Source: rule_based` و `X-AI-Fallback-Reason: live_model_disabled`) و رد ۴۰۳ فروشنده روی پیشنهاد افزوده شد.
+- تست رگرسیون `tests/tests/test_staging_schema_check.py` برای اجرا در Memory CI بدون نیاز به PostgreSQL اضافه شد؛ `py_compile` و ۱۴/۱۴ تست واحد `deploy/staging` محلی سبز شدند. محدودیت محلی: `psycopg` و `httpx2` نصب نیستند و CI کامل روی رأس دقیق PR تأیید می‌شود. L4 همچنان HOLD/NO-GO است.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامه)، سخت‌سازی دفاعی P2: پالایش URI دیتابیس و محافظت رابط
 
 - PR #187 در `main` (`a75b811`، [CI `51197091897`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51197091897): `469` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.
