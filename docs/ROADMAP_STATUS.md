@@ -1,5 +1,9 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ دوم)؛ L4 همچنان HOLD / NO-GO
+
+سخت‌سازی دفاعی P2 (پالایش URI پایگاه‌داده در `sanitizer.py` و محافظت `Object.hasOwn` در هر دو رابط باشگاه؛ PR #188، کامیت `4d0546f`، [CI روی main: `51198607676`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51198607676) شامل `470` Memory، `280` PostgreSQL 16 و `2` Chromium موفق، صفر skip) روی `main` ادغام شد. در PR جاری دو اصلاح هم‌راستا در `deploy/staging/` اضافه می‌شوند: (۱) بررسی صریح جدول هفتم `baios_tenant_club_deletion_requests` در `deploy/staging/start.py` پس از ارتقا با `upgrade_tenant_club_schema`، و (۲) بررسی فقط‌خواندنی پیشنهاد A1 مالک (`X-AI-Source: rule_based` و `X-AI-Fallback-Reason: live_model_disabled`) و رد ۴۰۳ فروشنده روی پیشنهاد در `deploy/staging/probe.py` همراه با تست رگرسیون `tests/tests/test_staging_schema_check.py`. گام‌های بعدی L4 همچنان انسانی یا وابسته به تصمیم مالک‌اند؛ درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامه)؛ L4 همچنان HOLD / NO-GO
 
 رابط scoped با دکمهٔ غیرمخرب ثبت درخواست حذف و تمرین مرورگر سرتاسری D01/D02/A1/HMD-16 (PR #187، کامیت `a75b811`، [CI روی main: `51197091897`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51197091897) شامل `469` Memory، `280` PostgreSQL 16 و `2` Chromium موفق، صفر skip) روی `main` ادغام شد. در PR جاری دو سخت‌سازی دفاعی P2 از ممیزی امنیتی اضافه می‌شوند: (۱) پالایش URI پایگاه‌داده (`postgres://` و `postgresql://`) در `src/core/ai_gateway/sanitizer.py` همراه با تست رگرسیون در `tests/tests/test_ai_gateway.py`، و (۲) محافظت `Object.hasOwn` پیش از خواندن `recommendations[result.reason]` در هر دو رابط باشگاه (`tenant_club_assets/club.js` و `customer_club_assets/club.js`). هیچ تغییری در رفتار مجاز، اسکیما یا مجوزها رخ نمی‌دهد؛ تمام گام‌های باقی‌ماندهٔ L4 انسانی یا وابسته به تصمیم مالک‌اند. درصد تازه اعلام نمی‌شود.

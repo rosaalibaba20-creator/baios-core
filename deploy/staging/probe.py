@@ -18,7 +18,7 @@ roles = json.loads(next(s.split("=", 1)[1][1:-1] for s in conf if s.startswith("
 seller, owner, outsider = roles
 
 
-def request(who, path, data=None):
+def request_with_headers(who, path, data=None):
     req = Request(
         f"http://127.0.0.1:{args.port}" + path,
         data=json.dumps(data).encode() if data is not None else None,
@@ -26,9 +26,15 @@ def request(who, path, data=None):
     )
     try:
         with urlopen(req, timeout=5) as response:
-            return response.status, json.load(response)
+            headers = {k.lower(): v for k, v in response.headers.items()}
+            return response.status, json.load(response), headers
     except HTTPError as e:
-        return e.code, None
+        return e.code, None, {}
+
+
+def request(who, path, data=None):
+    status, body, _ = request_with_headers(who, path, data)
+    return status, body
 
 
 def check(condition, message):
@@ -52,4 +58,10 @@ check(status == 200 and totals["purchases"] == 1, "Expected exactly one syntheti
 status, totals = request(outsider, report)
 check(status == 200 and totals["purchases"] == 0, "Unexpected second-tenant purchase")
 check(request(seller, report)[0] == 403, "Seller unexpectedly read owner report")
-print("Readiness, deduplication, and two-tenant reporting verified:", args.mode)
+recommendation = base + f"/recommendation?from_date={date}&to_date={date}"
+rec_status, _, rec_headers = request_with_headers(owner, recommendation)
+check(rec_status == 200, "Owner recommendation probe failed")
+check(rec_headers.get("x-ai-source") == "rule_based", "Expected rule_based AI provenance")
+check(rec_headers.get("x-ai-fallback-reason") == "live_model_disabled", "Expected live_model_disabled fallback")
+check(request(seller, recommendation)[0] == 403, "Seller unexpectedly read owner recommendation")
+print("Readiness, deduplication, AI provenance, and two-tenant reporting verified:", args.mode)
