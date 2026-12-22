@@ -1,5 +1,12 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامه)، سخت‌سازی دفاعی P2: پالایش URI دیتابیس و محافظت رابط
+
+- PR #187 در `main` (`a75b811`، [CI `51197091897`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51197091897): `469` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.
+- در `src/core/ai_gateway/sanitizer.py` الگوی `(?i)\bpostgres(?:ql)?://\S+` هم‌راستا با `validate_safe_text` در موتور مأموریت‌ها افزوده شد تا URIهای حاوی رمز عبور یا نشانی داخلی پیش از هر آداپتور مدل پالوده شوند. تست رگرسیون `test_sanitizer_redacts_database_uris` در `tests/tests/test_ai_gateway.py` افزوده شد و در اجرای محلی پایتون (بخش stdlib) نیز تأیید شد.
+- در هر دو رابط باشگاه (`src/presentation/tenant_club_assets/club.js` و `src/presentation/customer_club_assets/club.js`) دسترسی به `recommendations[result.reason]` با `Object.hasOwn` محافظت شد تا دلیل ناشناخته هرگز متن `undefined` نمایش ندهد (`node --check` سبز).
+- محدودیت محلی: `psycopg` و `httpx2` روی ماشین محلی نصب نیستند؛ اجرای کامل Memory، PostgreSQL 16 و Chromium روی رأس دقیق PR در GitHub Actions تأیید می‌شود. L4 همچنان HOLD/NO-GO است و درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶، دکمهٔ درخواست حذف و گسترش تمرین مرورگر scoped باشگاه
 
 - در رابط scoped باشگاه (`/tenant-club`)، دکمهٔ «ثبت درخواست حذف» کنار «لغو رضایت» با همان مجوز موجود `consent.withdraw` و شناسهٔ تکرارناپذیر `deletionOperation` افزوده شد (`src/presentation/tenant_club_assets/index.html` و `club.js`). هیچ داده یا رضایتی با این اقدام تغییر نمی‌کند، پیام فارسی صریح وضعیت `pending_owner_policy` را نشان می‌دهد و پنل عضو و تاریخچه همچنان قابل مشاهده باقی می‌مانند. هیچ مسیر خواندنی یا grant جدیدی برای مالک/اپراتور تعریف نشد تا سیاست نگهداری/حذف تصمیم مالک بماند.

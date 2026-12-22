@@ -243,7 +243,10 @@ element("report-form").addEventListener("submit", async (event) => {
     if (wantsRecommendation) {
       const result = await request("recommendation?" + period, element("owner-token").value);
       const summary = element("recommendation");
-      summary.textContent = recommendations[result.reason] +
+      const reasonText = Object.hasOwn(recommendations, result.reason)
+        ? recommendations[result.reason]
+        : "پیشنهاد قابل نمایش نیست. بازهٔ گزارش را بررسی کنید.";
+      summary.textContent = reasonText +
         ` بازهٔ انتخابی: ${number.format(result.returning_members)} عضو برگشتی. ` +
         `بازهٔ قبلی (${result.previous_from_date} تا ${result.previous_to_date}): ` +
         `${number.format(result.previous_returning_members)} عضو برگشتی.`;

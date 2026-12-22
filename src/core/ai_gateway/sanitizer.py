@@ -29,6 +29,7 @@ _PERSIAN_ARABIC_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩
 
 _SENSITIVE_VALUE_PATTERNS = (
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]+=*"),
+    re.compile(r"(?i)\bpostgres(?:ql)?://\S+"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{12,}\b"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{16,}\b"),
