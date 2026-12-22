@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ سوم)، اتصال تست‌های staging به CI و هم‌ترازسازی نقطهٔ بازیابی
+
+- PR #189 در `main` (`73af43b`، [CI `51200457232`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51200457232): `472` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.
+- در `.github/workflows/tests.yml` گام اجرای آزمون‌های موجود `deploy/staging/` (`unittest discover -s deploy/staging -p 'test_*.py'` با ۱۴ تست و `pytest -q deploy/staging/test_backup_restore_scripts.py` با ۶ تست) به جاب `memory` افزوده شد تا ابزارهای `backup.sh`، `restore_drill.sh`، `init_env.py` و `rehearsal_recorder.py` در هر PR و push به‌صورت خودکار آزموده شوند (محلی: هر ۲۰ تست سبز در زیر ۰٫۳ ثانیه).
+- `.agents/factory/RECOVERY_CHECKPOINT.md` (که روی `1f697a96` قدیمی مانده بود) و اسناد L4 با شاهد `73af43b` به‌روز شدند. وضعیت L4 همچنان HOLD/NO-GO است و درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ دوم)، تکمیل بررسی راه‌اندازی و پروب staging
 
 - PR #188 در `main` (`4d0546f`، [CI `51198607676`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51198607676): `470` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.

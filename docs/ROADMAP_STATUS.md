@@ -1,5 +1,9 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ سوم)؛ L4 همچنان HOLD / NO-GO
+
+تکمیل بررسی راه‌اندازی و پروب staging (جدول هفتم `baios_tenant_club_deletion_requests` در `start.py`، بررسی منشأ A1 و رد ۴۰۳ فروشنده در `probe.py` و تست محافظ `test_staging_schema_check.py`؛ PR #189، کامیت `73af43b`، [CI روی main: `51200457232`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51200457232) شامل `472` Memory، `280` PostgreSQL 16 و `2` Chromium موفق، صفر skip) روی `main` ادغام شد. در PR جاری آزمون‌های موجود `deploy/staging/` (`14` تست `unittest` و `6` تست `pytest` برای `backup.sh`/`restore_drill.sh`) به جاب Memory در `.github/workflows/tests.yml` متصل می‌شوند و نقطهٔ بازیابی `.agents/factory/RECOVERY_CHECKPOINT.md` و اسناد شواهد L4 با `73af43b` هم‌تراز می‌شوند. تمام گام‌های مسدودکنندهٔ L4 اکنون انسانی یا تصمیم مالک‌اند؛ درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ دوم)؛ L4 همچنان HOLD / NO-GO
 
 سخت‌سازی دفاعی P2 (پالایش URI پایگاه‌داده در `sanitizer.py` و محافظت `Object.hasOwn` در هر دو رابط باشگاه؛ PR #188، کامیت `4d0546f`، [CI روی main: `51198607676`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51198607676) شامل `470` Memory، `280` PostgreSQL 16 و `2` Chromium موفق، صفر skip) روی `main` ادغام شد. در PR جاری دو اصلاح هم‌راستا در `deploy/staging/` اضافه می‌شوند: (۱) بررسی صریح جدول هفتم `baios_tenant_club_deletion_requests` در `deploy/staging/start.py` پس از ارتقا با `upgrade_tenant_club_schema`، و (۲) بررسی فقط‌خواندنی پیشنهاد A1 مالک (`X-AI-Source: rule_based` و `X-AI-Fallback-Reason: live_model_disabled`) و رد ۴۰۳ فروشنده روی پیشنهاد در `deploy/staging/probe.py` همراه با تست رگرسیون `tests/tests/test_staging_schema_check.py`. گام‌های بعدی L4 همچنان انسانی یا وابسته به تصمیم مالک‌اند؛ درصد تازه اعلام نمی‌شود.

@@ -41,6 +41,11 @@ jobs:
               raise SystemExit("Memory CI requires executed tests without skips")
           PY
 
+      - name: Run staging bundle unit tests
+        run: |
+          python -m unittest discover -s deploy/staging -p 'test_*.py' -v
+          python -m pytest -q deploy/staging/test_backup_restore_scripts.py
+
       - name: Upload memory JUnit XML
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

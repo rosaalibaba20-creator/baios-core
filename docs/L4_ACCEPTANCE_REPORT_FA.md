@@ -2,7 +2,7 @@
 
 ## به‌روزرسانی پس از ادغام‌های ۲۱ و ۲۲ دسامبر ۲۰۲۶
 
-روی `main` فعلی (`4d0546f`، [CI `51198607676`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51198607676): `470` Memory + `280` PostgreSQL 16 + `2` Chromium، صفر skip) ده ادغام ثبت شده است: PR #179 (`1f9dcc5`) تا PR #187 (`a75b811`) و سخت‌سازی دفاعی P2 (پالایش URI دیتابیس در `sanitizer.py` و محافظت `Object.hasOwn` در هر دو `club.js`، PR #188، کامیت `4d0546f`). در PR جاری بررسی راه‌اندازی `deploy/staging/start.py` با افزودن `baios_tenant_club_deletion_requests` و پروب `deploy/staging/probe.py` با بررسی منشأ پیشنهاد A1 و رد ۴۰۳ فروشنده تکمیل می‌شوند.
+روی `main` فعلی (`73af43b`، [CI `51200457232`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51200457232): `472` Memory + `280` PostgreSQL 16 + `2` Chromium، صفر skip) یازده ادغام ثبت شده است: PR #179 (`1f9dcc5`) تا PR #188 (`4d0546f`) و تکمیل بررسی راه‌اندازی و پروب staging (جدول هفتم `baios_tenant_club_deletion_requests`، بررسی منشأ پیشنهاد A1 و رد ۴۰۳ فروشنده، تست محافظ `test_staging_schema_check.py`؛ PR #189، کامیت `73af43b`). در PR جاری آزمون‌های موجود `deploy/staging/` به جاب Memory در CI متصل و نقطهٔ بازیابی `.agents/factory/RECOVERY_CHECKPOINT.md` هم‌تراز می‌شوند.
 
 وضعیت رسمی L4 همچنان **HOLD / NO-GO** است و هیچ ردیفی با این ادغام‌ها PASS نشده است. موارد انسانی باز و صریح: بازبینی مستقل و رأی آن، پذیرش انسانی، تمرین پیوستهٔ ۱۸مرحله‌ای با نقش‌های واقعی، سیاست نگهداری/حذف و اجرای درخواست حذف ثبت‌شده، تأیید مالک برای آستانهٔ آمار کم‌تعداد و هدف عددی RTO/RPO. درصد تازه‌ای اعلام نمی‌شود.
 
