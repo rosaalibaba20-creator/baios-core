@@ -64,6 +64,24 @@ _SCHEMA = (
         ON baios_tenant_club_consent (tenant_id, member_id, sequence DESC)
     """,
     """
+    CREATE TABLE baios_tenant_club_deletion_requests (
+        tenant_id uuid NOT NULL,
+        operation_id uuid NOT NULL,
+        member_id uuid NOT NULL,
+        actor_id uuid NOT NULL,
+        request_id uuid NOT NULL,
+        status text NOT NULL CHECK (status = 'pending_owner_policy'),
+        recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY (tenant_id, operation_id),
+        FOREIGN KEY (tenant_id, member_id)
+            REFERENCES baios_tenant_club_members (tenant_id, member_id)
+    )
+    """,
+    """
+    CREATE INDEX baios_tenant_club_deletion_requests_member_idx
+        ON baios_tenant_club_deletion_requests (tenant_id, member_id, recorded_at DESC)
+    """,
+    """
     ALTER TABLE baios_tenant_outbox
         ADD COLUMN request_id uuid,
         ADD COLUMN payload jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -83,13 +101,16 @@ def tenant_club_schema_is_ready(cursor) -> bool:
                m.tenant_id, m.member_id, m.mobile, m.first_name, m.joined_at,
                act.tenant_id, act.activity_id, act.member_id, act.kind, act.recorded_at,
                c.tenant_id, c.operation_id, c.member_id, c.actor_id, c.request_id,
-               c.purpose, c.policy_version, c.decision, c.sequence, c.recorded_at
+               c.purpose, c.policy_version, c.decision, c.sequence, c.recorded_at,
+               d.tenant_id, d.operation_id, d.member_id, d.actor_id, d.request_id,
+               d.status, d.recorded_at
           FROM baios_tenant_resources AS r
           CROSS JOIN baios_tenant_outbox AS o
           CROSS JOIN baios_tenant_audit AS a
           CROSS JOIN baios_tenant_club_members AS m
           CROSS JOIN baios_tenant_club_activities AS act
           CROSS JOIN baios_tenant_club_consent AS c
+          CROSS JOIN baios_tenant_club_deletion_requests AS d
          LIMIT 0
         """
     )
@@ -102,6 +123,7 @@ def tenant_club_schema_is_ready(cursor) -> bool:
         "uuid", "uuid", "text", "text", "timestamptz",  # members
         "uuid", "uuid", "uuid", "text", "timestamptz",  # activities
         "uuid", "uuid", "uuid", "uuid", "uuid", "text", "text", "text", "bigint", "timestamptz",  # consent
+        "uuid", "uuid", "uuid", "uuid", "uuid", "text", "timestamptz",  # deletion requests
     )
     return tuple(column.type_code for column in cursor.description) == tuple(types[k] for k in expected)
 
@@ -114,19 +136,42 @@ def create_tenant_club_schema(session):
             cursor.execute(statement)
 
 
-def upgrade_tenant_consent_schema(session):
+def upgrade_tenant_club_schema(session):
     """Upgrade known legacy tenant schema under caller-owned migration lock.
-    Never infer consent from existing membership.
+
+    Adds the consent ledger and the deletion-request register when missing.
+    Never infer consent from existing membership, and never delete or
+    anonymize member data: a recorded deletion request stays
+    ``pending_owner_policy`` until the owner decides retention/deletion.
     """
     if not session.is_active():
         raise RuntimeError("Active migration transaction required")
+    additions = (
+        ("baios_tenant_club_consent", (
+            "CREATE TABLE baios_tenant_club_consent",
+            "CREATE INDEX baios_tenant_club_consent_latest",
+        )),
+        ("baios_tenant_club_deletion_requests", (
+            "CREATE TABLE baios_tenant_club_deletion_requests",
+            "CREATE INDEX baios_tenant_club_deletion_requests_member_idx",
+        )),
+    )
     with session.cursor() as cursor:
         cursor.execute("LOCK TABLE baios_tenant_club_members IN ACCESS EXCLUSIVE MODE")
-        cursor.execute("SELECT to_regclass(format('%I.%I', current_schema(), 'baios_tenant_club_consent')) AS consent")
-        if cursor.fetchone()["consent"] is None:
-            for statement in _SCHEMA:
-                if "CREATE TABLE baios_tenant_club_consent" in statement or "CREATE INDEX baios_tenant_club_consent_latest" in statement:
-                    cursor.execute(statement)
+        for table, markers in additions:
+            cursor.execute(
+                "SELECT to_regclass(format('%%I.%%I', current_schema(), %s::text)) AS relation",
+                (table,),
+            )
+            if cursor.fetchone()["relation"] is None:
+                for statement in _SCHEMA:
+                    if any(marker in statement for marker in markers):
+                        cursor.execute(statement)
+
+
+def upgrade_tenant_consent_schema(session):
+    """Backward-compatible name for :func:`upgrade_tenant_club_schema`."""
+    upgrade_tenant_club_schema(session)
 
 
 # Read the decision and the protected row within the same SQL snapshot.

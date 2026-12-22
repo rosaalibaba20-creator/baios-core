@@ -42,6 +42,7 @@ from presentation.sandbox_identity import (
 )
 from presentation.tenant_club_api import (
     ACTIVITIES as TENANT_CLUB_ACTIVITIES_PATH,
+    DELETION_REQUEST as TENANT_CLUB_DELETION_REQUEST_PATH,
     LOOKUP as TENANT_CLUB_LOOKUP_PATH,
     MEMBERS as TENANT_CLUB_MEMBERS_PATH,
     RECOMMENDATION as TENANT_CLUB_RECOMMENDATION_PATH,
@@ -85,6 +86,7 @@ _ROUTE_ACTIONS = {
     (TENANT_CLUB_ACTIVITIES_PATH, "POST"): "tenant_club_record_activity",
     (TENANT_CLUB_ACTIVITIES_PATH, "GET"): "tenant_club_activity_history",
     TENANT_CLUB_WITHDRAW_PATH: "tenant_club_consent_withdraw",
+    TENANT_CLUB_DELETION_REQUEST_PATH: "tenant_club_deletion_request",
     TENANT_CLUB_REPORT_PATH: "tenant_club_report",
     TENANT_CLUB_RECOMMENDATION_PATH: "tenant_club_recommendation",
 }
