@@ -2,19 +2,22 @@
 
 این سند تمرین پشتیبان‌گیری و بازیابی پایگاه PostgreSQL محیط
 `deploy/staging` را روی همان میزبان و همان compose توضیح می‌دهد.
-هدف عددی RTO/RPO در این سند تعیین نمی‌شود: طبق رأی NO-GO
-(`docs/L4_GO_NO_GO_FA.md`) تصویب RTO/RPO و معیار پایش پیش از پایلوت
-واقعی تصمیم مالک و مسئول محیط است. این بسته فقط ابزار و روش ثبت
-شاهد را فراهم می‌کند تا زمان مشاهده‌شده با هدف مصوب مقایسه شود.
-نگه‌داری پیش‌فرض ۱۴ نسخه و فاصلهٔ اجرای پشتیبان نیز تصمیم عملیاتی
-مالک‌اند و به‌خودی‌خود RPO محسوب نمی‌شوند.
+اهداف پایلوت تصویب‌شدهٔ مالک (مطابق
+[اقدامات انسانی پذیرش L4](L4_HUMAN_ACTIONS_FA.md)، ۲۳ دسامبر ۲۰۲۶)
+عبارت‌اند از **RTO حداکثر ۴ ساعت** و **RPO حداکثر ۲۴ ساعت** با
+پشتیبان روزانه و تمرین بازیابی فصلی. این بسته ابزار و روش ثبت شاهد
+را فراهم می‌کند تا زمان مشاهده‌شده با هدف مصوب مقایسه شود؛ تمرین
+بازیابی روی میزبان هدف واقعی همچنان باز است و اندازه‌گیری آزمایشگاهی
+جای آن را نمی‌گیرد. نگه‌داری پیش‌فرض ۱۴ نسخه نیز باید با سیاست
+پاک‌شدن درخواست‌های حذف از پشتیبان (حداکثر ۳۰ روز) هماهنگ بماند.
 
 > English summary: `backup.sh` takes a custom-format `pg_dump` from the
 > running compose `db` service; `restore_drill.sh` restores it into a
 > separate drill database (never the live one without an explicit flag
 > plus confirmation), then checks club/consent/outbox/audit row counts
-> and prints the observed restore time. Numeric RTO/RPO targets remain
-> an owner decision; this package does not set them.
+> and prints the observed restore time. Owner-approved pilot targets
+> (`docs/L4_HUMAN_ACTIONS_FA.md`) are **RTO ≤ 4h** and **RPO ≤ 24h**
+> (daily backups, quarterly drills); the real target-host drill stays open.
 
 ## پیش‌نیاز
 
