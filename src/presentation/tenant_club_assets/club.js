@@ -28,6 +28,7 @@ const historyLimit = 25;
 let member = null;
 let enrollmentOperation = null;
 let withdrawalOperation = null;
+let deletionOperation = null;
 let activityRequest = null;
 let historyOffset = 0;
 
@@ -71,6 +72,7 @@ function clearMember() {
 function resetSellerContext() {
   enrollmentOperation = null;
   withdrawalOperation = null;
+  deletionOperation = null;
   element("consent").checked = false;
   clearMember();
 }
@@ -146,6 +148,7 @@ function findMember(enroll) {
     });
     enrollmentOperation = null;
     withdrawalOperation = null;
+    deletionOperation = null;
     element("first-name").value = "";
     element("consent").checked = false;
     element("member-name").textContent = member.first_name || "عضو باشگاه";
@@ -171,6 +174,18 @@ element("withdraw-consent").addEventListener("click", () => sellerAction(async (
   element("mobile").value = "";
   element("member-name").textContent = "";
   return "رضایت لغو شد.";
+}));
+element("request-deletion").addEventListener("click", () => sellerAction(async () => {
+  if (!member) throw new Error("ابتدا مشتری را پیدا کنید.");
+  deletionOperation ??= crypto.randomUUID();
+  const result = await request(`members/${member.member_id}/deletion-request`, sellerToken(), {
+    method: "POST", body: JSON.stringify({ operation_id: deletionOperation }),
+  });
+  if (result.status !== "pending_owner_policy") {
+    throw new Error("وضعیت درخواست حذف قابل تأیید نبود. دوباره تلاش کنید.");
+  }
+  deletionOperation = null;
+  return "درخواست حذف ثبت شد و در انتظار سیاست مالک است. هیچ داده‌ای حذف نشد و رضایت تغییر نکرد.";
 }));
 element("lookup").addEventListener("click", () => findMember(false));
 element("enroll").addEventListener("click", () => findMember(true));
