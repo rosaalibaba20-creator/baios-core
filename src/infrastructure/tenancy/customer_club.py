@@ -160,7 +160,7 @@ def upgrade_tenant_club_schema(session):
         cursor.execute("LOCK TABLE baios_tenant_club_members IN ACCESS EXCLUSIVE MODE")
         for table, markers in additions:
             cursor.execute(
-                "SELECT to_regclass(format('%I.%I', current_schema(), %s)) AS relation",
+                "SELECT to_regclass(format('%%I.%%I', current_schema(), %s::text)) AS relation",
                 (table,),
             )
             if cursor.fetchone()["relation"] is None:
