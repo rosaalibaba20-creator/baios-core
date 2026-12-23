@@ -3,6 +3,8 @@
 from datetime import UTC
 from uuid import UUID
 
+from psycopg import sql
+
 from domains.customer_club.membership import Member
 from domains.customer_club.report import ClubReport
 from infrastructure.repositories.customer_club_repository import _activity_from_row
@@ -15,9 +17,10 @@ _SCHEMA = (
     CREATE TABLE baios_tenant_club_members (
         tenant_id uuid NOT NULL,
         member_id uuid NOT NULL,
-        mobile text NOT NULL CHECK (mobile ~ '^[+]989[0-9]{9}$'),
+        mobile text CHECK (mobile ~ '^[+]989[0-9]{9}$'),
         first_name text,
         joined_at timestamptz NOT NULL,
+        anonymized_at timestamptz,
         PRIMARY KEY (tenant_id, member_id),
         UNIQUE (tenant_id, mobile)
     )
@@ -70,8 +73,10 @@ _SCHEMA = (
         member_id uuid NOT NULL,
         actor_id uuid NOT NULL,
         request_id uuid NOT NULL,
-        status text NOT NULL CHECK (status = 'pending_owner_policy'),
+        status text NOT NULL CHECK (status IN ('pending_owner_policy', 'completed')),
         recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        completed_at timestamptz,
+        completed_by uuid,
         PRIMARY KEY (tenant_id, operation_id),
         FOREIGN KEY (tenant_id, member_id)
             REFERENCES baios_tenant_club_members (tenant_id, member_id)
@@ -98,12 +103,12 @@ def tenant_club_schema_is_ready(cursor) -> bool:
                o.tenant_id, o.message_id, o.resource_id, o.event_type,
                o.request_id, o.payload, o.created_at,
                a.tenant_id, a.request_id, a.actor_id, a.action,
-               m.tenant_id, m.member_id, m.mobile, m.first_name, m.joined_at,
+               m.tenant_id, m.member_id, m.mobile, m.first_name, m.joined_at, m.anonymized_at,
                act.tenant_id, act.activity_id, act.member_id, act.kind, act.recorded_at,
                c.tenant_id, c.operation_id, c.member_id, c.actor_id, c.request_id,
                c.purpose, c.policy_version, c.decision, c.sequence, c.recorded_at,
                d.tenant_id, d.operation_id, d.member_id, d.actor_id, d.request_id,
-               d.status, d.recorded_at
+               d.status, d.recorded_at, d.completed_at, d.completed_by
           FROM baios_tenant_resources AS r
           CROSS JOIN baios_tenant_outbox AS o
           CROSS JOIN baios_tenant_audit AS a
@@ -120,10 +125,10 @@ def tenant_club_schema_is_ready(cursor) -> bool:
         "uuid", "uuid", "jsonb",  # resources
         "uuid", "uuid", "uuid", "text", "uuid", "jsonb", "timestamptz",  # outbox
         "uuid", "uuid", "uuid", "text",  # audit
-        "uuid", "uuid", "text", "text", "timestamptz",  # members
+        "uuid", "uuid", "text", "text", "timestamptz", "timestamptz",  # members
         "uuid", "uuid", "uuid", "text", "timestamptz",  # activities
         "uuid", "uuid", "uuid", "uuid", "uuid", "text", "text", "text", "bigint", "timestamptz",  # consent
-        "uuid", "uuid", "uuid", "uuid", "uuid", "text", "timestamptz",  # deletion requests
+        "uuid", "uuid", "uuid", "uuid", "uuid", "text", "timestamptz", "timestamptz", "uuid",  # deletion requests
     )
     return tuple(column.type_code for column in cursor.description) == tuple(types[k] for k in expected)
 
@@ -139,10 +144,9 @@ def create_tenant_club_schema(session):
 def upgrade_tenant_club_schema(session):
     """Upgrade known legacy tenant schema under caller-owned migration lock.
 
-    Adds the consent ledger and the deletion-request register when missing.
-    Never infer consent from existing membership, and never delete or
-    anonymize member data: a recorded deletion request stays
-    ``pending_owner_policy`` until the owner decides retention/deletion.
+    Adds the consent ledger and deletion-request register when missing, and
+    idempotently adds anonymization/completion columns without modifying or
+    deleting existing member rows or inferring consent.
     """
     if not session.is_active():
         raise RuntimeError("Active migration transaction required")
@@ -167,6 +171,43 @@ def upgrade_tenant_club_schema(session):
                 for statement in _SCHEMA:
                     if any(marker in statement for marker in markers):
                         cursor.execute(statement)
+        cursor.execute(
+            "ALTER TABLE baios_tenant_club_members ALTER COLUMN mobile DROP NOT NULL"
+        )
+        cursor.execute(
+            "ALTER TABLE baios_tenant_club_members ADD COLUMN IF NOT EXISTS anonymized_at timestamptz"
+        )
+        cursor.execute(
+            "ALTER TABLE baios_tenant_club_deletion_requests ADD COLUMN IF NOT EXISTS completed_at timestamptz"
+        )
+        cursor.execute(
+            "ALTER TABLE baios_tenant_club_deletion_requests ADD COLUMN IF NOT EXISTS completed_by uuid"
+        )
+        cursor.execute(
+            """
+            SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS definition
+              FROM pg_constraint AS con
+             WHERE con.conrelid = to_regclass(format('%I.baios_tenant_club_deletion_requests', current_schema()))
+               AND con.contype = 'c'
+               AND pg_get_constraintdef(con.oid) LIKE '%status%'
+            """
+        )
+        constraints = cursor.fetchall()
+        has_completed_check = any("'completed'" in row["definition"] for row in constraints)
+        if not has_completed_check:
+            for row in constraints:
+                cursor.execute(
+                    sql.SQL("ALTER TABLE baios_tenant_club_deletion_requests DROP CONSTRAINT {}").format(
+                        sql.Identifier(row["name"])
+                    )
+                )
+            cursor.execute(
+                """
+                ALTER TABLE baios_tenant_club_deletion_requests
+                    ADD CONSTRAINT baios_tenant_club_deletion_requests_status_check
+                    CHECK (status IN ('pending_owner_policy', 'completed'))
+                """
+            )
 
 
 def upgrade_tenant_consent_schema(session):
