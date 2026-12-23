@@ -9,8 +9,14 @@ class OutcomeStore:
     def __init__(self, projection, actor, role):
         self.p = projection
         self.s = projection.session
+        tenant = UUID(str(projection.tenant_id))
+        actor_uuid = UUID(str(actor))
+        if tenant.int == 0:
+            raise ValueError("tenant_id must be a non-zero UUID")
+        if actor_uuid.int == 0:
+            raise ValueError("actor must be a non-zero UUID")
         self.tenant = projection.tenant_id
-        self.actor = UUID(str(actor))
+        self.actor = actor_uuid
         self.role = role
 
     def gate(self, *roles):
