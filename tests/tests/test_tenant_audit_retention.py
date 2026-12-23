@@ -61,8 +61,14 @@ def test_tenant_audit_upgrade_and_dry_run_purge_isolation(postgres_url):
     now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
 
     # Create schema, simulate a legacy baios_tenant_audit table without recorded_at.
+    from infrastructure.tenancy.customer_club import (
+        create_tenant_club_schema,
+        tenant_club_schema_is_ready,
+    )
+
     def setup_legacy():
         create_tenant_schema(session)
+        create_tenant_club_schema(session)
         with session.cursor() as cursor:
             cursor.execute("ALTER TABLE baios_tenant_audit DROP COLUMN recorded_at")
             cursor.execute(
@@ -72,6 +78,7 @@ def test_tenant_audit_upgrade_and_dry_run_purge_isolation(postgres_url):
             )
 
     run(setup_legacy)
+    assert container.database_provider.is_ready(additional_schema_check=tenant_club_schema_is_ready) is False
 
     # Upgrade is idempotent and preserves existing rows with a populated recorded_at.
     def upgrade_twice():
@@ -88,6 +95,7 @@ def test_tenant_audit_upgrade_and_dry_run_purge_isolation(postgres_url):
             assert row["recorded_at"] is not None
 
     run(upgrade_twice)
+    assert container.database_provider.is_ready(additional_schema_check=tenant_club_schema_is_ready) is True
 
     def seed():
         with session.cursor() as cursor:
