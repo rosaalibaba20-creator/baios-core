@@ -138,6 +138,8 @@ def test_postgres_audit_retention_cli_tenant_and_all_scopes(
         audit_retention_cli.main(
             ["--scope", "tenant", "--tenant-id", "00000000-0000-0000-0000-000000000000"]
         )
+    with pytest.raises(SystemExit):
+        audit_retention_cli.main(["--app"])
 
     # Dry-run --scope tenant reports only eligible count for tenant A.
     assert (

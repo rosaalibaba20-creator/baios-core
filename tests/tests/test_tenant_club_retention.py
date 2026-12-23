@@ -210,6 +210,28 @@ def test_anonymization_upgrade_execution_rollback_isolation_and_cli(postgres_url
     with pytest.raises(DeletionRequestNotFound):
         lifecycle_b.execute_deletion(deletion_op, actor_b, uuid4(), apply=True)
 
+    # CLI rejects zero UUIDs and abbreviated destructive flags before touching DB.
+    zero_uuid = "00000000-0000-0000-0000-000000000000"
+    for invalid_argv in (
+        ["status", "--tenant-id", zero_uuid, "--actor-id", str(actor_a)],
+        ["status", "--tenant-id", str(tenant_a), "--actor-id", zero_uuid],
+        [
+            "execute-deletion",
+            "--tenant-id", str(tenant_a),
+            "--actor-id", str(actor_a),
+            "--operation-id", zero_uuid,
+        ],
+        [
+            "execute-deletion",
+            "--tenant-id", str(tenant_a),
+            "--actor-id", str(actor_a),
+            "--operation-id", str(deletion_op),
+            "--app",
+        ],
+    ):
+        with pytest.raises(SystemExit):
+            club_retention_cli.main(invalid_argv)
+
     # CLI defaults to dry-run and changes nothing.
     monkeypatch.setenv("BAIOS_DATABASE_URL", postgres_url)
     assert club_retention_cli.main([

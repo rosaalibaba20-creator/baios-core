@@ -47,7 +47,8 @@ def _run_tenant(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Count or purge expired non-personal audit logs"
+        description="Count or purge expired non-personal audit logs",
+        allow_abbrev=False,
     )
     parser.add_argument(
         "--scope",
