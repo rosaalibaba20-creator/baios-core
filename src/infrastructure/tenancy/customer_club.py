@@ -337,6 +337,41 @@ class PostgresTenantClubRepository:
             )
             return ClubReport(**cursor.fetchone())
 
+    def reports(self, *periods):
+        if not periods:
+            return []
+        with self.session.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT summary.*
+                FROM unnest(%s::timestamptz[], %s::timestamptz[])
+                    WITH ORDINALITY AS period(starts_at, ends_at, period_number)
+                CROSS JOIN LATERAL (
+                    SELECT
+                        (SELECT count(*) FROM baios_tenant_club_members
+                         WHERE tenant_id = %s AND joined_at >= period.starts_at AND joined_at < period.ends_at) AS new_members,
+                        count(*) FILTER (WHERE activity.kind = 'purchase') AS purchases,
+                        count(*) FILTER (WHERE activity.kind = 'visit') AS visits,
+                        count(DISTINCT activity.member_id) FILTER (WHERE EXISTS (
+                            SELECT 1 FROM baios_tenant_club_activities AS earlier
+                            WHERE earlier.tenant_id = activity.tenant_id AND earlier.member_id = activity.member_id
+                              AND earlier.recorded_at < date_trunc('day', activity.recorded_at, 'Asia/Tehran')
+                        )) AS returning_members
+                    FROM baios_tenant_club_activities AS activity
+                    WHERE activity.tenant_id = %s AND activity.recorded_at >= period.starts_at
+                      AND activity.recorded_at < period.ends_at
+                ) AS summary
+                ORDER BY period.period_number
+                """,
+                (
+                    [start for start, _ in periods],
+                    [end for _, end in periods],
+                    self.tenant_id,
+                    self.tenant_id,
+                ),
+            )
+            return [ClubReport(**row) for row in cursor]
+
 
 class TenantClubOutbox:
     def __init__(self, scope, tenant_id):
