@@ -160,7 +160,9 @@ class PostgresOutboxRepository:
         envelopes = self.envelope_store.get_by_ids([row["message_id"] for row in rows])
         return [_message_from_row(row, envelope=envelopes.get(row["message_id"])) for row in rows]
 
-    def trace_request(self, request_id: UUID) -> list[dict]:
+    def trace_request(self, request_id: UUID, *, limit: int = 100) -> list[dict]:
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Trace limit must be an integer between 1 and 1000")
         # CLI diagnostics must not wait indefinitely on a concurrent table lock.
         open_cursor = (
             self.session.cursor if self.session.is_active() else self.session.connection.probe_cursor
@@ -172,8 +174,9 @@ class PostgresOutboxRepository:
                 FROM baios_outbox
                 WHERE request_id = %s
                 ORDER BY created_at, message_id
+                LIMIT %s
                 """,
-                (request_id,),
+                (request_id, limit),
             )
             return cursor.fetchall()
 
@@ -212,6 +215,8 @@ class PostgresOutboxRepository:
         return counts, oldest_pending
 
     def get_pending_ids(self, *, limit: int | None = None):
+        if limit is not None and (type(limit) is not int or limit <= 0):
+            raise ValueError("Pending batch limit must be a positive integer")
         with self.session.cursor() as cursor:
             cursor.execute(
                 """
