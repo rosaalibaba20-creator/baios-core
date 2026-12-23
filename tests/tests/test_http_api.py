@@ -644,8 +644,16 @@ def test_identifier_validation_keeps_exact_keys_and_old_records_readable(backend
     deliveries = []
     container.bus.subscribe(ContractCreated, deliveries.append)
     legacy = {**CONTRACT, "contract_id": "  ", "customer_id": " "}
-    row = Contract(legacy["title"], legacy["start_date"], legacy["end_date"], legacy["customer_id"])
-    row.id = legacy["contract_id"]
+    created = datetime(2026, 11, 1, tzinfo=UTC)
+    row = Contract.from_storage(
+        contract_id=legacy["contract_id"],
+        title=legacy["title"],
+        start_date=legacy["start_date"],
+        end_date=legacy["end_date"],
+        customer=legacy["customer_id"],
+        created_at=created,
+        updated_at=created,
+    )
     container.contract_repository.save(row)
     current = {**CONTRACT, "contract_id": " C/HTTP ", "customer_id": " CU-TEST "}
 

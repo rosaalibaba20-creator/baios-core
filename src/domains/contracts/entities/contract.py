@@ -12,6 +12,8 @@ class Contract(BaseEntity):
     def __init__(self, title, start_date, end_date, customer):
         if not isinstance(title, str) or not title.strip():
             raise ContractValidationError("Contract title must contain non-whitespace text.")
+        if not isinstance(customer, str) or not customer.strip():
+            raise ContractValidationError("Contract customer must contain non-whitespace text.")
 
         start = _parse_date(start_date, "start_date")
         end = _parse_date(end_date, "end_date")
