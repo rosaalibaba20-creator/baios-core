@@ -2,7 +2,7 @@
 
 ## به‌روزرسانی پس از ادغام‌های ۲۱ تا ۲۳ دسامبر ۲۰۲۶
 
-روی `main` فعلی (`05a2925`؛ CI روی `main` برای `cf89c2a`: [`51276529157`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51276529157)؛ CI سرشاخهٔ #198: [`51206257655`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51206257655): `485` Memory + `20` staging + `282` PostgreSQL 16 + `2` Chromium، صفر skip) ادغام‌های PR #179 تا PR #198 ثبت شده‌اند، از جمله ابزارهای اجرای ناشناس‌سازی درخواست حذف (#193)، پاک‌سازی ۳۰روزهٔ پشتیبان (#194)، پاک‌سازی ۱۲ماههٔ `baios_access_audit` (#195)، بررسی ۷ جدول scoped و RTO/RPO در `restore_drill.sh` (#196)، ستون `recorded_at` و پاک‌سازی ۱۲ماههٔ `baios_tenant_audit` (#197) و ناشناس‌سازی ۱۲ماههٔ بی‌فعالیتی و فرمان `anonymize-inactive` (#198).
+روی `main` فعلی (`abeca12`؛ CI روی `main` برای `4a77e35`: [`51281224978`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51281224978)؛ CI سرشاخهٔ #204: [`51280581327`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280581327): `526` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium، صفر skip) ادغام‌های PR #179 تا PR #204 ثبت شده‌اند، از جمله CLI واحد ممیزی (#199)، اعتبارسنجی `Contract.customer` (#201)، محدودسازی ردیابی و صف خروجی (#202 و #204) و بررسی ستون `baios_tenant_audit.recorded_at` در آمادگی (#203).
 
 وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است و هیچ ردیفی PASS نشده است. سیاست نگهداری/حذف، آستانهٔ رسمی **۵** و اهداف **RTO ≤ ۴ ساعت / RPO ≤ ۲۴ ساعت** تصویب و ابزارهای اجرای آن‌ها با پیش‌فرض فقط‌نمایش ادغام شده‌اند؛ باقی‌ماندهٔ واقعی پیش از دادهٔ واقعی: رأی بازبین انسان مستقل، تمرین با فروشنده و مالک واقعی مغازه، بازبینی حقوقی و تمرین بازیابی روی میزبان هدف. درصد تازه‌ای اعلام نمی‌شود.
 
