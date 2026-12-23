@@ -102,7 +102,7 @@ def tenant_club_schema_is_ready(cursor) -> bool:
         SELECT r.tenant_id, r.resource_id, r.payload,
                o.tenant_id, o.message_id, o.resource_id, o.event_type,
                o.request_id, o.payload, o.created_at,
-               a.tenant_id, a.request_id, a.actor_id, a.action,
+               a.tenant_id, a.request_id, a.actor_id, a.action, a.recorded_at,
                m.tenant_id, m.member_id, m.mobile, m.first_name, m.joined_at, m.anonymized_at,
                act.tenant_id, act.activity_id, act.member_id, act.kind, act.recorded_at,
                c.tenant_id, c.operation_id, c.member_id, c.actor_id, c.request_id,
@@ -124,7 +124,7 @@ def tenant_club_schema_is_ready(cursor) -> bool:
     expected = (
         "uuid", "uuid", "jsonb",  # resources
         "uuid", "uuid", "uuid", "text", "uuid", "jsonb", "timestamptz",  # outbox
-        "uuid", "uuid", "uuid", "text",  # audit
+        "uuid", "uuid", "uuid", "text", "timestamptz",  # audit
         "uuid", "uuid", "text", "text", "timestamptz", "timestamptz",  # members
         "uuid", "uuid", "uuid", "text", "timestamptz",  # activities
         "uuid", "uuid", "uuid", "uuid", "uuid", "text", "text", "text", "bigint", "timestamptz",  # consent
