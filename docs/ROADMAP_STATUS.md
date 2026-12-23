@@ -1,5 +1,9 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ چهارم)؛ هم‌ترازسازی با مصوبات مالک (L4 همچنان HOLD / NO-GO)
+
+مصوبات رسمی مالک در [L4_HUMAN_ACTIONS_FA.md](L4_HUMAN_ACTIONS_FA.md) (PR #190، کامیت `4059f38`) و اجرای خودکار آزمون‌های `deploy/staging/` در CI (PR #191، کامیت `2e28c78`، [CI روی main: `51201910109`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51201910109): `472` Memory + `20` staging + `280` PostgreSQL 16 + `2` Chromium موفق، صفر skip) روی `main` ادغام شدند. در PR جاری کامنت کد `recommend_club_follow_up.py` (آستانهٔ رسمی تأییدشدهٔ **۵**)، `BACKUP_RESTORE_DRILL_FA.md` (اهداف **RTO ≤ ۴ ساعت** و **RPO ≤ ۲۴ ساعت**)، `L4_INDEPENDENT_REVIEW_FA.md`، `L4_ACCEPTANCE_REPORT_FA.md`، `L4_GO_NO_GO_FA.md`، `L4_ACCEPTANCE_EVIDENCE_MATRIX.csv` و `.agents/factory/RECOVERY_CHECKPOINT.md` با مصوبات رسمی هم‌تراز می‌شوند. موارد باقی‌ماندهٔ واقعی پیش از دادهٔ واقعی: رأی بازبین انسان مستقل، تمرین با فروشنده و مالک واقعی مغازه، بازبینی حقوقی متن رضایت/سیاست، تمرین بازیابی روی میزبان هدف و پیاده‌سازی اجرای حذف مطابق سیاست مصوب. درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ سوم)؛ L4 همچنان HOLD / NO-GO
 
 تکمیل بررسی راه‌اندازی و پروب staging (جدول هفتم `baios_tenant_club_deletion_requests` در `start.py`، بررسی منشأ A1 و رد ۴۰۳ فروشنده در `probe.py` و تست محافظ `test_staging_schema_check.py`؛ PR #189، کامیت `73af43b`، [CI روی main: `51200457232`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51200457232) شامل `472` Memory، `280` PostgreSQL 16 و `2` Chromium موفق، صفر skip) روی `main` ادغام شد. در PR جاری آزمون‌های موجود `deploy/staging/` (`14` تست `unittest` و `6` تست `pytest` برای `backup.sh`/`restore_drill.sh`) به جاب Memory در `.github/workflows/tests.yml` متصل می‌شوند و نقطهٔ بازیابی `.agents/factory/RECOVERY_CHECKPOINT.md` و اسناد شواهد L4 با `73af43b` هم‌تراز می‌شوند. تمام گام‌های مسدودکنندهٔ L4 اکنون انسانی یا تصمیم مالک‌اند؛ درصد تازه اعلام نمی‌شود.

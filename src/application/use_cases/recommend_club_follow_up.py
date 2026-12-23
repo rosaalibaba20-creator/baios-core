@@ -18,9 +18,9 @@ ClubRecommendationReason = Literal[
 # Zero identifies nobody and counts at or above the threshold stay exact.
 # Owner-facing surfaces (club report, recommendation API/UI, mission
 # checkpoint) keep exact counts: that is the owner's own tenant data.
-# The threshold is a provisional engineering default pending owner
-# confirmation before real pilot data; the coarse reason is still derived
-# from exact counts internally and reveals no exact small count.
+# The threshold of 5 is the owner-confirmed official policy recorded in
+# docs/L4_HUMAN_ACTIONS_FA.md (2026-12-23); the coarse reason is still
+# derived from exact counts internally and reveals no exact small count.
 SMALL_COUNT_THRESHOLD = 5
 SUPPRESSED_SMALL_COUNT = "suppressed_small_count"
 

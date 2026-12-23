@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ چهارم)، هم‌ترازسازی اسناد و کامنت کد با مصوبات رسمی مالک
+
+- PR #190 (`4059f38`، افزودن `docs/L4_HUMAN_ACTIONS_FA.md`) و PR #191 (`2e28c78`، [CI `51201910109`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51201910109): `472` Memory + `14` staging `unittest` + `6` staging `pytest` + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) در `main` ادغام شدند.
+- کامنت `SMALL_COUNT_THRESHOLD = 5` در `src/application/use_cases/recommend_club_follow_up.py` از «پیش‌فرض مهندسی موقت» به سیاست رسمی تأییدشدهٔ مالک (`docs/L4_HUMAN_ACTIONS_FA.md`) به‌روز شد (بدون تغییر رفتار اجرایی).
+- اسناد `BACKUP_RESTORE_DRILL_FA.md` (اهداف RTO ≤ ۴ ساعت / RPO ≤ ۲۴ ساعت)، `L4_INDEPENDENT_REVIEW_FA.md`، `L4_ACCEPTANCE_REPORT_FA.md`، `L4_GO_NO_GO_FA.md`، `L4_ACCEPTANCE_EVIDENCE_MATRIX.csv` و `.agents/factory/RECOVERY_CHECKPOINT.md` هم‌تراز شدند. وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است و درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ سوم)، اتصال تست‌های staging به CI و هم‌ترازسازی نقطهٔ بازیابی
 
 - PR #189 در `main` (`73af43b`، [CI `51200457232`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51200457232): `472` Memory + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) ادغام شد.
