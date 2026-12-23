@@ -4,16 +4,21 @@ import socket
 import subprocess
 import sys
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+
+from bootstrap.container import Container
+from domains.customer_club.activity import Activity
+from domains.customer_club.membership import Member
 
 
 @contextmanager
@@ -50,8 +55,31 @@ def _running_customer_club_api(env, app="presentation.http_api:create_app", cwd=
             server.wait()
 
 
+def seed_recommendation_periods(postgres_url):
+    container = Container(postgres_url)
+    repository = container.customer_club.repository
+    returning = Member(uuid4(), "+989000000041", None, datetime(2025, 1, 13, 8, tzinfo=UTC))
+    first_visit = Member(uuid4(), "+989000000042", None, datetime(2025, 1, 14, 8, tzinfo=UTC))
+
+    def seed():
+        repository.insert_member(returning)
+        repository.insert_member(first_visit)
+        for member, day, hour in (
+            (returning, 13, 9),
+            (returning, 14, 9),
+            (first_visit, 15, 9),
+            (returning, 16, 9),
+        ):
+            repository.insert_activity(Activity(
+                uuid4(), member.member_id, "visit", datetime(2025, 1, day, hour, tzinfo=UTC),
+            ))
+
+    container.unit_of_work.run(seed)
+
+
 @pytest.mark.postgres
 def test_customer_club_in_browser(postgres_url):
+    seed_recommendation_periods(postgres_url)
     seller_key, owner_key = token_urlsafe(30), token_urlsafe(30)
     env = dict(
         os.environ,
