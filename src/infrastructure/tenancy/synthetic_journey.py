@@ -48,12 +48,15 @@ class _ScopedJourneyOutbox(TenantClubOutbox):
             correlation_id=row["request_id"],
         ) if row else None
 
-    def trace_request(self, request_id):
+    def trace_request(self, request_id, *, limit: int = 100):
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Trace limit must be an integer between 1 and 1000")
         with self.session.cursor() as cursor:
             cursor.execute("""
                 SELECT message_id::text AS message_id FROM baios_tenant_outbox
                 WHERE tenant_id = %s AND request_id = %s ORDER BY created_at, message_id
-            """, (self.tenant_id, request_id))
+                LIMIT %s
+            """, (self.tenant_id, request_id, limit))
             return cursor.fetchall()
 
 

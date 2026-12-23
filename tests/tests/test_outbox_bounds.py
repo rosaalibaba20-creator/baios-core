@@ -80,3 +80,32 @@ def test_get_pending_ids_allows_none_and_positive_int():
     assert repo.session.cursor_obj.executed[0][1] == (None,)
     assert repo.get_pending_ids(limit=10) == ["m1"]
     assert repo.session.cursor_obj.executed[1][1] == (10,)
+
+
+def _make_scoped_outbox(rows=()):
+    from infrastructure.tenancy.synthetic_journey import _ScopedJourneyOutbox
+
+    outbox = object.__new__(_ScopedJourneyOutbox)
+    outbox.session = _Session(rows)
+    outbox.tenant_id = uuid4()
+    return outbox
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1, 1001, True, False, 1.5, "10"])
+def test_scoped_trace_request_rejects_invalid_limit_without_sql(bad_limit):
+    outbox = _make_scoped_outbox()
+    with pytest.raises(ValueError, match="Trace limit"):
+        outbox.trace_request(uuid4(), limit=bad_limit)
+    assert outbox.session.cursor_obj.executed == []
+
+
+def test_scoped_trace_request_applies_default_and_explicit_limit():
+    request_id = uuid4()
+    outbox = _make_scoped_outbox([{"message_id": "m1"}])
+    assert len(outbox.trace_request(request_id)) == 1
+    sql, params = outbox.session.cursor_obj.executed[0]
+    assert "LIMIT %s" in sql
+    assert params == (outbox.tenant_id, request_id, 100)
+
+    outbox.trace_request(request_id, limit=10)
+    assert outbox.session.cursor_obj.executed[1][1] == (outbox.tenant_id, request_id, 10)
