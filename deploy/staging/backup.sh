@@ -14,6 +14,7 @@ DB_NAME="${BAIOS_DB_NAME:-baios_staging}"
 DB_USER="${BAIOS_DB_USER:-baios_staging}"
 BACKUP_DIR="${BAIOS_BACKUP_DIR:-$HOME/baios-staging-backups}"
 KEEP="${BAIOS_BACKUP_KEEP:-14}"
+MAX_AGE_DAYS="${BAIOS_BACKUP_MAX_AGE_DAYS:-30}"
 DRY_RUN=0
 
 usage() {
@@ -21,13 +22,14 @@ usage() {
 Usage: backup.sh [--dry-run]
 
 Environment (names only; values stay on the host):
-  BAIOS_BACKUP_DIR    destination directory (default: ~/baios-staging-backups)
-  BAIOS_BACKUP_KEEP   number of newest dumps to retain (default: 14)
-  BAIOS_COMPOSE_FILE  compose file (default: compose.yml next to this script)
-  BAIOS_ENV_FILE      compose env file (default: .staging.env next to this script)
-  BAIOS_DB_SERVICE    compose service name (default: db)
-  BAIOS_DB_NAME       database name (default: baios_staging)
-  BAIOS_DB_USER       database user (default: baios_staging)
+  BAIOS_BACKUP_DIR          destination directory (default: ~/baios-staging-backups)
+  BAIOS_BACKUP_KEEP         number of newest dumps to retain (default: 14)
+  BAIOS_BACKUP_MAX_AGE_DAYS max dump age in days before purge (default: 30)
+  BAIOS_COMPOSE_FILE        compose file (default: compose.yml next to this script)
+  BAIOS_ENV_FILE            compose env file (default: .staging.env next to this script)
+  BAIOS_DB_SERVICE          compose service name (default: db)
+  BAIOS_DB_NAME             database name (default: baios_staging)
+  BAIOS_DB_USER             database user (default: baios_staging)
 EOF
 }
 
@@ -43,13 +45,16 @@ done
 case "$KEEP" in
     ''|*[!0-9]*|0) echo "FAIL: BAIOS_BACKUP_KEEP must be a positive integer." >&2; exit 2 ;;
 esac
+case "$MAX_AGE_DAYS" in
+    ''|*[!0-9]*|0) echo "FAIL: BAIOS_BACKUP_MAX_AGE_DAYS must be a positive integer." >&2; exit 2 ;;
+esac
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FINAL="$BACKUP_DIR/${DB_NAME}-${TIMESTAMP}.dump"
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY-RUN: would pg_dump database '$DB_NAME' (service '$DB_SERVICE') to $FINAL"
-    echo "DRY-RUN: would retain the newest $KEEP dump(s) in $BACKUP_DIR"
+    echo "DRY-RUN: would retain the newest $KEEP dump(s) up to $MAX_AGE_DAYS day(s) old in $BACKUP_DIR"
     exit 0
 fi
 
@@ -113,17 +118,31 @@ if command -v sha256sum >/dev/null 2>&1; then
     chmod 600 "$FINAL.sha256"
 fi
 
-# Rotation: keep the newest $KEEP dumps (timestamped names sort by age).
+# Rotation: keep the newest $KEEP dumps and purge any dump older than $MAX_AGE_DAYS days.
+CUTOFF_STAMP="$(date -u -d "${MAX_AGE_DAYS} days ago" +%Y%m%dT%H%M%SZ 2>/dev/null || python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=${MAX_AGE_DAYS})).strftime('%Y%m%dT%H%M%SZ'))")"
 COUNT=0
+PREFIX="${DB_NAME}-"
 while IFS= read -r old; do
+    [ -n "$old" ] || continue
+    BASE="$(basename "$old")"
+    STAMP="${BASE#"$PREFIX"}"
+    STAMP="${STAMP%.dump}"
     COUNT=$((COUNT + 1))
-    if [ "$COUNT" -gt "$KEEP" ]; then
+    EXPIRED=0
+    if [ "$old" != "$FINAL" ] && [[ "$STAMP" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] && [ "$STAMP" \< "$CUTOFF_STAMP" ]; then
+        EXPIRED=1
+    fi
+    if [ "$COUNT" -gt "$KEEP" ] || [ "$EXPIRED" -eq 1 ]; then
         rm -f "$old" "$old.sha256"
-        echo "Rotated out: $(basename "$old")"
+        if [ "$EXPIRED" -eq 1 ]; then
+            echo "Expired (>${MAX_AGE_DAYS}d): $BASE"
+        else
+            echo "Rotated out: $BASE"
+        fi
     fi
 done <<EOF
 $(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}-*.dump" | sort -r)
 EOF
 
 SIZE="$(wc -c < "$FINAL" | tr -d ' ')"
-echo "SUCCESS: backup written to $FINAL ($SIZE bytes); retaining newest $KEEP dump(s)."
+echo "SUCCESS: backup written to $FINAL ($SIZE bytes); retaining newest $KEEP dump(s) up to $MAX_AGE_DAYS day(s) old."
