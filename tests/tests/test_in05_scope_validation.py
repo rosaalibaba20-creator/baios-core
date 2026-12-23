@@ -29,3 +29,14 @@ def test_outcome_store_accepts_non_nil_uuids():
     store = OutcomeStore(projection, str(actor), "owner")
     assert store.tenant == tenant
     assert store.actor == actor
+
+
+def test_outcome_projection_rejects_nil_and_accepts_valid_tenant_id():
+    from infrastructure.outcome_projection import OutcomeProjection
+
+    with pytest.raises(ValueError, match="tenant_id"):
+        OutcomeProjection(object(), _NIL)
+
+    tenant = uuid4()
+    projection = OutcomeProjection(object(), str(tenant))
+    assert projection.tenant_id == tenant

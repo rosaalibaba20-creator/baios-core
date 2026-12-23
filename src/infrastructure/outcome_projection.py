@@ -10,8 +10,11 @@ from uuid import UUID
 
 class OutcomeProjection:
     def __init__(self, session, tenant_id):
+        tenant = UUID(str(tenant_id))
+        if tenant.int == 0:
+            raise ValueError("tenant_id must be a non-zero UUID")
         self.session = session
-        self.tenant_id = UUID(str(tenant_id))
+        self.tenant_id = tenant
 
     def _require_transaction(self):
         if not self.session.is_active():
