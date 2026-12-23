@@ -139,6 +139,38 @@ async function run() {
     assert.equal(await page.locator("#recommendation").isVisible(), true);
     assert.ok((await page.locator("#recommendation").textContent()).includes("تعداد اعضای برگشتی نسبت به بازهٔ قبلی کاهش نداشته است."));
 
+    // Switching from owner to seller clears owner outcomes and discards stale in-flight reports.
+    await page.locator("#show-seller").click();
+    await page.locator("#show-owner").click();
+    assert.equal(await page.locator("#report").isVisible(), false);
+    assert.equal(await page.locator("#recommendation").isVisible(), false);
+    assert.equal(await page.locator("#owner-status").textContent(), "");
+
+    let releaseReport;
+    let reportStarted;
+    const mayReturn = new Promise((resolve) => { releaseReport = resolve; });
+    const requested = new Promise((resolve) => { reportStarted = resolve; });
+    await page.route((url) => url.pathname === "/v1/sandbox/tenant-club/report", async (route) => {
+      reportStarted();
+      await mayReturn;
+      await route.fulfill({
+        json: { new_members: 1, purchases: 1, visits: 2, returning_members: 1 },
+      });
+    }, { times: 1 });
+    await reportButton.click();
+    try {
+      await page.getByText("در حال دریافت گزارش…", { exact: true }).waitFor();
+      await requested;
+      await page.locator("#show-seller").click();
+      await page.locator("#show-owner").click();
+    } finally {
+      releaseReport();
+    }
+    await page.waitForFunction(() => !document.getElementById("owner-controls").disabled);
+    assert.equal(await page.locator("#report").isVisible(), false);
+    assert.equal(await page.locator("#recommendation").isVisible(), false);
+    assert.equal(await page.locator("#owner-status").textContent(), "");
+
     // Deletion-request intake: records pending_owner_policy without deleting data or withdrawing consent.
     await page.locator("#show-seller").click();
     await page.locator("#seller-token").fill(sellerKey);
