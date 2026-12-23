@@ -1,9 +1,9 @@
 # نقطه بازیابی (`RECOVERY_CHECKPOINT.md`)
 
 - **Project ID:** `BAIOS-CORE-ANTIGRAVITY-001` (پس از `BAIOS-CDF-001`)
-- **Base Branch / SHA:** `main` (`fe18acfc78c7d8f05163b7ad3f4d895cae954c83`, ادغام‌شده تا PR #209 و #103 تا #106 / #126؛ CI `BAIOS tests` روی `main`: [`51344366299`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51344366299): `548` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **864 موفق، صفر شکست، صفر skip**؛ CI `BAIOS agent candidate staging`: [`51365674424`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51365674424): `66` موفق)
-- **Working Branch:** `dev/l4-docs-sync-fe18acf`
-- **Completed Technical Milestones (PRs #179–#209 and #103–#106 / #126 on `main`):**
+- **Base Branch / SHA:** `main` (`4f99016b66b7c1b52c48dce962068b827eec88ee`, ادغام‌شده تا PR #214 و #103 تا #106 / #126؛ CI سرشاخهٔ #214: [`51398267546`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398267546): `553` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **869 موفق، صفر شکست، صفر skip، صفر annotation**؛ آخرین CI کامل‌شدهٔ `main`: [`51398473262`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398473262) روی `dd3b42c`)
+- **Working Branch:** `dev/l4-docs-sync-4f99016`
+- **Completed Technical Milestones (PRs #179–#214 and #103–#106 / #126 on `main`):**
   - گارد انقضای Lease مأموریت (`#179`, `1f9dcc5`)
   - تعریف بازگشت بر مبنای روز تهران و پنهان‌سازی پس از لغو رضایت D01/D02 (`#180`, `cd008c7`)
   - وضعیت صریح `no_handler` اجراکننده (`#181`, `1a86d9e`)
@@ -40,7 +40,12 @@
   - الزامی‌کردن گزینه‌های صریح CLI خط مبنای بیمه (`#105`, `386520a`)
   - تابع کمکی مستقل `summarize_counts` در `report_summary.py` (`#126`, `8291e3d`)
   - مقایسهٔ بازه‌های باشگاه مشتریان از یک snapshot واحد با حفظ قاعدهٔ D01 (`#106`, `fe18acf`)
-- **Open Technical PR:** PR `#210` (هم‌سان‌سازی محافظ پاسخ قدیمی `ownerViewVersion` در `src/presentation/tenant_club_assets/club.js` و `tests/browser/tenant_club.cjs`)؛ پیش‌نویس‌های `#155` و `#157` (خارج از MVP فعلی) باز و دست‌نخورده‌اند.
+  - هم‌سان‌سازی محافظ `ownerViewVersion` و متن `owner_permission_required` در `tenant_club_assets/club.js` (`#210`, `7d49508`)
+  - هم‌ترازسازی اسناد L4 و ماتریس با `fe18acf` (`#211`, `a5481de`)
+  - ارتقای پین‌شدهٔ `actions/upload-artifact` به `v7.0.2` (`node24`) و حذف کامل هشدار deprecation (`#212`, `8d0c357`)
+  - افزودن `allow_abbrev=False` و رد UUID صفر در `audit_retention_cli.py` و `club_retention_cli.py` (`#213`, `dd3b42c`)
+  - افزودن `allow_abbrev=False` و رد UUID صفر در `mission_runner_cli.py` و `postgres_cli.py` (`#214`, `4f99016`)
+- **Open Technical PR:** هیچ PR فنی بازی باقی نمانده است (فقط همین PR هم‌ترازسازی اسناد؛ پیش‌نویس‌های `#155` و `#157` خارج از MVP فعلی باز و دست‌نخورده‌اند).
 - **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی؛ ۱۴ ردیف مصنوعی `HMD` و ۱ ردیف تاریخی `CI-BASE` در CSV `PASS` دارند).
 - **Owner-Approved Policies (PR #190, `4059f38`, [L4_HUMAN_ACTIONS_FA.md](../../docs/L4_HUMAN_ACTIONS_FA.md)):**
   - سیاست نگهداری/حذف داده (۱۲ ماه بی‌فعالیتی، اجرای درخواست حذف تا ۷ روز کاری، پاک‌شدن از پشتیبان تا ۳۰ روز، ممیزی غیرشخصی تا ۱۲ ماه)

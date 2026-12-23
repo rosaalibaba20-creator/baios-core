@@ -2,7 +2,7 @@
 
 ## به‌روزرسانی پس از ادغام‌های ۲۱ تا ۲۳ دسامبر ۲۰۲۶
 
-روی `main` فعلی (`fe18acf`؛ [CI `BAIOS tests` روی `main`: `51344366299`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51344366299) با `548` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **864 آزمون موفق، صفر شکست، صفر skip**؛ [CI `BAIOS agent candidate staging`: `51365674424`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51365674424) با `66` موفق) ادغام‌های PR #179 تا #209 و PR #103، #104، #105، #106 و #126 ثبت شده‌اند.
+روی `main` فعلی (`4f99016`؛ [CI سرشاخهٔ #214: `51398267546`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398267546) با `553` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **869 آزمون موفق، صفر شکست، صفر skip، صفر annotation**؛ آخرین CI کامل‌شدهٔ `main`: [`51398473262`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398473262) روی `dd3b42c`) ادغام‌های PR #179 تا #214 و PR #103، #104، #105، #106 و #126 ثبت شده‌اند.
 
 وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است و **۰ از ۳۲ محور اصلی** ۸ جزء `PASS` شده‌اند (۱۴ ردیف مصنوعی `HMD` و ۱ ردیف تاریخی `CI-BASE` در ماتریس وضعیت `PASS` دارند و ۳۹ ردیف `HOLD` هستند). سیاست نگهداری/حذف، آستانهٔ رسمی **۵** و اهداف **RTO ≤ ۴ ساعت / RPO ≤ ۲۴ ساعت** تصویب و ابزارهای اجرای آن‌ها با پیش‌فرض فقط‌نمایش ادغام شده‌اند؛ باقی‌ماندهٔ واقعی پیش از دادهٔ واقعی: رأی بازبین انسان مستقل، تمرین با فروشنده و مالک واقعی مغازه، بازبینی حقوقی و تمرین بازیابی روی میزبان هدف. درصد تازه‌ای اعلام نمی‌شود.
 

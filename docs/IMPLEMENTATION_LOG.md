@@ -1,5 +1,14 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام PR #210 تا #214 روی `4f99016`
+
+- **PR #210 (`7d49508`)** — هم‌سان‌سازی محافظ پاسخ قدیمی `ownerViewVersion` / `resetOwnerView()` و متن `owner_permission_required` در `src/presentation/tenant_club_assets/club.js` همراه با آزمون رگرسیون پاسخ تأخیردار در `tests/browser/tenant_club.cjs`.
+- **PR #211 (`a5481de`)** — هم‌ترازسازی اسناد L4، ماتریس و نقطهٔ بازیابی با `fe18acf` (ادغام‌های `#208`، `#209` و `#103` تا `#106` / `#126`).
+- **PR #212 (`8d0c357`، [CI روی `main`: `51397987313`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51397987313))** — ارتقای پین‌شدهٔ `actions/upload-artifact` به `v7.0.2` (`node24`) و حذف کامل هشدار deprecation نسخهٔ Node.js 20.
+- **PR #213 (`dd3b42c`، [CI روی `main`: `51398473262`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398473262))** — افزودن `allow_abbrev=False` و رد UUID صفر پیش از اتصال به DB در `audit_retention_cli.py` و `club_retention_cli.py`.
+- **PR #214 (`4f99016`، [CI سرشاخه: `51398267546`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398267546): `553` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **869 موفق، 0 شکست، 0 skip، 0 annotation**)** — افزودن `allow_abbrev=False` و رد UUID صفر پیش از اتصال به DB در `mission_runner_cli.py` و `postgres_cli.py`.
+- هیچ دادهٔ واقعی، مدل زنده یا هزینهٔ تازه استفاده نشده و وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است. درصد تازه اعلام نمی‌شود.
+
 ## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام PR #208، #209 و #103 تا #106 / #126 روی `fe18acf`
 
 - **PR #208 (`ba49213`)** — هم‌ترازسازی اسناد L4 و `.agents/factory/RECOVERY_CHECKPOINT.md` با ادغام‌های #205 تا #207.
