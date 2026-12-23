@@ -1,5 +1,16 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام PR #208، #209 و #103 تا #106 / #126 روی `fe18acf`
+
+- **PR #208 (`ba49213`)** — هم‌ترازسازی اسناد L4 و `.agents/factory/RECOVERY_CHECKPOINT.md` با ادغام‌های #205 تا #207.
+- **PR #209 (`1af56e5`)** — تجمیع ۸ فایل تست رگرسیون مرزی شمارهٔ موبایل از پیش‌نویس‌های منسوخ #108 تا #124 (بدون حذف شاخه‌ها؛ هر ۸ پیش‌نویس با یادداشت جانشینی بسته شدند).
+- **PR #103 (`3c03539`)** — بازسازی تمرین بازیابی A1 با فرمان مستقل `process-outbox`، حفظ `delivered_ids` و ردیابی رد ۴۰۳ فروشنده (`seller_denials`).
+- **PR #104 (`68b70ba`)** — بازسازی آزمون مرورگر A1، بازپخش idempotent مراجعه پس از قطع پاسخ (`route.abort()`)، محافظ `ownerViewVersion` در `src/presentation/customer_club_assets/club.js` و بذر D01-سازگار روز `2025-01-13`.
+- **PR #105 (`386520a`)** — الزامی‌کردن گزینه‌های صریح CLI خط مبنای بیمه (`allow_abbrev=False`).
+- **PR #126 (`8291e3d`)** — افزودن تابع کمکی مستقل `summarize_counts` در `src/domains/customer_club/report_summary.py`.
+- **PR #106 (`fe18acf`، [CI `BAIOS tests` روی `main`: `51344366299`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51344366299) با `548` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **864 موفق، 0 شکست، 0 skip** و [CI `BAIOS agent candidate staging`: `51365674424`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51365674424) با `66` موفق)** — مقایسهٔ بازه‌های باشگاه مشتریان از یک snapshot واحد با حفظ قاعدهٔ D01.
+- هم‌سان‌سازی `src/presentation/tenant_club_assets/club.js` با محافظ `ownerViewVersion` در PR `#210` در جریان است. هیچ دادهٔ واقعی، مدل زنده یا هزینهٔ تازه استفاده نشده و وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است. درصد تازه اعلام نمی‌شود.
+
 ## ۲۳ دسامبر ۲۰۲۶ (بستن چرخهٔ فنی)، ادغام PR #205 تا #207
 
 - **PR #205 (`8a6a4ed`، [CI روی main: `51283391481`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283391481))** — رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (`src/infrastructure/outcome_store.py`) و آزمون واحد در `tests/tests/test_in05_scope_validation.py`.
