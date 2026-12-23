@@ -33,7 +33,9 @@
 ## گام‌های تمرین
 
 ۱. پشتیبان بگیرید (پیش‌فرض: `~/baios-staging-backups`، نگه‌داری
-چرخشی ۱۴ نسخه؛ با `BAIOS_BACKUP_DIR` و `BAIOS_BACKUP_KEEP` قابل تنظیم):
+چرخشی ۱۴ نسخه و سقف زمانی `BAIOS_BACKUP_MAX_AGE_DAYS` پیش‌فرض **۳۰ روز**
+مطابق سیاست مالک؛ با `BAIOS_BACKUP_DIR`، `BAIOS_BACKUP_KEEP` و
+`BAIOS_BACKUP_MAX_AGE_DAYS` قابل تنظیم):
 
 ```bash
 bash deploy/staging/backup.sh
@@ -41,23 +43,33 @@ bash deploy/staging/backup.sh
 
 خروجی موفق نام فایل زمان‌دار `baios_staging-<UTC>.dump` و فایل
 چک‌سام `.sha256` کنار آن است. شکست با پیام `FAIL` و کد خروج غیرصفر
-مشخص می‌شود و فایل ناقص باقی نمی‌ماند.
+مشخص می‌شود و فایل ناقص باقی نمی‌ماند. فایل‌های قدیمی‌تر از سقف سنی
+حتی اگر جزو تعداد `BAIOS_BACKUP_KEEP` باشند پاک می‌شوند؛ فایل تازه
+تولیدشده هرگز در همان اجرا حذف نمی‌شود (PR #194).
 
 ۲. بازیابی را در پایگاه جداگانهٔ تمرین انجام دهید (مقصد پیش‌فرض
 `baios_staging_restore_drill_<timestamp>` است و پایگاه زنده
 `baios_staging` دست نمی‌خورد):
 
 ```bash
-bash deploy/staging/restore_drill.sh ~/baios-staging-backups/baios_staging-<UTC>.dump
+bash deploy/staging/restore_drill.sh \
+  --require-checksum --require-tenant-club --enforce-rto \
+  ~/baios-staging-backups/baios_staging-<UTC>.dump
 ```
 
-اسکریپت چک‌سام را بررسی، پایگاه تمرین را تازه می‌سازد، با
-`pg_restore --exit-on-error --single-transaction` بازیابی می‌کند و
-سپس شمارش جدول‌های `baios_club_members`، `baios_club_activities`،
-`baios_club_consent_evidence`، `baios_outbox` و `baios_access_audit`
-و بیشینهٔ نسخهٔ `baios_schema_migrations` را چاپ می‌کند. زمان
-مشاهده‌شدهٔ بازیابی در پایان گزارش می‌شود. برای حذف خودکار پایگاه
-تمرین پس از بررسی، `--drop-target-after` را اضافه کنید.
+اسکریپت چک‌سام را بررسی (با `--require-checksum` نبود `.sha256` یا
+ابزار `sha256sum` خطا می‌دهد)، پایگاه تمرین را تازه می‌سازد، با
+`pg_restore --exit-on-error --single-transaction` بازیابی می‌کند،
+شمارش ۵ جدول قدیمی (`baios_club_members`، `baios_club_activities`،
+`baios_club_consent_evidence`، `baios_outbox` و `baios_access_audit`)،
+بیشینهٔ نسخهٔ `baios_schema_migrations` و ۷ جدول scoped باشگاه و
+مستأجر (`baios_tenant_club_members`، `baios_tenant_club_activities`،
+`baios_tenant_club_consent`، `baios_tenant_club_deletion_requests`،
+`baios_tenant_resources`، `baios_tenant_outbox` و `baios_tenant_audit`)
+را چاپ می‌کند، و وضعیت **RTO** (`BAIOS_RTO_TARGET_SECONDS`، پیش‌فرض
+`14400` ثانیه = ۴ ساعت) و **RPO** (`BAIOS_RPO_TARGET_SECONDS`، پیش‌فرض
+`86400` ثانیه = ۲۴ ساعت) را گزارش می‌دهد (PR #196). برای حذف خودکار
+پایگاه تمرین پس از بررسی، `--drop-target-after` را اضافه کنید.
 
 بازیابی روی پایگاه زنده فقط با هر دو شرط ممکن است و کار تمرین نیست:
 پرچم `--i-understand-this-overwrites-live-db` و متغیر

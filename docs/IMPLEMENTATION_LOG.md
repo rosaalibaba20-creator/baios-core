@@ -1,5 +1,16 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۳ دسامبر ۲۰۲۶، ادغام ابزارهای اجرای سیاست‌های نگهداری، حذف، ممیزی و بازیابی (PR #192 تا #198)
+
+- **PR #192 (`a5f0f03`)** — هم‌ترازسازی اسناد L4، `BACKUP_RESTORE_DRILL_FA.md` و کامنت `SMALL_COUNT_THRESHOLD = 5` با مصوبات رسمی `docs/L4_HUMAN_ACTIONS_FA.md`.
+- **PR #193 (`5b69809`)** — اجرای ناشناس‌سازی درخواست حذف عضو با پیش‌فرض dry-run (`execute_deletion`)، خلاصهٔ بدون داده شخصی (`retention_summary`)، ارتقای اسکیما و `src/bootstrap/club_retention_cli.py`.
+- **PR #194 (`c113228`)** — پاک‌سازی سقف سنی ۳۰روزه (`BAIOS_BACKUP_MAX_AGE_DAYS`) در `deploy/staging/backup.sh` همراه با آزمون‌های چرخش و خطای ورودی.
+- **PR #195 (`f0996b3`)** — پاک‌سازی ۱۲ماههٔ `baios_access_audit` با پیش‌فرض dry-run و `src/bootstrap/audit_retention_cli.py`.
+- **PR #196 (`1977855`)** — بررسی ۷ جدول scoped باشگاه و مستأجر، پرچم‌های `--require-checksum`/`--require-tenant-club`/`--enforce-rto` و گزارش RTO/RPO در `deploy/staging/restore_drill.sh` همراه با `test_restore_drill_tables.py`.
+- **PR #197 (`cf89c2a`، [CI روی main: `51276529157`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51276529157))** — ستون `recorded_at` روی `baios_tenant_audit`، تابع idempotent `upgrade_tenant_schema` در `deploy/staging/start.py` و `purge_expired_tenant_audit` با پیش‌فرض dry-run.
+- **PR #198 (`05a2925`، سرشاخه [CI `51206257655`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51206257655): `485` Memory + `14` staging `unittest` + `6` staging `pytest` + `282` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)** — متد `anonymize_inactive_members` و دستور `anonymize-inactive` در `club_retention_cli.py` (پیش‌فرض dry-run، rollback اتمیک، حفظ آمار فعالیت و جداسازی مستأجرها).
+- وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است؛ هیچ دادهٔ واقعی، مدل زنده یا هزینهٔ تازه استفاده نشده و درصد تازه اعلام نمی‌شود.
+
 ## ۲۲ دسامبر ۲۰۲۶ (ادامهٔ چهارم)، هم‌ترازسازی اسناد و کامنت کد با مصوبات رسمی مالک
 
 - PR #190 (`4059f38`، افزودن `docs/L4_HUMAN_ACTIONS_FA.md`) و PR #191 (`2e28c78`، [CI `51201910109`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51201910109): `472` Memory + `14` staging `unittest` + `6` staging `pytest` + `280` PostgreSQL 16 + `2` Chromium موفق، صفر شکست و صفر skip) در `main` ادغام شدند.
