@@ -48,7 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Inspect tenant club retention counts, execute approved deletion "
             "requests, and anonymize inactive members"
-        )
+        ),
+        allow_abbrev=False,
     )
     parser.add_argument(
         "command", choices=("status", "execute-deletion", "anonymize-inactive")
@@ -63,6 +64,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.tenant_id.int == 0:
+        parser.error("--tenant-id must be a non-zero UUID")
+    if args.actor_id.int == 0:
+        parser.error("--actor-id must be a non-zero UUID")
+    if args.operation_id is not None and args.operation_id.int == 0:
+        parser.error("--operation-id must be a non-zero UUID")
     if args.command == "execute-deletion" and args.operation_id is None:
         parser.error("execute-deletion requires --operation-id")
     if args.command != "execute-deletion" and args.operation_id is not None:
