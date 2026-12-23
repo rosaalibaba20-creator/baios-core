@@ -1,5 +1,15 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام سخت‌سازی‌های Contract، Outbox، Audit CLI و Readiness (PR #199 تا #204)
+
+- **PR #199 (`e1b1540`)** — افزودن `--scope {access,tenant,all}` و `--tenant-id` با rollback اتمیک در `src/bootstrap/audit_retention_cli.py`.
+- **PR #200 (`1fe0c86`)** — هم‌ترازسازی اسناد L4، `BACKUP_RESTORE_DRILL_FA.md` و `.agents/factory/RECOVERY_CHECKPOINT.md` با ادغام‌های #192 تا #198.
+- **PR #201 (`4a77e35`، [CI روی main: `51281224978`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51281224978))** — رد `customer` خالی یا غیررشته‌ای در `Contract.__init__`، حفظ `from_storage` و به‌روزرسانی بذر رکورد قدیمی در `tests/tests/test_http_api.py`.
+- **PR #202 (`ea69e81`، [CI روی main: `51280223302`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280223302))** — محدودسازی `PostgresOutboxRepository.trace_request` (`limit` پیش‌فرض `100`، حداکثر `1000`) و اعتبارسنجی `limit` در `get_pending_ids`.
+- **PR #203 (`2b38a44`، [CI روی main: `51280312488`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280312488))** — بررسی ستون `baios_tenant_audit.recorded_at` (`timestamptz`) در `tenant_club_schema_is_ready`.
+- **PR #204 (`abeca12`، CI سرشاخه [`51280581327`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280581327): `526` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)** — محدودسازی `_ScopedJourneyOutbox.trace_request` (`limit` پیش‌فرض `100`، حداکثر `1000`).
+- وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است؛ هیچ دادهٔ واقعی، مدل زنده یا هزینهٔ تازه استفاده نشده و درصد تازه اعلام نمی‌شود.
+
 ## ۲۳ دسامبر ۲۰۲۶، ادغام ابزارهای اجرای سیاست‌های نگهداری، حذف، ممیزی و بازیابی (PR #192 تا #198)
 
 - **PR #192 (`a5f0f03`)** — هم‌ترازسازی اسناد L4، `BACKUP_RESTORE_DRILL_FA.md` و کامنت `SMALL_COUNT_THRESHOLD = 5` با مصوبات رسمی `docs/L4_HUMAN_ACTIONS_FA.md`.

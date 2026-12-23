@@ -1,9 +1,9 @@
 # نقطه بازیابی (`RECOVERY_CHECKPOINT.md`)
 
 - **Project ID:** `BAIOS-CORE-ANTIGRAVITY-001` (پس از `BAIOS-CDF-001`)
-- **Base Branch / SHA:** `main` (`05a292571ce99b8628462b73c483aecd0782684c`, ادغام‌شده تا PR #198؛ CI روی `main` برای `cf89c2a`: [`51276529157`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51276529157)، CI سرشاخهٔ #198: [`51206257655`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51206257655): `485` Memory + `20` staging + `282` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
-- **Working Branch:** `docs/sync-l4-merges-192-198`
-- **Completed Technical Milestones (PRs #179–#198 on `main`):**
+- **Base Branch / SHA:** `main` (`abeca126fd14961e307d630410274c8fa34b1780`, ادغام‌شده تا PR #204؛ CI روی `main` برای `4a77e35`: [`51281224978`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51281224978)، CI سرشاخهٔ #204: [`51280581327`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280581327): `526` Memory + `27` staging + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
+- **Working Branch:** `docs/sync-l4-merges-199-204`
+- **Completed Technical Milestones (PRs #179–#204 on `main`):**
   - گارد انقضای Lease مأموریت (`#179`, `1f9dcc5`)
   - تعریف بازگشت بر مبنای روز تهران و پنهان‌سازی پس از لغو رضایت D01/D02 (`#180`, `cd008c7`)
   - وضعیت صریح `no_handler` اجراکننده (`#181`, `1a86d9e`)
@@ -24,7 +24,13 @@
   - بررسی ۷ جدول scoped، گزینهٔ `--require-checksum` و گزارش RTO/RPO در `deploy/staging/restore_drill.sh` (`#196`, `1977855`)
   - ستون `recorded_at`، ارتقای `upgrade_tenant_schema` در `start.py` و `purge_expired_tenant_audit` با پیش‌فرض dry-run (`#197`, `cf89c2a`)
   - ناشناس‌سازی پس از ۱۲ ماه بی‌فعالیتی (`anonymize_inactive_members`) و دستور `anonymize-inactive` در `club_retention_cli.py` (`#198`, `05a2925`)
-- **Open Technical PR:** PR #199 (`dev/l4-audit-cli-tenant-scope`) — اتصال `baios_tenant_audit` به `audit_retention_cli.py` با `--scope {access,tenant,all}` و rollback اتمیک.
+  - اتصال `baios_tenant_audit` به `audit_retention_cli.py` با `--scope {access,tenant,all}` و rollback اتمیک (`#199`, `e1b1540`)
+  - هم‌ترازسازی اسناد L4 و `BACKUP_RESTORE_DRILL_FA.md` با ادغام‌های #192 تا #198 (`#200`, `1fe0c86`)
+  - اعتبارسنجی `Contract.customer` و حفظ سازگاری `from_storage` (`#201`, `4a77e35`)
+  - محدودسازی `PostgresOutboxRepository.trace_request` و اعتبارسنجی `get_pending_ids` (`#202`, `ea69e81`)
+  - بررسی `baios_tenant_audit.recorded_at` در `tenant_club_schema_is_ready` (`#203`, `2b38a44`)
+  - محدودسازی `_ScopedJourneyOutbox.trace_request` (`#204`, `abeca12`)
+- **Open Technical PR:** PR #205 (`dev/l4-in05-non-nil-scope`) — رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (در حال اجرای دوبارهٔ گام Chromium در CI).
 - **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی).
 - **Owner-Approved Policies (PR #190, `4059f38`, [L4_HUMAN_ACTIONS_FA.md](../../docs/L4_HUMAN_ACTIONS_FA.md)):**
   - سیاست نگهداری/حذف داده (۱۲ ماه بی‌فعالیتی، اجرای درخواست حذف تا ۷ روز کاری، پاک‌شدن از پشتیبان تا ۳۰ روز، ممیزی غیرشخصی تا ۱۲ ماه)
