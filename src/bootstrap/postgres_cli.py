@@ -12,7 +12,10 @@ from infrastructure.database.schemas.postgres_schema import initialize_postgres_
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Manage BAIOS PostgreSQL storage")
+    parser = argparse.ArgumentParser(
+        description="Manage BAIOS PostgreSQL storage",
+        allow_abbrev=False,
+    )
     parser.add_argument(
         "command",
         choices=(
@@ -54,6 +57,8 @@ def main():
     if args.command in ("outbox-trace", "audit-trace"):
         if args.request_id is None:
             parser.error(f"{args.command} requires --request-id")
+        if args.request_id.int == 0:
+            parser.error("--request-id must be a non-zero UUID")
     elif args.request_id is not None:
         parser.error("--request-id is only accepted by outbox-trace and audit-trace")
 

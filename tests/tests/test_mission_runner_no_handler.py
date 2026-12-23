@@ -148,3 +148,16 @@ def test_cli_registry_is_the_single_explicit_seam():
     handlers = mission_runner_cli.build_mission_handlers(lambda context: None)
     assert list(handlers) == ["CLUB-FOLLOW-UP"]
     assert callable(handlers["CLUB-FOLLOW-UP"])
+
+
+def test_cli_rejects_zero_uuids_and_abbreviated_flags():
+    zero_uuid = "00000000-0000-0000-0000-000000000000"
+    valid_uuid = str(uuid4())
+    for argv in (
+        ["status", "--tenant-id", zero_uuid, "--actor-id", valid_uuid],
+        ["status", "--tenant-id", valid_uuid, "--actor-id", zero_uuid],
+        ["run-once", "--tenant", valid_uuid, "--actor-id", valid_uuid],
+    ):
+        with pytest.raises(SystemExit) as failure:
+            mission_runner_cli.main(argv)
+        assert failure.value.code == 2

@@ -69,7 +69,10 @@ def _serialize_report(report) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     """Run a bounded Mission Runner status check or single governed execution tick."""
-    parser = argparse.ArgumentParser(description="Manage governed BAIOS Mission Runner")
+    parser = argparse.ArgumentParser(
+        description="Manage governed BAIOS Mission Runner",
+        allow_abbrev=False,
+    )
     parser.add_argument("command", choices=("status", "run-once"))
     parser.add_argument("--tenant-id", type=UUID, required=True)
     parser.add_argument("--actor-id", type=UUID, required=True)
@@ -77,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-ai-calls", type=int, default=4)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.tenant_id.int == 0:
+        parser.error("--tenant-id must be a non-zero UUID")
+    if args.actor_id.int == 0:
+        parser.error("--actor-id must be a non-zero UUID")
 
     try:
         budget = MissionExecutionBudget(

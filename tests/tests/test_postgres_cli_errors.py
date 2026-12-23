@@ -72,3 +72,19 @@ def test_operational_cli_reports_schema_errors_without_raw_details(
     with container.database_provider.session.cursor() as cursor:
         cursor.execute("SELECT to_regclass('baios_schema_migrations') AS ledger")
         assert cursor.fetchone()["ledger"] is None
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["outbox-trace", "--request-id", "00000000-0000-0000-0000-000000000000"],
+        ["audit-trace", "--request-id", "00000000-0000-0000-0000-000000000000"],
+        ["process-outbox", "--batch", "5"],
+        ["outbox-status", "--inc"],
+    ],
+)
+def test_operational_cli_rejects_zero_request_id_and_abbreviated_flags(arguments, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["postgres_cli", *arguments])
+    with pytest.raises(SystemExit) as failure:
+        main()
+    assert failure.value.code == 2
