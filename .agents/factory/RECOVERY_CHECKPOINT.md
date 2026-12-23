@@ -1,9 +1,9 @@
 # نقطه بازیابی (`RECOVERY_CHECKPOINT.md`)
 
 - **Project ID:** `BAIOS-CORE-ANTIGRAVITY-001` (پس از `BAIOS-CDF-001`)
-- **Base Branch / SHA:** `main` (`abeca126fd14961e307d630410274c8fa34b1780`, ادغام‌شده تا PR #204؛ CI روی `main` برای `4a77e35`: [`51281224978`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51281224978)، CI سرشاخهٔ #204: [`51280581327`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280581327): `526` Memory + `27` staging + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
-- **Working Branch:** `docs/sync-l4-merges-199-204`
-- **Completed Technical Milestones (PRs #179–#204 on `main`):**
+- **Base Branch / SHA:** `main` (`bc6068e322d7c67db983ad41b8a3c28fadc2fc42`, ادغام‌شده تا PR #207؛ CI روی `main` برای `347317d`: [`51284881583`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51284881583)، CI سرشاخهٔ #207: [`51283668325`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283668325): `535` Memory + `27` staging + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
+- **Working Branch:** `docs/sync-l4-merges-205-207`
+- **Completed Technical Milestones (PRs #179–#207 on `main`):**
   - گارد انقضای Lease مأموریت (`#179`, `1f9dcc5`)
   - تعریف بازگشت بر مبنای روز تهران و پنهان‌سازی پس از لغو رضایت D01/D02 (`#180`, `cd008c7`)
   - وضعیت صریح `no_handler` اجراکننده (`#181`, `1a86d9e`)
@@ -30,7 +30,10 @@
   - محدودسازی `PostgresOutboxRepository.trace_request` و اعتبارسنجی `get_pending_ids` (`#202`, `ea69e81`)
   - بررسی `baios_tenant_audit.recorded_at` در `tenant_club_schema_is_ready` (`#203`, `2b38a44`)
   - محدودسازی `_ScopedJourneyOutbox.trace_request` (`#204`, `abeca12`)
-- **Open Technical PR:** PR #205 (`dev/l4-in05-non-nil-scope`) — رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (در حال اجرای دوبارهٔ گام Chromium در CI).
+  - رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (`#205`, `8a6a4ed`)
+  - هم‌ترازسازی اسناد L4 و نقطهٔ بازیابی با ادغام‌های #199 تا #204 (`#206`, `347317d`)
+  - رد UUID صفر `tenant_id` در `OutcomeProjection.__init__` (`#207`, `bc6068e`)
+- **Open Technical PR:** هیچ PR فنی بازی باقی نمانده است (فقط PR هم‌ترازسازی اسناد نهایی همین شاخه).
 - **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی).
 - **Owner-Approved Policies (PR #190, `4059f38`, [L4_HUMAN_ACTIONS_FA.md](../../docs/L4_HUMAN_ACTIONS_FA.md)):**
   - سیاست نگهداری/حذف داده (۱۲ ماه بی‌فعالیتی، اجرای درخواست حذف تا ۷ روز کاری، پاک‌شدن از پشتیبان تا ۳۰ روز، ممیزی غیرشخصی تا ۱۲ ماه)

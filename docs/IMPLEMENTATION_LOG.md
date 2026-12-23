@@ -1,5 +1,12 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۳ دسامبر ۲۰۲۶ (بستن چرخهٔ فنی)، ادغام PR #205 تا #207
+
+- **PR #205 (`8a6a4ed`، [CI روی main: `51283391481`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283391481))** — رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (`src/infrastructure/outcome_store.py`) و آزمون واحد در `tests/tests/test_in05_scope_validation.py`.
+- **PR #206 (`347317d`، [CI روی main: `51284881583`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51284881583))** — هم‌ترازسازی اسناد L4 و `.agents/factory/RECOVERY_CHECKPOINT.md` با ادغام‌های #199 تا #204.
+- **PR #207 (`bc6068e`، CI سرشاخه [`51283668325`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283668325): `535` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)** — رد UUID صفر `tenant_id` در `OutcomeProjection.__init__` (`src/infrastructure/outcome_projection.py`).
+- تمام PRهای فنی این چرخه (`#187` تا `#207`) ادغام شده‌اند؛ هیچ دادهٔ واقعی، مدل زنده یا هزینهٔ تازه استفاده نشده و وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است. درصد تازه اعلام نمی‌شود.
+
 ## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام سخت‌سازی‌های Contract، Outbox، Audit CLI و Readiness (PR #199 تا #204)
 
 - **PR #199 (`e1b1540`)** — افزودن `--scope {access,tenant,all}` و `--tenant-id` با rollback اتمیک در `src/bootstrap/audit_retention_cli.py`.
