@@ -1,9 +1,9 @@
 # نقطه بازیابی (`RECOVERY_CHECKPOINT.md`)
 
 - **Project ID:** `BAIOS-CORE-ANTIGRAVITY-001` (پس از `BAIOS-CDF-001`)
-- **Base Branch / SHA:** `main` (`2e28c78b721c36ec090ba388c9c40f304d9d9c75`, ادغام‌شده تا PR #190 و PR #191، [CI `51201910109`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51201910109): `472` Memory + `20` staging + `280` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
-- **Working Branch:** `docs/align-l4-owner-approvals-20261223`
-- **Completed Technical Milestones (PRs #179–#191 on `main`):**
+- **Base Branch / SHA:** `main` (`05a292571ce99b8628462b73c483aecd0782684c`, ادغام‌شده تا PR #198؛ CI روی `main` برای `cf89c2a`: [`51276529157`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51276529157)، CI سرشاخهٔ #198: [`51206257655`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51206257655): `485` Memory + `20` staging + `282` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
+- **Working Branch:** `docs/sync-l4-merges-192-198`
+- **Completed Technical Milestones (PRs #179–#198 on `main`):**
   - گارد انقضای Lease مأموریت (`#179`, `1f9dcc5`)
   - تعریف بازگشت بر مبنای روز تهران و پنهان‌سازی پس از لغو رضایت D01/D02 (`#180`, `cd008c7`)
   - وضعیت صریح `no_handler` اجراکننده (`#181`, `1a86d9e`)
@@ -17,7 +17,14 @@
   - بررسی جدول هفتم `baios_tenant_club_deletion_requests` در `deploy/staging/start.py`، بررسی منشأ A1 و رد ۴۰۳ فروشنده در `deploy/staging/probe.py` و تست محافظ `test_staging_schema_check.py` (`#189`, `73af43b`)
   - تصویب رسمی مالک در `docs/L4_HUMAN_ACTIONS_FA.md` (`#190`, `4059f38`)
   - اجرای خودکار آزمون‌های `deploy/staging/` (`14` تست `unittest` + `6` تست `pytest`) در جاب Memory و به‌روزرسانی نقطهٔ بازیابی (`#191`, `2e28c78`)
-- **Current PR Scope:** هم‌ترازسازی اسناد L4، راهنمای پشتیبان/بازیابی و کامنت آستانهٔ ۵ در `recommend_club_follow_up.py` با مصوبات رسمی `docs/L4_HUMAN_ACTIONS_FA.md` و شاهد `2e28c78` (CI `51201910109`).
+  - هم‌ترازسازی اسناد و کامنت آستانهٔ ۵ با مصوبات رسمی مالک (`#192`, `a5f0f03`)
+  - اجرای ناشناس‌سازی درخواست حذف عضو با پیش‌فرض dry-run، `retention_summary` و `club_retention_cli.py` (`#193`, `5b69809`)
+  - پاک‌سازی ۳۰روزهٔ پشتیبان‌ها با `BAIOS_BACKUP_MAX_AGE_DAYS` در `deploy/staging/backup.sh` (`#194`, `c113228`)
+  - پاک‌سازی ۱۲ماههٔ `baios_access_audit` با پیش‌فرض dry-run و `audit_retention_cli.py` (`#195`, `f0996b3`)
+  - بررسی ۷ جدول scoped، گزینهٔ `--require-checksum` و گزارش RTO/RPO در `deploy/staging/restore_drill.sh` (`#196`, `1977855`)
+  - ستون `recorded_at`، ارتقای `upgrade_tenant_schema` در `start.py` و `purge_expired_tenant_audit` با پیش‌فرض dry-run (`#197`, `cf89c2a`)
+  - ناشناس‌سازی پس از ۱۲ ماه بی‌فعالیتی (`anonymize_inactive_members`) و دستور `anonymize-inactive` در `club_retention_cli.py` (`#198`, `05a2925`)
+- **Open Technical PR:** PR #199 (`dev/l4-audit-cli-tenant-scope`) — اتصال `baios_tenant_audit` به `audit_retention_cli.py` با `--scope {access,tenant,all}` و rollback اتمیک.
 - **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی).
 - **Owner-Approved Policies (PR #190, `4059f38`, [L4_HUMAN_ACTIONS_FA.md](../../docs/L4_HUMAN_ACTIONS_FA.md)):**
   - سیاست نگهداری/حذف داده (۱۲ ماه بی‌فعالیتی، اجرای درخواست حذف تا ۷ روز کاری، پاک‌شدن از پشتیبان تا ۳۰ روز، ممیزی غیرشخصی تا ۱۲ ماه)
@@ -27,5 +34,5 @@
   1. رأی کتبی **بازبین انسان مستقل** روی هر ۸ جزء و ۳۲ محور پذیرش (فرم در `docs/L4_HUMAN_ACTIONS_FA.md`).
   2. تمرین پیوسته و پذیرش با **فروشنده و مالک واقعی مغازه** (تمرین شبیه‌سازی‌شده جای آن را نمی‌گیرد).
   3. **بازبینی حقوقی** متن رضایت و سیاست نگهداری/حذف.
-  4. **تمرین بازیابی واقعی روی میزبان هدف** و پیاده‌سازی اجرای حذف سخت/ناشناس‌سازی مطابق سیاست مصوب.
+  4. **تمرین بازیابی واقعی روی میزبان هدف** و مقایسه با سقف مصوب RTO ≤ ۴ ساعت / RPO ≤ ۲۴ ساعت.
   5. تصمیم دربارهٔ بستن یا بایگانی Draft PRهای قدیمی (`#138` تا `#174`).
