@@ -76,11 +76,19 @@ def stub_log(env):
     return path.read_text() if path.exists() else ""
 
 
+def _stamp_days_ago(days):
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y%m%dT%H%M%SZ")
+
+
 def test_backup_writes_timestamped_dump_and_rotates(tmp_path):
     env = make_env(tmp_path, BAIOS_BACKUP_KEEP="2")
     backup_dir = Path(env["BAIOS_BACKUP_DIR"])
     backup_dir.mkdir()
-    for stamp in ("20260101T000000Z", "20260102T000000Z"):
+    oldest_stamp = _stamp_days_ago(2)
+    newer_stamp = _stamp_days_ago(1)
+    for stamp in (oldest_stamp, newer_stamp):
         old = backup_dir / f"baios_staging-{stamp}.dump"
         old.write_bytes(b"old")
         Path(str(old) + ".sha256").write_text("x")
@@ -91,13 +99,45 @@ def test_backup_writes_timestamped_dump_and_rotates(tmp_path):
     assert "SUCCESS" in result.stdout
     dumps = sorted(p.name for p in backup_dir.glob("*.dump"))
     assert len(dumps) == 2                       # newest 2 retained
-    assert "baios_staging-20260101T000000Z.dump" not in dumps
+    assert f"baios_staging-{oldest_stamp}.dump" not in dumps
+    assert f"baios_staging-{newer_stamp}.dump" in dumps
     newest = backup_dir / dumps[-1]
     assert newest.read_bytes() == b"FAKE-CUSTOM-DUMP"
     assert stat.S_IMODE(newest.stat().st_mode) == 0o600
     assert Path(str(newest) + ".sha256").exists()
     assert "pg_dump" in stub_log(env)
     assert "--format=custom" in stub_log(env)
+
+
+def test_backup_purges_dumps_older_than_max_age_days(tmp_path):
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="14")
+    backup_dir = Path(env["BAIOS_BACKUP_DIR"])
+    backup_dir.mkdir()
+    expired_stamp = _stamp_days_ago(31)
+    kept_stamp = _stamp_days_ago(5)
+    for stamp in (expired_stamp, kept_stamp):
+        old = backup_dir / f"baios_staging-{stamp}.dump"
+        old.write_bytes(b"old")
+        Path(str(old) + ".sha256").write_text("x")
+
+    result = run(BACKUP, env)
+
+    assert result.returncode == 0, result.stderr
+    assert f"Expired (>30d): baios_staging-{expired_stamp}.dump" in result.stdout
+    dumps = sorted(p.name for p in backup_dir.glob("*.dump"))
+    assert f"baios_staging-{expired_stamp}.dump" not in dumps
+    assert not Path(backup_dir / f"baios_staging-{expired_stamp}.dump.sha256").exists()
+    assert f"baios_staging-{kept_stamp}.dump" in dumps
+    assert len(dumps) == 2
+
+
+def test_backup_rejects_invalid_max_age_days(tmp_path):
+    for bad in ("0", "abc", "-5"):
+        env = make_env(tmp_path, BAIOS_BACKUP_MAX_AGE_DAYS=bad)
+        result = run(BACKUP, env)
+        assert result.returncode == 2
+        assert "BAIOS_BACKUP_MAX_AGE_DAYS" in result.stderr
+        assert stub_log(env) == ""
 
 
 def test_backup_failure_keeps_no_partial_dump(tmp_path):
@@ -115,6 +155,7 @@ def test_backup_dry_run_calls_no_docker(tmp_path):
     result = run(BACKUP, env, "--dry-run")
     assert result.returncode == 0
     assert "DRY-RUN" in result.stdout
+    assert "30 day(s)" in result.stdout
     assert stub_log(env) == ""
 
 
