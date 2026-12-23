@@ -50,3 +50,16 @@ Core post-merge CI 47118723421 had successful Memory and PostgreSQL jobs for the
 - [ ] IN33-02 remains gated until prior acceptance; no automatic changes to the current pilot or production configuration.
 
 This document does not implement the birthday engine or enable an agent. It is the first concrete stage artifact, with unresolved gates deliberately visible.
+
+## Status reconciliation — 2026-12-23
+
+- **Current `main` baseline:** `ba49213a1a00861a1e5c4ce036e2b7b1d81ce707` (CI [`51287543650`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51287543650): **SUCCESS**; PR #208 exact-head suite [`51285898507`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51285898507): `535` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium, 0 failed, 0 skipped).
+- **Conflicting capability check:** Verified on `origin/main` (`ba49213`) that `src/` and `tests/` contain **no** birthday/IN-33 implementation.
+- **Related PR decisions (2026-12-23):**
+  - **PR #155** (this ADR): kept open for independent review and updated with today's status.
+  - **PR #157** (`spike/in33-birthday-eligibility`): kept open as an isolated synthetic spike.
+  - **PR #156** (App Factory & Ad Network): closed as superseded by Product Factory.
+- **Relevant core policies and capabilities now on `main` (not IN-33 acceptance):**
+  - Owner-approved policies in `docs/L4_HUMAN_ACTIONS_FA.md` (PR #190, `4059f38`): retention/deletion (12-month inactivity anonymization, deletion request executed within 7 business days, backup purge within 30 days, non-personal audit logs max 12 months), official small-count suppression threshold **`5`** (no longer provisional), and pilot recovery targets **`RTO ≤ 4h` / `RPO ≤ 24h`**.
+  - Scoped tenant club now includes `baios_tenant_club_consent` (append-only consent ledger, D02 visibility hiding after withdrawal), `baios_tenant_club_deletion_requests` (`pending_owner_policy` → `completed`, PR #186/#193), inactivity anonymization (PR #198), `baios_tenant_audit.recorded_at` and retention CLI (PR #197/#199), bounded `trace_request` and validated `get_pending_ids` (PR #202/#204), and non-nil scope checks on `OutcomeStore`/`OutcomeProjection` (PR #205/#207).
+- **Real-data / MVP L4 gate:** Overall L4 status remains honestly **HOLD / NO-GO** pending independent human review, real shop 18-step rehearsal, legal review of consent and retention wording, and target-host restore drill. IN33-01 remains **proposed** (not accepted/merged) and IN33-02 remains gated. No real data, live model, external messaging, or new costs are authorized.
