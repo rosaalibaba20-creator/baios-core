@@ -1,9 +1,9 @@
 # نقطه بازیابی (`RECOVERY_CHECKPOINT.md`)
 
 - **Project ID:** `BAIOS-CORE-ANTIGRAVITY-001` (پس از `BAIOS-CDF-001`)
-- **Base Branch / SHA:** `main` (`bc6068e322d7c67db983ad41b8a3c28fadc2fc42`, ادغام‌شده تا PR #207؛ CI روی `main` برای `347317d`: [`51284881583`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51284881583)، CI سرشاخهٔ #207: [`51283668325`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283668325): `535` Memory + `27` staging + `285` PostgreSQL 16 + `2` Chromium، صفر شکست و صفر skip)
-- **Working Branch:** `docs/sync-l4-merges-205-207`
-- **Completed Technical Milestones (PRs #179–#207 on `main`):**
+- **Base Branch / SHA:** `main` (`fe18acfc78c7d8f05163b7ad3f4d895cae954c83`, ادغام‌شده تا PR #209 و #103 تا #106 / #126؛ CI `BAIOS tests` روی `main`: [`51344366299`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51344366299): `548` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **864 موفق، صفر شکست، صفر skip**؛ CI `BAIOS agent candidate staging`: [`51365674424`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51365674424): `66` موفق)
+- **Working Branch:** `dev/l4-docs-sync-fe18acf`
+- **Completed Technical Milestones (PRs #179–#209 and #103–#106 / #126 on `main`):**
   - گارد انقضای Lease مأموریت (`#179`, `1f9dcc5`)
   - تعریف بازگشت بر مبنای روز تهران و پنهان‌سازی پس از لغو رضایت D01/D02 (`#180`, `cd008c7`)
   - وضعیت صریح `no_handler` اجراکننده (`#181`, `1a86d9e`)
@@ -33,8 +33,15 @@
   - رد UUID صفر `tenant_id` و `actor` در `OutcomeStore.__init__` (`#205`, `8a6a4ed`)
   - هم‌ترازسازی اسناد L4 و نقطهٔ بازیابی با ادغام‌های #199 تا #204 (`#206`, `347317d`)
   - رد UUID صفر `tenant_id` در `OutcomeProjection.__init__` (`#207`, `bc6068e`)
-- **Open Technical PR:** هیچ PR فنی بازی باقی نمانده است (فقط PR هم‌ترازسازی اسناد نهایی همین شاخه).
-- **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی).
+  - هم‌ترازسازی اسناد L4 و نقطهٔ بازیابی با ادغام‌های #205 تا #207 (`#208`, `ba49213`)
+  - تجمیع ۸ فایل تست رگرسیون مرزی شمارهٔ موبایل از پیش‌نویس‌های منسوخ #108 تا #124 (`#209`, `1af56e5`؛ شاخه‌ها حفظ شدند)
+  - تمرین بازیابی A1 با فرمان مستقل `process-outbox`، `delivered_ids` و ردیابی رد ۴۰۳ فروشنده (`#103`, `3c03539`)
+  - آزمون مرورگر A1، بازپخش idempotent مراجعه و محافظ `ownerViewVersion` در `customer_club_assets/club.js` (`#104`, `68b70ba`)
+  - الزامی‌کردن گزینه‌های صریح CLI خط مبنای بیمه (`#105`, `386520a`)
+  - تابع کمکی مستقل `summarize_counts` در `report_summary.py` (`#126`, `8291e3d`)
+  - مقایسهٔ بازه‌های باشگاه مشتریان از یک snapshot واحد با حفظ قاعدهٔ D01 (`#106`, `fe18acf`)
+- **Open Technical PR:** PR `#210` (هم‌سان‌سازی محافظ پاسخ قدیمی `ownerViewVersion` در `src/presentation/tenant_club_assets/club.js` و `tests/browser/tenant_club.cjs`)؛ پیش‌نویس‌های `#155` و `#157` (خارج از MVP فعلی) باز و دست‌نخورده‌اند.
+- **L4 Status:** **HOLD / NO-GO** برای دادهٔ واقعی (`۰/۸` مؤلفه و `۰/۳۲` محور با تأیید مستقل انسانی؛ ۱۴ ردیف مصنوعی `HMD` و ۱ ردیف تاریخی `CI-BASE` در CSV `PASS` دارند).
 - **Owner-Approved Policies (PR #190, `4059f38`, [L4_HUMAN_ACTIONS_FA.md](../../docs/L4_HUMAN_ACTIONS_FA.md)):**
   - سیاست نگهداری/حذف داده (۱۲ ماه بی‌فعالیتی، اجرای درخواست حذف تا ۷ روز کاری، پاک‌شدن از پشتیبان تا ۳۰ روز، ممیزی غیرشخصی تا ۱۲ ماه)
   - آستانهٔ رسمی آمار کم‌تعداد = **۵** (تأییدشده؛ دیگر موقت نیست)
