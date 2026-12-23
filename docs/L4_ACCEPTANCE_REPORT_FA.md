@@ -2,7 +2,7 @@
 
 ## به‌روزرسانی پس از ادغام‌های ۲۱ تا ۲۳ دسامبر ۲۰۲۶
 
-روی `main` فعلی (`abeca12`؛ CI روی `main` برای `4a77e35`: [`51281224978`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51281224978)؛ CI سرشاخهٔ #204: [`51280581327`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51280581327): `526` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium، صفر skip) ادغام‌های PR #179 تا PR #204 ثبت شده‌اند، از جمله CLI واحد ممیزی (#199)، اعتبارسنجی `Contract.customer` (#201)، محدودسازی ردیابی و صف خروجی (#202 و #204) و بررسی ستون `baios_tenant_audit.recorded_at` در آمادگی (#203).
+روی `main` فعلی (`bc6068e`؛ CI روی `main` برای `347317d`: [`51284881583`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51284881583)؛ CI سرشاخهٔ #207: [`51283668325`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51283668325): `535` Memory + `19` staging `unittest` + `8` staging `pytest` + `285` PostgreSQL 16 + `2` Chromium، صفر skip) تمام ادغام‌های فنی PR #179 تا PR #207 ثبت شده‌اند.
 
 وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است و هیچ ردیفی PASS نشده است. سیاست نگهداری/حذف، آستانهٔ رسمی **۵** و اهداف **RTO ≤ ۴ ساعت / RPO ≤ ۲۴ ساعت** تصویب و ابزارهای اجرای آن‌ها با پیش‌فرض فقط‌نمایش ادغام شده‌اند؛ باقی‌ماندهٔ واقعی پیش از دادهٔ واقعی: رأی بازبین انسان مستقل، تمرین با فروشنده و مالک واقعی مغازه، بازبینی حقوقی و تمرین بازیابی روی میزبان هدف. درصد تازه‌ای اعلام نمی‌شود.
 
