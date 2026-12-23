@@ -293,6 +293,96 @@ class TenantConsent:
             "deletion_sla_business_days": DELETION_EXECUTION_BUSINESS_DAYS,
         }
 
+    def anonymize_inactive_members(
+        self,
+        actor_id,
+        request_id,
+        *,
+        as_of=None,
+        retention_days=INACTIVITY_RETENTION_DAYS,
+        apply=False,
+    ):
+        """Anonymize tenant members inactive for ``retention_days`` (dry-run by default).
+
+        Implements the owner-approved 12-month inactivity rule in
+        ``docs/L4_HUMAN_ACTIONS_FA.md``: clears ``mobile`` and ``first_name``
+        while preserving ``member_id`` and aggregate activity counts. Appends
+        a deterministic ``withdrawn`` consent record when still granted and
+        writes a single PII-free tenant audit entry when at least one member
+        is anonymized.
+        """
+        if type(retention_days) is not int or retention_days <= 0:
+            raise ValueError("retention_days must be a positive integer")
+        if as_of is not None and (not isinstance(as_of, datetime) or as_of.tzinfo is None):
+            raise ValueError("as_of must be timezone-aware")
+        now = datetime.now(UTC) if as_of is None else as_of.astimezone(UTC)
+        inactivity_cutoff = now - timedelta(days=retention_days)
+
+        def run():
+            lock_clause = " FOR UPDATE OF m" if apply else ""
+            with self.repo.session.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT m.member_id
+                      FROM baios_tenant_club_members AS m
+                     WHERE m.tenant_id = %s
+                       AND m.anonymized_at IS NULL
+                       AND GREATEST(
+                           m.joined_at,
+                           COALESCE((
+                               SELECT max(a.recorded_at)
+                                 FROM baios_tenant_club_activities AS a
+                                WHERE a.tenant_id = m.tenant_id
+                                  AND a.member_id = m.member_id
+                           ), m.joined_at)
+                       ) <= %s
+                     ORDER BY m.member_id{lock_clause}
+                    """,
+                    (self.repo.tenant_id, inactivity_cutoff),
+                )
+                member_ids = [row["member_id"] for row in cur.fetchall()]
+
+            if not apply:
+                return {
+                    "as_of": now,
+                    "cutoff": inactivity_cutoff,
+                    "retention_days": retention_days,
+                    "eligible_count": len(member_ids),
+                    "anonymized_count": 0,
+                    "dry_run": True,
+                }
+
+            for member_id in member_ids:
+                if self._latest(member_id) == "granted":
+                    withdraw_op = uuid5(
+                        NAMESPACE_URL,
+                        f"baios:club-inactivity-withdraw:{self.repo.tenant_id}:{member_id}",
+                    )
+                    self._append(member_id, withdraw_op, "withdrawn", actor_id, request_id)
+                with self.repo.session.cursor() as cur:
+                    cur.execute(
+                        """UPDATE baios_tenant_club_members
+                              SET mobile=NULL,
+                                  first_name=NULL,
+                                  anonymized_at=COALESCE(anonymized_at, clock_timestamp())
+                            WHERE tenant_id=%s AND member_id=%s""",
+                        (self.repo.tenant_id, member_id),
+                    )
+
+            if member_ids:
+                self.repo.scope.record_audit(request_id, "member.inactivity_anonymized:allowed")
+
+            return {
+                "as_of": now,
+                "cutoff": inactivity_cutoff,
+                "retention_days": retention_days,
+                "eligible_count": len(member_ids),
+                "anonymized_count": len(member_ids),
+                "dry_run": False,
+            }
+
+        return self.club.unit_of_work.run(run)
+
     def activity(self, member_id, activity_id, kind, request_id):
         def run():
             self._lock(member_id)
