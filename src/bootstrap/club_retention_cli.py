@@ -45,9 +45,14 @@ def _serialize(payload: dict[str, object]) -> dict[str, object]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Inspect tenant club retention counts and execute approved deletion requests"
+        description=(
+            "Inspect tenant club retention counts, execute approved deletion "
+            "requests, and anonymize inactive members"
+        )
     )
-    parser.add_argument("command", choices=("status", "execute-deletion"))
+    parser.add_argument(
+        "command", choices=("status", "execute-deletion", "anonymize-inactive")
+    )
     parser.add_argument("--tenant-id", type=UUID, required=True)
     parser.add_argument("--actor-id", type=UUID, required=True)
     parser.add_argument("--operation-id", type=UUID)
@@ -60,11 +65,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "execute-deletion" and args.operation_id is None:
         parser.error("execute-deletion requires --operation-id")
-    if args.command == "status":
-        if args.operation_id is not None:
-            parser.error("--operation-id is only accepted by execute-deletion")
-        if args.apply:
-            parser.error("--apply is only accepted by execute-deletion")
+    if args.command != "execute-deletion" and args.operation_id is not None:
+        parser.error("--operation-id is only accepted by execute-deletion")
+    if args.command == "status" and args.apply:
+        parser.error("--apply is only accepted by execute-deletion or anonymize-inactive")
 
     try:
         container = Container(backend="postgresql")
@@ -85,6 +89,14 @@ def main(argv: list[str] | None = None) -> int:
         lifecycle = TenantConsent(club)
         if args.command == "status":
             print(json.dumps(_serialize(lifecycle.retention_summary()), ensure_ascii=False))
+            return 0
+        if args.command == "anonymize-inactive":
+            outcome = lifecycle.anonymize_inactive_members(
+                args.actor_id,
+                uuid4(),
+                apply=args.apply,
+            )
+            print(json.dumps(_serialize(outcome), ensure_ascii=False))
             return 0
         outcome = lifecycle.execute_deletion(
             args.operation_id,
