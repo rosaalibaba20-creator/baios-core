@@ -191,6 +191,13 @@ class RestoreDrillChecksTest(unittest.TestCase):
         self.assertIn("RTO status: EXCEEDED", res.stdout)
         self.assertIn("exceeded RTO target 1s", res.stderr)
 
+    def test_rto_detects_fractional_overrun_when_wall_clock_stops(self):
+        env = self._fixed_wall_clock(BAIOS_RTO_TARGET_SECONDS="1", STUB_SLEEP_SECS="1.1")
+        res = self._run(env, "--enforce-rto", str(self._dump(with_checksum=True)))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertIn("RTO status: EXCEEDED", res.stdout)
+        self.assertNotIn("SUCCESS:", res.stdout)
+
     def test_future_backup_is_not_reported_as_fresh(self):
         dump = self._dump(hours_ago=-2, with_checksum=True)
         res = self._run(self._env(), str(dump))
@@ -216,7 +223,7 @@ class RestoreDrillChecksTest(unittest.TestCase):
                 self.assertNotIn("SUCCESS:", res.stdout)
                 self.assertFalse(self.log.exists())
 
-    def test_rpo_boundary_uses_start_of_drill_including_dry_run(self):
+    def _fixed_wall_clock(self, **extra):
         clock = self.tmp / "date"
         clock.write_text(
             "#!/usr/bin/env bash\n"
@@ -224,8 +231,10 @@ class RestoreDrillChecksTest(unittest.TestCase):
             'exec "$REAL_DATE" "$@"\n'
         )  # 2026-01-01 01:00:00 UTC
         clock.chmod(0o755)
-        env = self._env(BAIOS_RPO_TARGET_SECONDS="3600", REAL_DATE=shutil.which("date"),
-                        PATH=f"{self.tmp}:{os.environ['PATH']}")
+        return self._env(REAL_DATE=shutil.which("date"), PATH=f"{self.tmp}:{os.environ['PATH']}", **extra)
+
+    def test_rpo_boundary_uses_start_of_drill_including_dry_run(self):
+        env = self._fixed_wall_clock(BAIOS_RPO_TARGET_SECONDS="3600")
         old = self.tmp / "db-20251231T235959Z.dump"
         old.write_bytes(b"old")
         fail = self._run(env, "--dry-run", "--enforce-rpo", str(old))

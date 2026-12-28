@@ -6,6 +6,7 @@ The real end-to-end drill still has to run on the approved host; see
 docs/BACKUP_RESTORE_DRILL_FA.md.
 """
 
+import hashlib
 import os
 import shutil
 import stat
@@ -20,6 +21,11 @@ STUB = """#!/usr/bin/env bash
 echo "$@" >> "$STUB_LOG"
 args=" $* "
 case "$args" in
+  *" up "*)
+    if [ -n "${STUB_ROTATE_ON_UP:-}" ]; then
+      bash "$STUB_ROTATE_ON_UP" || exit 1
+    fi
+    ;;
   *" pg_dump "*)
     if [ "${STUB_FAIL_DUMP:-0}" = "1" ]; then echo "stub dump error" >&2; exit 1; fi
     printf 'FAKE-CUSTOM-DUMP'
@@ -36,7 +42,7 @@ case "$args" in
     esac
     ;;
   *" pg_restore "*)
-    cat >/dev/null
+    cat > "${STUB_RESTORED:-/dev/null}"
     ;;
 esac
 exit 0
@@ -263,6 +269,27 @@ def test_restore_defaults_to_separate_drill_database(tmp_path):
     for line in log.splitlines():
         if "pg_restore" in line:
             assert "--dbname baios_staging " not in line + " "
+
+
+def test_restore_uses_checked_snapshot_even_if_rotation_runs_during_startup(tmp_path):
+    # Publish a newer backup between the preflight and pg_restore.
+    env = make_env(
+        tmp_path, BAIOS_BACKUP_KEEP="1", STUB_ROTATE_ON_UP=str(BACKUP),
+        STUB_RESTORED=str(tmp_path / "restored"),
+    )
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    dump = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    dump.write_bytes(b"selected snapshot")
+    digest = hashlib.sha256(dump.read_bytes()).hexdigest()
+    Path(f"{dump}.sha256").write_text(f"{digest}  {dump.name}\n")
+
+    result = run(RESTORE, env, "--require-checksum", str(dump))
+    assert result.returncode == 0, result.stderr
+    assert not dump.exists()
+    assert (tmp_path / "restored").read_bytes() == b"selected snapshot"
+    latest, = root.glob("*.dump")
+    assert latest.read_bytes() == b"FAKE-CUSTOM-DUMP"
 
 
 def test_restore_over_live_database_is_refused_without_both_gates(tmp_path):

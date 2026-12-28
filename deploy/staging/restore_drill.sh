@@ -106,8 +106,12 @@ if [ "$TARGET_DB" = "$LIVE_DB" ]; then
     fi
 fi
 
-# Measure freshness at the start of the drill. Time spent restoring the
-# snapshot counts towards RTO, not towards the possible loss of data.
+# UTC is for the age of the snapshot. Measure the duration separately so
+# a wall-clock correction cannot make a slow restore look successful.
+monotonic_ns() {
+    python3 -c 'import time; print(time.monotonic_ns())'
+}
+START_NS="$(monotonic_ns)"
 START_EPOCH="$(date +%s)"
 BACKUP_BASE="$(basename -- "$BACKUP_FILE")"
 RPO_STATUS=UNKNOWN
@@ -156,7 +160,14 @@ verify_checksum() {
 }
 
 if [ "$DRY_RUN" -eq 0 ] || [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
+    # Keep the selected inode open across Compose startup and target setup.
+    # Rotation may unlink its name after this check without interrupting us.
+    exec 8< "$BACKUP_FILE"
     verify_checksum
+    if ! [ "$BACKUP_FILE" -ef /dev/fd/8 ]; then
+        echo "FAIL: backup changed during verification." >&2
+        exit 1
+    fi
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -222,7 +233,8 @@ if [ "$IS_LIVE" -eq 1 ]; then
 fi
 compose exec -T "${EXEC_ENV[@]}" "$DB_SERVICE" \
     pg_restore --no-password --username "$DB_USER" --dbname "$TARGET_DB" \
-    "${RESTORE_FLAGS[@]}" < "$BACKUP_FILE"
+    "${RESTORE_FLAGS[@]}" <&8
+exec 8<&-
 
 echo "Health checks on '$TARGET_DB':"
 for table in baios_club_members baios_club_activities \
@@ -264,10 +276,14 @@ if [ "$REQUIRE_TENANT_CLUB" -eq 1 ] && [ "${#MISSING_SCOPED[@]}" -eq 0 ]; then
     fi
 fi
 
-ELAPSED=$(( $(date +%s) - START_EPOCH ))
+END_NS="$(monotonic_ns)"
+# Round up for display and comparison. Never hide a sub-second overrun
+# and never multiply the operator's threshold into an overflowing integer.
+ELAPSED_MS=$(( (END_NS - START_NS + 999999) / 1000000 ))
+printf -v ELAPSED '%d.%03d' "$(( ELAPSED_MS / 1000 ))" "$(( ELAPSED_MS % 1000 ))"
 echo "Observed restore time: ${ELAPSED}s ($RTO_LABEL RTO target: ${RTO_TARGET_SECONDS}s)."
 RTO_EXCEEDED=0
-if [ "$ELAPSED" -le "$RTO_TARGET_SECONDS" ]; then
+if [ "$(( (ELAPSED_MS + 999) / 1000 ))" -le "$RTO_TARGET_SECONDS" ]; then
     echo "RTO status: WITHIN_TARGET"
 else
     RTO_EXCEEDED=1
