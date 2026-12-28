@@ -24,13 +24,22 @@ ALLOW_LIVE=0
 REQUIRE_CHECKSUM=0
 REQUIRE_TENANT_CLUB=0
 ENFORCE_RTO=0
+ENFORCE_RPO=0
+RTO_LABEL=owner-approved
+RPO_LABEL=owner-approved
+if [ "$RTO_TARGET_SECONDS" != 14400 ]; then RTO_LABEL=configured; fi
+if [ "$RPO_TARGET_SECONDS" != 86400 ]; then RPO_LABEL=configured; fi
 
 usage() {
     cat <<'EOF'
 Usage: restore_drill.sh [--target-db NAME] [--replace-target]
                          [--drop-target-after] [--require-checksum]
-                         [--require-tenant-club] [--enforce-rto]
+                         [--require-tenant-club] [--enforce-rto] [--enforce-rpo]
                          [--dry-run] BACKUP.dump
+
+--enforce-rpo rejects missing, invalid, future or stale UTC filename
+timestamps before contacting Compose, including in dry-run mode.
+It checks backup age, not the contents or origin of the snapshot.
 
 Default target is a new, separate drill database
 (baios_staging_restore_drill_<timestamp>); the live database is never
@@ -48,6 +57,7 @@ while [ $# -gt 0 ]; do
         --require-checksum) REQUIRE_CHECKSUM=1 ;;
         --require-tenant-club) REQUIRE_TENANT_CLUB=1 ;;
         --enforce-rto) ENFORCE_RTO=1 ;;
+        --enforce-rpo) ENFORCE_RPO=1 ;;
         --dry-run) DRY_RUN=1 ;;
         --i-understand-this-overwrites-live-db) ALLOW_LIVE=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -61,10 +71,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if ! [[ "$RTO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || [ "$RTO_TARGET_SECONDS" -le 0 ]; then
+if ! [[ "$RTO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || ! [ "$RTO_TARGET_SECONDS" -gt 0 ] 2>/dev/null; then
     echo "FAIL: BAIOS_RTO_TARGET_SECONDS must be a positive integer." >&2; exit 2
 fi
-if ! [[ "$RPO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || [ "$RPO_TARGET_SECONDS" -le 0 ]; then
+if ! [[ "$RPO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || ! [ "$RPO_TARGET_SECONDS" -gt 0 ] 2>/dev/null; then
     echo "FAIL: BAIOS_RPO_TARGET_SECONDS must be a positive integer." >&2; exit 2
 fi
 
@@ -96,6 +106,59 @@ if [ "$TARGET_DB" = "$LIVE_DB" ]; then
     fi
 fi
 
+# Measure freshness at the start of the drill. Time spent restoring the
+# snapshot counts towards RTO, not towards the possible loss of data.
+START_EPOCH="$(date +%s)"
+BACKUP_BASE="$(basename -- "$BACKUP_FILE")"
+RPO_STATUS=UNKNOWN
+if [[ "$BACKUP_BASE" =~ -([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z\.dump$ ]]; then
+    BACKUP_ISO="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}T${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}Z"
+    if BACKUP_EPOCH="$(date -u -d "$BACKUP_ISO" +%s 2>/dev/null)" && [ "$BACKUP_EPOCH" -le "$START_EPOCH" ]; then
+        BACKUP_AGE=$(( START_EPOCH - BACKUP_EPOCH ))
+        echo "Backup age: ${BACKUP_AGE}s ($RPO_LABEL RPO target: ${RPO_TARGET_SECONDS}s)."
+        if [ "$BACKUP_AGE" -le "$RPO_TARGET_SECONDS" ]; then
+            RPO_STATUS=WITHIN_TARGET
+        else
+            RPO_STATUS=EXCEEDED
+        fi
+    fi
+fi
+echo "RPO estimate based on UTC filename at drill start."
+echo "RPO status: $RPO_STATUS"
+if [ "$RPO_STATUS" = UNKNOWN ]; then
+    echo "WARNING: missing, invalid or future backup timestamp." >&2
+fi
+if [ "$ENFORCE_RPO" -eq 1 ] && [ "$RPO_STATUS" != WITHIN_TARGET ]; then
+    echo "FAIL: cannot confirm backup age within RPO target ${RPO_TARGET_SECONDS}s." >&2
+    exit 1
+fi
+
+# Only compare the exact, single-file record produced by backup.sh.
+# Never let a sidecar select a different dump for verification.
+verify_checksum() {
+    if [ -f "$BACKUP_FILE.sha256" ]; then
+        if ! command -v sha256sum >/dev/null 2>&1; then
+            if [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
+                echo "FAIL: sha256sum is required to verify $BACKUP_FILE.sha256" >&2; exit 1
+            fi
+            echo "WARNING: sha256sum unavailable; checksum sidecar not verified." >&2
+        elif ! (cd "$(dirname -- "$BACKUP_FILE")" &&
+                sha256sum -- "$BACKUP_BASE" | cmp -s - "$BACKUP_BASE.sha256"); then
+            echo "FAIL: checksum verification failed for $BACKUP_FILE" >&2; exit 1
+        else
+            echo "Checksum verified."
+        fi
+    elif [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
+        echo "FAIL: checksum sidecar missing: $BACKUP_FILE.sha256" >&2; exit 1
+    else
+        echo "WARNING: checksum sidecar missing ($BACKUP_FILE.sha256); integrity not verified." >&2
+    fi
+}
+
+if [ "$DRY_RUN" -eq 0 ] || [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
+    verify_checksum
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY-RUN: would restore $BACKUP_FILE into database '$TARGET_DB' (service '$DB_SERVICE')"
     if [ "$IS_LIVE" -eq 1 ]; then
@@ -113,23 +176,6 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 if [ ! -f "$COMPOSE_FILE" ]; then
     echo "FAIL: compose file not found ($COMPOSE_FILE)." >&2; exit 1
-fi
-
-if [ -f "$BACKUP_FILE.sha256" ]; then
-    if ! command -v sha256sum >/dev/null 2>&1; then
-        if [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
-            echo "FAIL: sha256sum is required to verify $BACKUP_FILE.sha256" >&2; exit 1
-        fi
-        echo "WARNING: sha256sum unavailable; checksum sidecar not verified." >&2
-    elif ! (cd "$(dirname "$BACKUP_FILE")" && sha256sum -c "$(basename "$BACKUP_FILE").sha256" >/dev/null); then
-        echo "FAIL: checksum verification failed for $BACKUP_FILE" >&2; exit 1
-    else
-        echo "Checksum verified."
-    fi
-elif [ "$REQUIRE_CHECKSUM" -eq 1 ]; then
-    echo "FAIL: checksum sidecar missing: $BACKUP_FILE.sha256" >&2; exit 1
-else
-    echo "WARNING: checksum sidecar missing ($BACKUP_FILE.sha256); integrity not verified." >&2
 fi
 
 compose() {
@@ -154,8 +200,7 @@ psql_target() {
         -v ON_ERROR_STOP=1 "$@"
 }
 
-START_EPOCH="$(date +%s)"
-echo "Restore drill started: $(date -u +%Y-%m-%dT%H:%M:%SZ) target='$TARGET_DB'"
+echo "Restore drill started: $(date -u -d "@$START_EPOCH" +%Y-%m-%dT%H:%M:%SZ) target='$TARGET_DB'"
 
 compose up -d "$DB_SERVICE" >/dev/null
 
@@ -203,31 +248,30 @@ for table in baios_tenant_club_members baios_tenant_club_activities \
     fi
 done
 
+# A pre-retention database can have every table and still be unable
+# to record anonymization or completion. Resolve columns without reading rows.
+RETENTION_READY=1
+if [ "$REQUIRE_TENANT_CLUB" -eq 1 ] && [ "${#MISSING_SCOPED[@]}" -eq 0 ]; then
+    if ! psql_target -At -c "
+        SELECT m.anonymized_at, d.status, d.completed_at, d.completed_by,
+               c.sequence, c.decision, a.recorded_at
+          FROM baios_tenant_club_members m
+          CROSS JOIN baios_tenant_club_deletion_requests d
+          CROSS JOIN baios_tenant_club_consent c
+          CROSS JOIN baios_tenant_audit a
+         LIMIT 0" >/dev/null; then
+        RETENTION_READY=0
+    fi
+fi
+
 ELAPSED=$(( $(date +%s) - START_EPOCH ))
-echo "Observed restore time: ${ELAPSED}s (owner-approved RTO target: ${RTO_TARGET_SECONDS}s)."
+echo "Observed restore time: ${ELAPSED}s ($RTO_LABEL RTO target: ${RTO_TARGET_SECONDS}s)."
 RTO_EXCEEDED=0
 if [ "$ELAPSED" -le "$RTO_TARGET_SECONDS" ]; then
     echo "RTO status: WITHIN_TARGET"
 else
     RTO_EXCEEDED=1
     echo "RTO status: EXCEEDED"
-fi
-
-BACKUP_BASE="$(basename "$BACKUP_FILE")"
-if [[ "$BACKUP_BASE" =~ -([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z\.dump$ ]]; then
-    BACKUP_ISO="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}T${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}Z"
-    if BACKUP_EPOCH="$(date -u -d "$BACKUP_ISO" +%s 2>/dev/null)"; then
-        BACKUP_AGE=$(( $(date -u +%s) - BACKUP_EPOCH ))
-        if [ "$BACKUP_AGE" -lt 0 ]; then
-            BACKUP_AGE=0
-        fi
-        echo "Backup age: ${BACKUP_AGE}s (owner-approved RPO target: ${RPO_TARGET_SECONDS}s)."
-        if [ "$BACKUP_AGE" -le "$RPO_TARGET_SECONDS" ]; then
-            echo "RPO status: WITHIN_TARGET"
-        else
-            echo "RPO status: EXCEEDED"
-        fi
-    fi
 fi
 
 if [ "$DROP_AFTER" -eq 1 ] && [ "$IS_LIVE" -eq 0 ]; then
@@ -239,6 +283,10 @@ fi
 
 if [ "$REQUIRE_TENANT_CLUB" -eq 1 ] && [ "${#MISSING_SCOPED[@]}" -gt 0 ]; then
     echo "FAIL: missing required scoped tenant-club table(s): ${MISSING_SCOPED[*]}" >&2
+    exit 1
+fi
+if [ "$RETENTION_READY" -ne 1 ]; then
+    echo "FAIL: cannot verify required tenant-club retention columns." >&2
     exit 1
 fi
 if [ "$ENFORCE_RTO" -eq 1 ] && [ "$RTO_EXCEEDED" -eq 1 ]; then

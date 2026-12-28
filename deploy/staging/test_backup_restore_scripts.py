@@ -7,6 +7,7 @@ docs/BACKUP_RESTORE_DRILL_FA.md.
 """
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -131,13 +132,58 @@ def test_backup_purges_dumps_older_than_max_age_days(tmp_path):
     assert len(dumps) == 2
 
 
-def test_backup_rejects_invalid_max_age_days(tmp_path):
-    for bad in ("0", "abc", "-5"):
-        env = make_env(tmp_path, BAIOS_BACKUP_MAX_AGE_DAYS=bad)
-        result = run(BACKUP, env)
-        assert result.returncode == 2
-        assert "BAIOS_BACKUP_MAX_AGE_DAYS" in result.stderr
+def test_backup_rejects_invalid_retention_limits(tmp_path):
+    for key in ("BAIOS_BACKUP_MAX_AGE_DAYS", "BAIOS_BACKUP_KEEP"):
+        for bad in ("0", "00", "abc", "-5"):
+            env = make_env(tmp_path, **{key: bad})
+            result = run(BACKUP, env)
+            assert result.returncode == 2
+            assert key in result.stderr
+            assert stub_log(env) == ""
+
+
+def test_backup_fails_before_dump_when_directory_is_busy(tmp_path):
+    import fcntl
+
+    env = make_env(tmp_path)
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        busy = run(BACKUP, env)
+        assert busy.returncode == 1
+        assert "cannot lock" in busy.stderr
         assert stub_log(env) == ""
+    finally:
+        os.close(fd)
+    assert run(BACKUP, env).returncode == 0
+
+
+def test_rotation_only_counts_older_dumps_for_this_database(tmp_path):
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="1")
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    keep = [
+        root / "baios_staging-other-20200101T010000Z.dump",
+        root / "baios_staging-manual.dump",
+        root / "baios_staging-20250230T000000Z.dump",
+        root / "baios_staging-20990101T000000Z.dump",
+    ]
+    for path in keep:
+        path.write_bytes(b"untouched")
+        Path(f"{path}.sha256").write_text("unchanged")
+    previous = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    previous.write_bytes(b"previous")
+    result = run(BACKUP, env)
+    assert result.returncode == 0, result.stderr
+    assert not previous.exists()
+    for path in keep:
+        assert path.read_bytes() == b"untouched"
+        assert Path(f"{path}.sha256").read_text() == "unchanged"
+    fresh, = set(root.glob("*.dump")) - set(keep)
+    assert fresh.read_bytes() == b"FAKE-CUSTOM-DUMP"
+    assert Path(f"{fresh}.sha256").is_file()
 
 
 def test_backup_failure_keeps_no_partial_dump(tmp_path):
@@ -148,6 +194,43 @@ def test_backup_failure_keeps_no_partial_dump(tmp_path):
     backup_dir = Path(env["BAIOS_BACKUP_DIR"])
     assert list(backup_dir.glob("*.dump")) == []
     assert list(backup_dir.glob("*.partial")) == []
+
+
+def test_checksum_failure_does_not_publish_or_rotate(tmp_path):
+    checker = tmp_path / "sha256sum"
+    checker.write_text("#!/usr/bin/env bash\nexit 1\n")
+    checker.chmod(0o755)
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="1", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    previous = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    previous.write_bytes(b"previous")
+    result = run(BACKUP, env)
+    assert result.returncode != 0
+    assert list(root.iterdir()) == [previous]
+    assert previous.read_bytes() == b"previous"
+
+
+def test_backup_does_not_replace_an_existing_snapshot_in_the_same_second(tmp_path):
+    clock = tmp_path / "date"
+    clock.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$*" = "-u +%Y%m%dT%H%M%SZ" ]; then echo 20261201T120000Z; exit 0; fi\n'
+        'exec "$REAL_DATE" "$@"\n'
+    )
+    clock.chmod(0o755)
+    env = make_env(tmp_path, PATH=f"{tmp_path}:{os.environ['PATH']}", REAL_DATE=shutil.which("date"))
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    existing = root / "baios_staging-20261201T120000Z.dump"
+    existing.write_bytes(b"earlier")
+    sidecar = Path(f"{existing}.sha256")
+    sidecar.write_text("unchanged")
+    result = run(BACKUP, env)
+    assert result.returncode == 1
+    assert existing.read_bytes() == b"earlier"
+    assert sidecar.read_text() == "unchanged"
+    assert "pg_dump" not in stub_log(env)
 
 
 def test_backup_dry_run_calls_no_docker(tmp_path):

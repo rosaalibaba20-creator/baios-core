@@ -719,6 +719,68 @@ def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monk
         assert [row["decision"] for row in cur.fetchall()] == ["granted", "withdrawn"]
 
 
+def test_restore_keeps_completed_and_pending_deletions_separate_by_tenant(
+    backup_databases, tmp_path,
+):
+    from application.use_cases.customer_club import CustomerClub, MemberNotFound
+    from application.use_cases.tenant_consent import POLICY_VERSION, TenantConsent
+    from infrastructure.tenancy.customer_club import (
+        PostgresTenantClubRepository, TenantClubOutbox, create_tenant_club_schema,
+        tenant_club_schema_is_ready,
+    )
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from shared.tenant_context import TenantContext
+
+    def lifecycle(container, context):
+        repository = PostgresTenantClubRepository(container.database_provider.session, context)
+        outbox = TenantClubOutbox(repository.scope, context.tenant_id)
+        return TenantConsent(CustomerClub(repository, container.unit_of_work, outbox))
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(session))
+    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+
+    # Reuse both the mobile and the operation ID across two businesses.
+    mobile, operation = "09000000055", uuid4()
+    a, b = TenantContext(uuid4(), uuid4()), TenantContext(uuid4(), uuid4())
+    members = {}
+    for context in (a, b):
+        service = lifecycle(source, context)
+        member = service.enroll(
+            mobile, "عضو آزمایشی", consent=True, policy_version=POLICY_VERSION,
+            actor_id=context.actor_id, request_id=uuid4(), operation_id=uuid4(),
+        )
+        members[context.tenant_id] = member.member_id
+        service.activity(member.member_id, uuid4(), "purchase", request_id=uuid4())
+        service.request_deletion(member.member_id, operation, context.actor_id, uuid4())
+    completed = lifecycle(source, a).execute_deletion(operation, a.actor_id, uuid4(), apply=True)
+
+    restore_database(source_url, target_url, tmp_path / "deletion-states.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready(additional_schema_check=tenant_club_schema_is_ready)
+    first, second = lifecycle(target, a), lifecycle(target, b)
+    assert first.club.lookup(mobile) is None
+    with pytest.raises(MemberNotFound):
+        first.history(members[a.tenant_id], limit=10, offset=0)
+    replay = first.execute_deletion(operation, a.actor_id, uuid4(), apply=True)
+    assert replay["already_completed"] is True
+    assert replay["completed_at"] == completed["completed_at"]
+    assert first.retention_summary()["anonymized_members"] == 1
+    assert second.retention_summary()["pending_deletion_requests"] == 1
+    assert second.execute_deletion(operation, b.actor_id, uuid4())["would_anonymize"] is True
+    assert second.club.lookup(mobile).member_id == members[b.tenant_id]
+    assert len(second.history(members[b.tenant_id], limit=10, offset=0)) == 1
+    fresh = first.enroll(
+        mobile, "عضو جدید", consent=True, policy_version=POLICY_VERSION,
+        actor_id=a.actor_id, request_id=uuid4(), operation_id=uuid4(),
+    )
+    assert fresh.member_id != members[a.tenant_id]
+    assert first.history(fresh.member_id, limit=10, offset=0) == []
+
+
 def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
     from presentation.customer_club_api import MEMBERS_PATH
 
