@@ -280,6 +280,7 @@ class GovernedMissionRunner:
             max_ai_calls=self.budget_policy.max_ai_calls_per_mission,
             require_live_model_disabled_dry_run=self.budget_policy.require_live_model_disabled_dry_run,
         )
+        error_code: str | None
         try:
             checkpoint_ref = validate_safe_text(
                 handler(claimed, exec_ctx), field_name="checkpoint_ref", max_length=160

@@ -151,5 +151,7 @@ class MemoryEntry:
         revoked_consent = self.consent.revoke(actor_id=actor_id, at=at)
         if revoked_consent is self.consent:
             return self
+        if revoked_consent.revoked_at is None:
+            raise RuntimeError("Revocation requires a timestamp")
         updated_at = max(self.updated_at, revoked_consent.revoked_at)
         return replace(self, consent=revoked_consent, updated_at=updated_at)

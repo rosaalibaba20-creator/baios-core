@@ -46,7 +46,7 @@ class InMemoryCustomerClubRepository:
             member_rows = list(members.values())
             activity_rows = list(activities.values())
         tehran = ZoneInfo("Asia/Tehran")
-        earliest = {}
+        earliest: dict[UUID, datetime] = {}
         for entry in activity_rows:
             earliest[entry.member_id] = min(
                 earliest.get(entry.member_id, entry.recorded_at), entry.recorded_at,
@@ -86,7 +86,10 @@ class PostgresCustomerClubRepository:
             )
             if cursor.rowcount:
                 return member
-        return self.get_by_mobile(member.mobile)
+        existing = self.get_by_mobile(member.mobile)
+        if existing is None:
+            raise RuntimeError("Member disappeared during enrollment. Retry the request.")
+        return existing
 
     def get_by_mobile(self, mobile: str) -> Member | None:
         with self.session.cursor() as cursor:

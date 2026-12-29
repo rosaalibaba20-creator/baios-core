@@ -96,10 +96,11 @@ class OutboxProcessor:
                     lambda: self._process(self.repository.get_for_processing(message_id))
                 )
             except _DispatchFailed as failure:
+                cause = failure.__cause__
                 # The failed unit of work has already rolled back and closed its connection.
                 try:
                     self.unit_of_work.run(
-                        lambda: self._record_failed_attempt(message_id, failure.__cause__)
+                        lambda: self._record_failed_attempt(message_id, cause)
                     )
                 except Exception as error:
                     error.add_note(f"Could not save retry state for outbox message {message_id}")

@@ -202,3 +202,35 @@ def test_dispatcher_without_idempotency_repository_still_dispatches():
         bus.events
     ) == 1
     # یک Event باید دریافت شده باشد
+
+def test_contract_retry_after_partial_delivery_preserves_each_synthetic_effect_once():
+    from uuid import uuid4
+
+    import pytest
+
+    from bootstrap.container import Container
+    from domains.contracts.events.contract_created import ContractCreated
+    from domains.contracts.events.handlers import (
+        handled_contract_ids, sent_email_contract_ids, sent_sms_contract_ids,
+    )
+
+    core = Container(backend="memory")
+    contract_id = str(uuid4())
+    event = ContractCreated(contract_id, event_id=str(uuid4()))
+    attempts = []
+
+    def fail_once(message):
+        attempts.append(message.event_id)
+        if len(attempts) == 1:
+            raise RuntimeError("synthetic interruption")
+
+    core.bus.handlers[ContractCreated].insert(2, fail_once)
+    with pytest.raises(RuntimeError, match="synthetic interruption"):
+        core.dispatcher.dispatch(event)
+    assert not core.processed_event_repository.exists(event.event_id)
+    assert contract_id not in sent_email_contract_ids
+    assert core.dispatcher.dispatch(ContractCreated(contract_id, event_id=event.event_id))
+    assert core.dispatcher.dispatch(event) is False
+    assert attempts == [event.event_id] * 2
+    for effects in (handled_contract_ids, sent_sms_contract_ids, sent_email_contract_ids):
+        assert effects.count(contract_id) == 1

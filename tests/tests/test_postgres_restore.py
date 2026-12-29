@@ -1150,3 +1150,87 @@ def test_budget_ledger_survives_logical_restore_without_resetting_cap(backup_dat
     assert restored.reserved_at == initial.reserved_at and restored.expires_at == initial.expires_at
     assert restored_ledger.reserve(idempotency_key="must-not-reset", **options) is None
     assert migration_history(target) == migration_history(source)
+
+
+def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
+    """HMD-01..18 use one synthetic shop across restart and logical restore."""
+    from zoneinfo import ZoneInfo
+
+    from application.ai_call_budget import DurableAICallGuard
+    from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+    from infrastructure.tenancy.customer_club import create_tenant_club_schema
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from presentation.tenant_club_api import LOOKUP, MEMBERS, RECOMMENDATION, REPORT
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(session))
+    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    hamadan = uuid4()
+    actors = []
+
+    def actor(shop, role):
+        token = f"synthetic-{uuid4()}"
+        actors.append(dict(id=str(uuid4()), tenant_id=str(shop), role=role, kind="user", token=token))
+        return {"Authorization": f"Bearer {token}"}
+
+    seller = actor(hamadan, "writer")
+    owner = actor(hamadan, "owner")
+    other = actor(uuid4(), "writer")
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(actors))
+    day = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    dates = dict(from_date=day, to_date=day)
+    grant = dict(mobile="۰۹۰۰۰۰۰۰۰۶۱", policy_version="sandbox-v1", operation_id=str(uuid4()))
+    lookup = {"mobile": "+989000000061"}
+    with TestClient(create_app(source, enable_tenant_club=True)) as client:
+        assert client.post(MEMBERS, json=grant, headers=seller).status_code == 422
+        enrolled = client.post(MEMBERS, json=dict(grant, consent=True), headers=seller)
+        assert enrolled.status_code == 200
+        member = enrolled.json()["member_id"]
+        repeat = dict(grant, **lookup, consent=True, operation_id=str(uuid4()))
+        assert client.post(MEMBERS, json=repeat, headers=seller).json()["member_id"] == member
+        assert client.post(LOOKUP, json=lookup, headers=seller).json()["member_id"] == member
+        assert client.post(LOOKUP, json=lookup, headers=other).status_code == 404
+        path = f"{MEMBERS}/{member}"
+        events = [enrolled]
+        for kind in ("purchase", "visit"):
+            data = {"kind": kind, "activity_id": str(uuid4())}
+            response = client.post(path + "/activities", json=data, headers=seller)
+            assert response.status_code == 200
+            events.append(response)
+            assert client.post(path + "/activities", json=data, headers=seller).json() == response.json()
+        withdrawal = client.post(path + "/consent/withdraw", json={"operation_id": str(uuid4())}, headers=seller)
+        assert withdrawal.status_code == 204
+        assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
+        assert client.get(path + "/activities", headers=seller).status_code == 404
+        assert client.post(path + "/activities", json=dict(data, activity_id=str(uuid4())), headers=seller).status_code == 403
+        assert client.get(REPORT, params=dates, headers=seller).status_code == 403
+        report = client.get(REPORT, params=dates, headers=owner).json()
+        assert [report[k] for k in ("new_members", "purchases", "visits", "returning_members")] == [1, 1, 1, 0]
+        suggestion = client.get(RECOMMENDATION, params=dates, headers=owner)
+        assert suggestion.headers["X-AI-Source"] == "rule_based"
+        assert suggestion.json()["reason"]
+        guard = DurableAICallGuard(PostgresBudgetLedger(session))
+        assert guard(hamadan, uuid4(), 1, 3600) is None
+        assert guard(hamadan, uuid4(), 1, 3600) == "budget_exhausted"
+
+    def verify_reopened(container):
+        with TestClient(create_app(container, enable_tenant_club=True)) as client:
+            assert client.get(REPORT, params=dates, headers=owner).json() == report
+            assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
+            assert client.get(path + "/activities", headers=seller).status_code == 404
+
+    verify_reopened(Container(source_url))
+    restore_database(source_url, target_url, tmp_path / "hamadan.dump")
+    target = Container(target_url)
+    verify_reopened(target)
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("""SELECT o.request_id, o.message_id, o.payload
+            FROM baios_tenant_outbox o JOIN baios_tenant_audit a USING (tenant_id, request_id)
+            WHERE o.tenant_id = %s""", (hamadan,))
+        rows = cursor.fetchall()
+        assert len(rows) == len({r["message_id"] for r in rows}) == 3
+        assert {r["request_id"] for r in rows} == {UUID(e.headers["X-Request-ID"]) for e in events}
+        assert all("mobile" not in r["payload"] for r in rows)

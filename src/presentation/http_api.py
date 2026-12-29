@@ -62,7 +62,7 @@ _RENEWAL_METRICS_PATH = _RENEWALS_PATH + "/metrics"
 _CONFIRM_PATH = _RENEWALS_PATH + "/{policy_id}/follow-up"
 _AI_GATEWAY_METRICS_PATH = "/v1/ai-gateway/metrics"
 _TENANT_PERMISSION_PATH = "/v1/sandbox/tenants/{resource_tenant}/permissions/{action}"
-_ROUTE_ACTIONS = {
+_ROUTE_ACTIONS: dict[str | tuple[str, str], str] = {
     _TENANT_PERMISSION_PATH: "tenant_authorize",
     _AI_GATEWAY_METRICS_PATH: "ai_gateway_metrics",
     MEMBERS_PATH: "club_enroll",
@@ -279,7 +279,7 @@ def create_app(
     ) -> None:
         route = request.scope.get("route")
         default_action = "create" if request.method == "POST" else "read"
-        route_path = getattr(route, "path", None)
+        route_path = getattr(route, "path", "") or ""
         action = _ROUTE_ACTIONS.get((route_path, request.method), _ROUTE_ACTIONS.get(route_path, default_action))
         record = AccessDecision(
             request_id=request.state.request_id,
