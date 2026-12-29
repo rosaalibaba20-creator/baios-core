@@ -23,6 +23,7 @@ from domains.missions.mission import (
 from domains.missions.policy import authorize_mission_action
 from infrastructure.outbox.outbox_message import OutboxMessage
 from infrastructure.repositories.mission_repository import MissionConflictError
+from shared.events.domain_event import DomainEvent
 from shared.tenant_context import TenantContext
 
 
@@ -141,7 +142,7 @@ class MissionEngineService:
             mutator=lambda current, actor_id, now: current.submit_for_approval(
                 actor_id=actor_id, now=now
             ),
-            event_factory=lambda updated, now: MissionApprovalRequested(
+            event_factory=lambda updated, now, _actor_id: MissionApprovalRequested(
                 updated.tenant_id,
                 updated.mission_id,
                 updated.requester_id,
@@ -171,7 +172,7 @@ class MissionEngineService:
             mutator=lambda current, actor_id, now: current.approve(
                 approver_id=actor_id, now=now
             ),
-            event_factory=lambda updated, now: MissionApproved(
+            event_factory=lambda updated, now, _actor_id: MissionApproved(
                 updated.tenant_id,
                 updated.mission_id,
                 updated.approver_id,
@@ -215,10 +216,10 @@ class MissionEngineService:
             note="Mission lease claimed",
             mutator=mutator,
             single_running_guard=enforce_single_running,
-            event_factory=lambda updated, now: MissionStarted(
+            event_factory=lambda updated, now, actor_id: MissionStarted(
                 updated.tenant_id,
                 updated.mission_id,
-                updated.lease_owner or context.actor_id,
+                updated.lease_owner or actor_id,
                 updated.attempt_count,
                 event_id=str(uuid4()),
                 occurred_at=now,
@@ -247,7 +248,7 @@ class MissionEngineService:
             mutator=lambda current, actor_id, now: current.complete(
                 worker_id=actor_id, checkpoint_ref=checkpoint_ref, now=now
             ),
-            event_factory=lambda updated, now: MissionCompleted(
+            event_factory=lambda updated, now, _actor_id: MissionCompleted(
                 updated.tenant_id,
                 updated.mission_id,
                 updated.status.value,
@@ -281,7 +282,7 @@ class MissionEngineService:
             mutator=lambda current, actor_id, now: current.fail_or_requeue(
                 actor_id=actor_id, reason=safe_reason, allow_requeue=allow_requeue, now=now
             ),
-            event_factory=lambda updated, now: MissionCompleted(
+            event_factory=lambda updated, now, _actor_id: MissionCompleted(
                 updated.tenant_id,
                 updated.mission_id,
                 updated.status.value,
@@ -310,7 +311,7 @@ class MissionEngineService:
             request_id=request_id,
             note="Recovered expired mission lease",
             mutator=lambda current, _actor_id, now: current.recover_stale_lease(now=now),
-            event_factory=lambda updated, now: MissionCompleted(
+            event_factory=lambda updated, now, _actor_id: MissionCompleted(
                 updated.tenant_id,
                 updated.mission_id,
                 updated.status.value,
@@ -339,10 +340,10 @@ class MissionEngineService:
             request_id=request_id,
             note="Mission cancelled",
             mutator=lambda current, _actor_id, now: current.cancel(now=now),
-            event_factory=lambda updated, now: MissionCancelled(
+            event_factory=lambda updated, now, actor_id: MissionCancelled(
                 updated.tenant_id,
                 updated.mission_id,
-                context.actor_id,
+                actor_id,
                 event_id=str(uuid4()),
                 occurred_at=now,
                 correlation_id=request_id,
@@ -412,7 +413,7 @@ class MissionEngineService:
         request_id: UUID,
         note: str,
         mutator: Callable[[Mission, UUID, datetime], Mission],
-        event_factory: Callable[[Mission, datetime], object],
+        event_factory: Callable[[Mission, datetime, UUID], DomainEvent],
         single_running_guard: bool = False,
     ) -> Mission:
         context = self._authorize(context, actor_kind=actor_kind, role=role, action=action)
@@ -442,7 +443,7 @@ class MissionEngineService:
                     occurred_at=now,
                 )
             )
-            event = event_factory(updated, now)
+            event = event_factory(updated, now, context.actor_id)
             self.outbox_repository.save(OutboxMessage.from_event(event, request_id=request_id))
             return updated
 

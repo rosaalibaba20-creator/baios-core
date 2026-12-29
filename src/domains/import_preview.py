@@ -1,7 +1,7 @@
 """IN08 local synthetic preview; explicit approved fixture profiles, no production writes."""
 import csv, json, re, hashlib, zipfile, io, argparse
 from pathlib import Path
-from datetime import date, timedelta, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 from uuid import uuid5,NAMESPACE_URL

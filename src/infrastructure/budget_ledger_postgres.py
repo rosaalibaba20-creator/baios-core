@@ -29,7 +29,6 @@ from psycopg import Error
 from application.budget_ledger import (
     STATUS_COMMITTED,
     STATUS_REFUNDED,
-    STATUS_RESERVED,
     BudgetLedgerUnavailable,
     BudgetReservation,
     validate_reserve_request,

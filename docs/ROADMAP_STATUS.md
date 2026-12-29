@@ -1,5 +1,11 @@
 # وضعیت اجرایی نقشهٔ راه BAIOS
 
+## ۲۹ دسامبر ۲۰۲۶ — BAIOS-MVP-L4-ACCEPTANCE-001
+
+نامزد فنی `497a235f13560f18a456963277d82a058552bc47` از main روی `586ee2ca85553623d17db0be5e7b37e9fa21200b`. رفع باقی‌ماندن نام مشتری، تکرار اثر مصنوعی پس از شکست جزئی، اصلاح نوع‌ها و افزودن آزمون پیوستهٔ همدان. اجرای محلی pytest روی PostgreSQL 16.2 ایزوله ۸۴۲ موفق (۵۵۴ Memory و ۲۸۸ PostgreSQL)، ۱۴۵ زیرآزمون، صفر شکست و صفر ردشده داشت. دو آزمون Chromium موفق شدند. اجرای مجزای staging شامل ۱۹ unittest و ۸ pytest موفق است و به جمع یکتا افزوده نشده است. وضعیت پذیرش HOLD و تصمیم NO-GO است. گام بعدی بررسی CI و موارد باز در L4_GO_NO_GO_FA.md است.
+
+## سوابق پیشین
+
 ## ۲۳ دسامبر ۲۰۲۶ (به‌روزرسانی پس از ادغام‌های #210 تا #214)؛ `main` روی `4f99016` (L4 همچنان HOLD / NO-GO)
 
 درخواست‌های **#210 (`7d49508`)، #211 (`a5481de`)، #212 (`8d0c357`)، #213 (`dd3b42c`) و #214 (`4f99016`)** روی `main` ادغام شدند: هم‌سان‌سازی محافظ پاسخ قدیمی `ownerViewVersion` در `tenant_club_assets/club.js` (#210)، هم‌ترازسازی اسناد تا `fe18acf` (#211)، ارتقای پین‌شدهٔ `actions/upload-artifact` به `v7.0.2` / `node24` و حذف کامل هشدار deprecation (#212، [CI روی `main`: `51397987313`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51397987313))، افزودن `allow_abbrev=False` و رد UUID صفر در CLIهای نگهداری/حذف (#213، [CI روی `main`: `51398473262`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398473262)) و افزودن همان سخت‌سازی‌ها در `mission_runner_cli.py` و `postgres_cli.py` (#214، [CI سرشاخه: `51398267546`](https://github.com/rosaalibaba20-creator/baios-core/actions/runs/51398267546): `553` Memory + `145` subtest + `19` staging `unittest` + `8` staging `pytest` + `287` PostgreSQL 16 + `2` Chromium = **869 آزمون موفق + 145 subtest، صفر شکست، صفر skip، صفر annotation**). هیچ کار فنی مستقل مسدودنشده‌ای در محدودهٔ ۸ جزء MVP L4 باز نیست؛ فقط دو پیش‌نویس خارج از MVP فعلی (`#155` و `#157`) و گام‌های انسانی/حقوقی/میزبان هدف بازند. وضعیت رسمی L4 برای دادهٔ واقعی همچنان **HOLD / NO-GO** است (`۰/۳۲` محور اصلی `PASS`). درصد تازه اعلام نمی‌شود.
