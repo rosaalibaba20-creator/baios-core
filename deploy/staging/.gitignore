@@ -2,3 +2,4 @@
 backups/
 *.dump
 *.dump.sha256
+.probe-baseline.json
