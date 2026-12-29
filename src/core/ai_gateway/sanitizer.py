@@ -57,25 +57,29 @@ def _scrub_string(value: str) -> tuple[str, int]:
     return cleaned, 0
 
 
+def _sanitize_mapping(value: Mapping[str, object]) -> tuple[dict[str, object], int]:
+    sanitized: dict[str, object] = {}
+    total_redacted = 0
+    for raw_key, item in value.items():
+        cleaned_key, key_redacted = _scrub_string(str(raw_key))
+        total_redacted += key_redacted
+        if _is_sensitive_key(cleaned_key):
+            sanitized[cleaned_key] = _REDACTED
+            total_redacted += 1
+            continue
+        cleaned_item, item_redacted = _sanitize_value(item)
+        sanitized[cleaned_key] = cleaned_item
+        total_redacted += item_redacted
+    return sanitized, total_redacted
+
+
 def _sanitize_value(value: object) -> tuple[object, int]:
     if value is None or isinstance(value, (bool, int, float)):
         return value, 0
     if isinstance(value, str):
         return _scrub_string(value)
     if isinstance(value, Mapping):
-        sanitized: dict[str, object] = {}
-        total_redacted = 0
-        for raw_key, item in value.items():
-            cleaned_key, key_redacted = _scrub_string(str(raw_key))
-            total_redacted += key_redacted
-            if _is_sensitive_key(cleaned_key):
-                sanitized[cleaned_key] = _REDACTED
-                total_redacted += 1
-                continue
-            cleaned_item, item_redacted = _sanitize_value(item)
-            sanitized[cleaned_key] = cleaned_item
-            total_redacted += item_redacted
-        return sanitized, total_redacted
+        return _sanitize_mapping(value)
     if isinstance(value, (list, tuple)):
         items = []
         total_redacted = 0
@@ -95,7 +99,7 @@ def sanitize_ai_context(
         raise ValueError("AI context must be a mapping")
     if type(max_chars) is not int or max_chars <= 0:
         raise ValueError("max_chars must be positive")
-    sanitized, redacted_count = _sanitize_value(context)
+    sanitized, redacted_count = _sanitize_mapping(context)
     encoded = json.dumps(sanitized, ensure_ascii=False, sort_keys=True)
     if len(encoded) > max_chars:
         raise ValueError("AI context exceeds maximum allowed size")

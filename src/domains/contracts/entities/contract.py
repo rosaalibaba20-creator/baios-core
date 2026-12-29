@@ -9,6 +9,8 @@ class ContractValidationError(ValueError):
 
 
 class Contract(BaseEntity):
+    id: str
+
     def __init__(self, title, start_date, end_date, customer):
         if not isinstance(title, str) or not title.strip():
             raise ContractValidationError("Contract title must contain non-whitespace text.")

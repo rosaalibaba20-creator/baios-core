@@ -2,7 +2,7 @@
 
 from datetime import date
 from pydantic import BaseModel, ConfigDict
-from application.use_cases.tenant_consent import TenantConsent, ConsentConflict, POLICY_VERSION
+from application.use_cases.tenant_consent import TenantConsent, ConsentConflict
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response

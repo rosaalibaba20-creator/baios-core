@@ -4,6 +4,7 @@
 # owner-only permissions. See docs/BACKUP_RESTORE_DRILL_FA.md.
 set -eEuo pipefail
 umask 077
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
@@ -42,12 +43,14 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-for key in BAIOS_BACKUP_KEEP BAIOS_BACKUP_MAX_AGE_DAYS; do
-    if [ -n "${!key:-}" ] && ! [[ "${!key}" =~ ^0*[1-9][0-9]*$ ]]; then
-        echo "FAIL: $key must be a positive integer." >&2
+validate_limit() {
+    if ! [[ "$2" =~ ^[0-9]{1,19}$ ]] || ! [ "$2" -gt 0 ] 2>/dev/null; then
+        echo "FAIL: $1 must be a positive integer (up to 19 digits, signed 64-bit)." >&2
         exit 2
     fi
-done
+}
+validate_limit BAIOS_BACKUP_KEEP "$KEEP"
+validate_limit BAIOS_BACKUP_MAX_AGE_DAYS "$MAX_AGE_DAYS"
 if [[ "$DB_NAME" == */* ]]; then
     echo "FAIL: BAIOS_DB_NAME cannot contain a path separator." >&2
     exit 2
@@ -133,10 +136,18 @@ fi
 chmod 600 "$PARTIAL"
 # Finish both files privately. Publish the dump last so a reader never
 # discovers the new snapshot before its checksum is ready.
-(cd "$WORK_DIR" && sha256sum -- "$BASE") > "$PARTIAL.sha256"
+(cd -P -- "$WORK_DIR" && sha256sum -- "$BASE") > "$PARTIAL.sha256"
 chmod 600 "$PARTIAL.sha256"
-mv -T -- "$PARTIAL.sha256" "$FINAL.sha256"
-mv -T -- "$PARTIAL" "$FINAL"
+# A different writer may not honor flock. Link each private file without
+# replacing a name created after preflight. The EXIT trap removes private links.
+ln -T -- "$PARTIAL.sha256" "$FINAL.sha256"
+if ! ln -T -- "$PARTIAL" "$FINAL"; then
+    if [ "$FINAL.sha256" -ef "$PARTIAL.sha256" ]; then
+        rm -f -- "$FINAL.sha256"
+    fi
+    echo "FAIL: could not publish backup without replacing an existing file." >&2
+    exit 1
+fi
 
 # Reserve one slot for the new backup. Only older, valid UTC names
 # belonging to this database participate in rotation.

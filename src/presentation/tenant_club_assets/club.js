@@ -62,6 +62,7 @@ async function request(path, token, options = {}) {
 
 function clearMember() {
   member = null;
+  element("member-name").textContent = "";
   activityRequest = null;
   historyOffset = 0;
   element("member").hidden = true;
@@ -71,6 +72,7 @@ function clearMember() {
 
 function resetSellerContext() {
   enrollmentOperation = null;
+  element("first-name").value = "";
   withdrawalOperation = null;
   deletionOperation = null;
   element("consent").checked = false;
@@ -173,9 +175,7 @@ element("withdraw-consent").addEventListener("click", () => sellerAction(async (
     method: "POST", body: JSON.stringify({operation_id: withdrawalOperation}),
   });
   resetSellerContext();
-  element("first-name").value = "";
   element("mobile").value = "";
-  element("member-name").textContent = "";
   return "رضایت لغو شد.";
 }));
 element("request-deletion").addEventListener("click", () => sellerAction(async () => {

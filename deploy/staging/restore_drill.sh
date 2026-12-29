@@ -5,6 +5,7 @@
 # See docs/BACKUP_RESTORE_DRILL_FA.md.
 set -eEuo pipefail
 umask 077
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
@@ -13,8 +14,10 @@ ENV_FILE="${BAIOS_ENV_FILE:-$SCRIPT_DIR/.staging.env}"
 DB_SERVICE="${BAIOS_DB_SERVICE:-db}"
 LIVE_DB="${BAIOS_DB_NAME:-baios_staging}"
 DB_USER="${BAIOS_DB_USER:-baios_staging}"
-RTO_TARGET_SECONDS="${BAIOS_RTO_TARGET_SECONDS:-14400}"
-RPO_TARGET_SECONDS="${BAIOS_RPO_TARGET_SECONDS:-86400}"
+DEFAULT_RTO=14400
+DEFAULT_RPO=86400
+RTO_TARGET_SECONDS="${BAIOS_RTO_TARGET_SECONDS:-$DEFAULT_RTO}"
+RPO_TARGET_SECONDS="${BAIOS_RPO_TARGET_SECONDS:-$DEFAULT_RPO}"
 TARGET_DB=""
 BACKUP_FILE=""
 DRY_RUN=0
@@ -27,8 +30,8 @@ ENFORCE_RTO=0
 ENFORCE_RPO=0
 RTO_LABEL=owner-approved
 RPO_LABEL=owner-approved
-if [ "$RTO_TARGET_SECONDS" != 14400 ]; then RTO_LABEL=configured; fi
-if [ "$RPO_TARGET_SECONDS" != 86400 ]; then RPO_LABEL=configured; fi
+if [ "$RTO_TARGET_SECONDS" != "$DEFAULT_RTO" ]; then RTO_LABEL=configured; fi
+if [ "$RPO_TARGET_SECONDS" != "$DEFAULT_RPO" ]; then RPO_LABEL=configured; fi
 
 usage() {
     cat <<'EOF'
@@ -71,12 +74,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if ! [[ "$RTO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || ! [ "$RTO_TARGET_SECONDS" -gt 0 ] 2>/dev/null; then
-    echo "FAIL: BAIOS_RTO_TARGET_SECONDS must be a positive integer." >&2; exit 2
-fi
-if ! [[ "$RPO_TARGET_SECONDS" =~ ^[0-9]+$ ]] || ! [ "$RPO_TARGET_SECONDS" -gt 0 ] 2>/dev/null; then
-    echo "FAIL: BAIOS_RPO_TARGET_SECONDS must be a positive integer." >&2; exit 2
-fi
+validate_seconds() {
+    if ! [[ "$2" =~ ^[0-9]+$ ]] || ! [ "$2" -gt 0 ] 2>/dev/null; then
+        echo "FAIL: $1 must be a positive integer." >&2; exit 2
+    fi
+}
+validate_seconds BAIOS_RTO_TARGET_SECONDS "$RTO_TARGET_SECONDS"
+validate_seconds BAIOS_RPO_TARGET_SECONDS "$RPO_TARGET_SECONDS"
 
 if [ -z "$BACKUP_FILE" ]; then
     echo "FAIL: no backup file given." >&2; usage >&2; exit 2
@@ -113,7 +117,7 @@ monotonic_ns() {
 }
 START_NS="$(monotonic_ns)"
 START_EPOCH="$(date +%s)"
-BACKUP_BASE="$(basename -- "$BACKUP_FILE")"
+BACKUP_BASE="${BACKUP_FILE##*/}"
 RPO_STATUS=UNKNOWN
 if [[ "$BACKUP_BASE" =~ -([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z\.dump$ ]]; then
     BACKUP_ISO="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}T${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}Z"
@@ -137,6 +141,18 @@ if [ "$ENFORCE_RPO" -eq 1 ] && [ "$RPO_STATUS" != WITHIN_TARGET ]; then
     exit 1
 fi
 
+# On Linux, opening /dev/fd/8 again gives sha256sum its own offset on
+# the pinned file. Preserve GNU sha256sum escaping for unusual file names.
+checksum_record() {
+    local result name="$BACKUP_BASE" prefix=""
+    result="$(sha256sum -- /dev/fd/8)" || return 1
+    name=${name//\\/\\\\}
+    name=${name//$'\n'/\\n}
+    name=${name//$'\r'/\\r}
+    if [ "$name" != "$BACKUP_BASE" ]; then prefix='\'; fi
+    printf '%s%s  %s\n' "$prefix" "${result%% *}" "$name"
+}
+
 # Only compare the exact, single-file record produced by backup.sh.
 # Never let a sidecar select a different dump for verification.
 verify_checksum() {
@@ -146,8 +162,7 @@ verify_checksum() {
                 echo "FAIL: sha256sum is required to verify $BACKUP_FILE.sha256" >&2; exit 1
             fi
             echo "WARNING: sha256sum unavailable; checksum sidecar not verified." >&2
-        elif ! (cd "$(dirname -- "$BACKUP_FILE")" &&
-                sha256sum -- "$BACKUP_BASE" | cmp -s - "$BACKUP_BASE.sha256"); then
+        elif ! checksum_record | cmp -s - "$BACKUP_FILE.sha256"; then
             echo "FAIL: checksum verification failed for $BACKUP_FILE" >&2; exit 1
         else
             echo "Checksum verified."
@@ -264,14 +279,22 @@ done
 # to record anonymization or completion. Resolve columns without reading rows.
 RETENTION_READY=1
 if [ "$REQUIRE_TENANT_CLUB" -eq 1 ] && [ "${#MISSING_SCOPED[@]}" -eq 0 ]; then
-    if ! psql_target -At -c "
-        SELECT m.anonymized_at, d.status, d.completed_at, d.completed_by,
-               c.sequence, c.decision, a.recorded_at
+    if ! nullable_fields="$(psql_target -At -c "
+        SELECT m.tenant_id, m.member_id, m.mobile, m.first_name, m.anonymized_at,
+               d.tenant_id, d.operation_id, d.member_id, d.actor_id, d.request_id,
+               d.status, d.recorded_at, d.completed_at, d.completed_by,
+               c.tenant_id, c.operation_id, c.member_id, c.actor_id, c.request_id,
+               c.purpose, c.policy_version, c.decision, c.sequence, c.recorded_at,
+               a.tenant_id, a.request_id, a.actor_id, a.action, a.recorded_at
           FROM baios_tenant_club_members m
           CROSS JOIN baios_tenant_club_deletion_requests d
           CROSS JOIN baios_tenant_club_consent c
           CROSS JOIN baios_tenant_audit a
-         LIMIT 0" >/dev/null; then
+         LIMIT 0;
+        SELECT count(*) FROM pg_catalog.pg_attribute
+         WHERE attrelid = 'baios_tenant_club_members'::regclass
+           AND attname IN ('mobile', 'first_name')
+           AND NOT attisdropped AND NOT attnotnull")" || [ "$nullable_fields" != 2 ]; then
         RETENTION_READY=0
     fi
 fi

@@ -83,7 +83,14 @@ async function run() {
 
     // The owner key has no member read grant: lookup and history stay shut.
     await page.locator("#show-seller").click();
+    assert.equal(await page.locator("#member-name").textContent(), "عضو آزمایشی");
+    await page.locator("#first-name").fill("پیش‌نویس");
     await page.locator("#seller-token").fill(ownerKey);
+    assert.equal(await page.locator("#member-name").textContent(), "");
+    assert.equal(await page.locator("#first-name").inputValue(), "");
+    await page.locator("#first-name").fill("نام قبلی");
+    await page.locator("#mobile").fill("");
+    assert.equal(await page.locator("#first-name").inputValue(), "");
     await page.locator("#mobile").fill("۰۹۰۰۰۰۰۰۰۰۷");
     const [ownerLookup] = await Promise.all([
       page.waitForResponse((response) =>

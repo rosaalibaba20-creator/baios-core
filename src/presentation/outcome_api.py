@@ -1,5 +1,4 @@
 """Explicit opt-in, single-organization IN-05 HTTP sandbox; no external delivery."""
-from typing import Annotated
 from uuid import UUID
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
@@ -20,13 +19,13 @@ def register_outcome_routes(app, core, identities, tenant, authenticate, record_
     def authorize(request: Request, actor: SandboxIdentity = Depends(authenticate)):
         roles = {("user","owner"):"owner", ("user","writer"):"seller",
                  ("user","reader"):"reviewer"}
-        role = roles.get((actor.actor_kind,actor.role))
+        role = roles.get((actor.actor_kind or "", actor.role))
         route = request.scope.get("route")
         permitted = {"outcome_consent":{"owner","seller"},
                      "outcome_lock":{"owner"},
                      "outcome_simulate":{"owner"},
                      "outcome_evaluate":{"owner","reviewer"}}
-        if not actor.actor_id or role not in permitted.get(getattr(route,"name",None),set()):
+        if not actor.actor_id or role not in permitted.get(getattr(route, "name", "") or "", set()):
             record_access(request,actor,"forbidden")
             raise HTTPException(403,detail="outcome_permission_required")
         record_access(request,actor,"allowed")

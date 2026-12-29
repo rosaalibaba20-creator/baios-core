@@ -32,8 +32,9 @@ case "$args" in
     fi
     case "$args" in
       *pg_database*) : ;;
-      *anonymized_at*)
-        if [ "${STUB_LEGACY_RETENTION:-0}" = "1" ]; then exit 1; fi
+      *"LIMIT 0"*)
+        if [ -n "${STUB_MISSING_COLUMN:-}" ] && [[ "$args" == *"$STUB_MISSING_COLUMN"* ]]; then exit 1; fi
+        if [[ "$args" == *"attnotnull"* ]]; then echo "${STUB_NULLABLE_COLUMNS:-2}"; fi
         ;;
       *to_regclass*)
         absent=" ${STUB_ABSENT_TABLES:-} "
@@ -156,13 +157,24 @@ class RestoreDrillChecksTest(unittest.TestCase):
 
     def test_strict_tenant_check_rejects_legacy_deletion_schema(self):
         dump = self._dump(with_checksum=True)
-        res = self._run(
-            self._env(STUB_LEGACY_RETENTION="1"),
-            "--require-tenant-club", "--drop-target-after", str(dump),
-        )
+        for column in ("m.mobile", "m.first_name", "m.anonymized_at", "d.status",
+                       "d.completed_at", "d.completed_by", "c.sequence", "c.decision",
+                       "c.policy_version", "a.recorded_at"):
+            with self.subTest(column=column):
+                res = self._run(
+                    self._env(STUB_MISSING_COLUMN=column),
+                    "--require-tenant-club", "--drop-target-after", str(dump),
+                )
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("retention columns", res.stderr)
+                self.assertIn("dropped.", res.stdout)
+                self.assertNotIn("SUCCESS:", res.stdout)
+
+    def test_strict_tenant_check_requires_nullable_personal_fields(self):
+        res = self._run(self._env(STUB_NULLABLE_COLUMNS="1"),
+                        "--require-tenant-club", str(self._dump(with_checksum=True)))
         self.assertEqual(res.returncode, 1)
         self.assertIn("retention columns", res.stderr)
-        self.assertIn("dropped.", res.stdout)
         self.assertNotIn("SUCCESS:", res.stdout)
 
     def test_checksum_must_describe_the_selected_dump_only(self):

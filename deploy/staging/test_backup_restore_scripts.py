@@ -28,6 +28,13 @@ case "$args" in
     ;;
   *" pg_dump "*)
     if [ "${STUB_FAIL_DUMP:-0}" = "1" ]; then echo "stub dump error" >&2; exit 1; fi
+    if [ -n "${STUB_COLLISION:-}" ]; then
+      for tmp in "$BAIOS_BACKUP_DIR"/.backup.*/*.dump; do
+        dest="$BAIOS_BACKUP_DIR/${tmp##*/}"
+        printf 'other dump' > "$dest"
+        if [ "$STUB_COLLISION" = pair ]; then printf 'other checksum' > "$dest.sha256"; fi
+      done
+    fi
     printf 'FAKE-CUSTOM-DUMP'
     ;;
   *" ps "*)
@@ -71,10 +78,10 @@ def make_env(tmp_path, **extra):
     return env
 
 
-def run(script, env, *args):
+def run(script, env, *args, cwd=None):
     return subprocess.run(
         ["bash", str(script), *args],
-        env=env, capture_output=True, text=True, timeout=60,
+        env=env, cwd=cwd, capture_output=True, text=True, timeout=60,
     )
 
 
@@ -140,7 +147,7 @@ def test_backup_purges_dumps_older_than_max_age_days(tmp_path):
 
 def test_backup_rejects_invalid_retention_limits(tmp_path):
     for key in ("BAIOS_BACKUP_MAX_AGE_DAYS", "BAIOS_BACKUP_KEEP"):
-        for bad in ("0", "00", "abc", "-5"):
+        for bad in ("0", "00", "abc", "-5", "9" * 4351):
             env = make_env(tmp_path, **{key: bad})
             result = run(BACKUP, env)
             assert result.returncode == 2
@@ -246,6 +253,74 @@ def test_backup_dry_run_calls_no_docker(tmp_path):
     assert "DRY-RUN" in result.stdout
     assert "30 day(s)" in result.stdout
     assert stub_log(env) == ""
+
+
+def test_publication_does_not_replace_files_created_during_dump(tmp_path):
+    for collision in ("dump", "pair"):
+        root = tmp_path / collision
+        root.mkdir()
+        older = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+        older.write_bytes(b"older")
+        env = make_env(tmp_path, BAIOS_BACKUP_DIR=str(root), BAIOS_BACKUP_KEEP="1",
+                       STUB_COLLISION=collision)
+        result = run(BACKUP, env)
+        assert result.returncode != 0
+        assert "SUCCESS" not in result.stdout
+        assert older.read_bytes() == b"older"
+        other, = set(root.glob("*.dump")) - {older}
+        assert other.read_bytes() == b"other dump"
+        sidecar = Path(f"{other}.sha256")
+        if collision == "pair":
+            assert sidecar.read_bytes() == b"other checksum"
+        else:
+            assert not sidecar.exists()
+        assert not list(root.glob(".backup.*"))
+
+
+def test_relative_backup_round_trip_ignores_cdpath(tmp_path):
+    env = make_env(tmp_path, CDPATH=".", BAIOS_BACKUP_DIR="daily",
+                   STUB_RESTORED=str(tmp_path / "restored"))
+    result = run(BACKUP, env, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    dump, = (tmp_path / "daily").glob("*.dump")
+    assert len(Path(f"{dump}.sha256").read_bytes().splitlines()) == 1
+    result = run(RESTORE, env, "--require-checksum", str(dump.relative_to(tmp_path)), cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "restored").read_bytes() == dump.read_bytes()
+
+
+def test_checksum_uses_open_dump_when_directory_traverses_symlink(tmp_path):
+    disk = tmp_path / "disk"
+    (disk / "daily").mkdir(parents=True)
+    (tmp_path / "current").symlink_to(disk / "daily", target_is_directory=True)
+    for folder in (tmp_path, disk):
+        dump = make_dump(folder)
+        digest = hashlib.sha256(dump.read_bytes()).hexdigest()
+        Path(f"{dump}.sha256").write_text(f"{digest}  {dump.name}\n")
+    (disk / dump.name).write_bytes(b"changed")
+    selected = tmp_path / "current" / ".." / dump.name
+    env = make_env(tmp_path)
+    result = run(RESTORE, env, "--require-checksum", str(selected))
+    assert result.returncode == 1
+    assert "checksum verification failed" in result.stderr
+    assert stub_log(env) == ""
+
+
+def test_checksum_preserves_exact_filename_including_trailing_newline(tmp_path):
+    ordinary = make_dump(tmp_path)
+    selected = tmp_path / (ordinary.name + "\n")
+    selected.write_bytes(b"different dump")
+    env = make_env(tmp_path, STUB_RESTORED=str(tmp_path / "restored"))
+    for path in (ordinary, selected):
+        record = subprocess.check_output(["sha256sum", "--", path.name], cwd=tmp_path)
+        Path(f"{path}.sha256").write_bytes(record)
+    result = run(RESTORE, env, "--require-checksum", str(selected))
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "restored").read_bytes() == selected.read_bytes()
+    selected.write_bytes(b"changed")
+    result = run(RESTORE, env, "--dry-run", "--require-checksum", str(selected))
+    assert result.returncode == 1
+    assert "checksum verification failed" in result.stderr
 
 
 def make_dump(tmp_path):

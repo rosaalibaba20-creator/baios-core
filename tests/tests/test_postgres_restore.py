@@ -687,16 +687,23 @@ def test_consent_evidence_survives_logical_backup_and_restore(backup_databases, 
     assert restored.get(withdrawn.evidence_id) == withdrawn
 
 
-def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+def tenant_club_source(source_url):
     from infrastructure.tenancy.postgres import create_tenant_schema
     from infrastructure.tenancy.customer_club import create_tenant_club_schema
-    from presentation.tenant_club_api import MEMBERS
-    source_url, target_url = backup_databases
+
     source = Container(source_url)
     migrate(source)
     session = source.database_provider.session
     source.unit_of_work.run(lambda: create_tenant_schema(session))
     source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    return source
+
+
+def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from presentation.tenant_club_api import MEMBERS
+
+    source_url, target_url = backup_databases
+    source = tenant_club_source(source_url)
     actor = {"id": str(uuid4()), "tenant_id": str(uuid4()), "role": "writer",
              "kind": "user", "token": "synthetic-" + str(uuid4())}
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([actor]))
@@ -725,10 +732,8 @@ def test_restore_keeps_completed_and_pending_deletions_separate_by_tenant(
     from application.use_cases.customer_club import CustomerClub, MemberNotFound
     from application.use_cases.tenant_consent import POLICY_VERSION, TenantConsent
     from infrastructure.tenancy.customer_club import (
-        PostgresTenantClubRepository, TenantClubOutbox, create_tenant_club_schema,
-        tenant_club_schema_is_ready,
+        PostgresTenantClubRepository, TenantClubOutbox, tenant_club_schema_is_ready,
     )
-    from infrastructure.tenancy.postgres import create_tenant_schema
     from shared.tenant_context import TenantContext
 
     def lifecycle(container, context):
@@ -737,48 +742,61 @@ def test_restore_keeps_completed_and_pending_deletions_separate_by_tenant(
         return TenantConsent(CustomerClub(repository, container.unit_of_work, outbox))
 
     source_url, target_url = backup_databases
-    source = Container(source_url)
-    migrate(source)
-    session = source.database_provider.session
-    source.unit_of_work.run(lambda: create_tenant_schema(session))
-    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    source = tenant_club_source(source_url)
 
     # Reuse both the mobile and the operation ID across two businesses.
     mobile, operation = "09000000055", uuid4()
-    a, b = TenantContext(uuid4(), uuid4()), TenantContext(uuid4(), uuid4())
+    deleted = TenantContext(uuid4(), uuid4())
+    pending = TenantContext(uuid4(), uuid4())
     members = {}
-    for context in (a, b):
+    for context in (deleted, pending):
         service = lifecycle(source, context)
         member = service.enroll(
             mobile, "عضو آزمایشی", consent=True, policy_version=POLICY_VERSION,
             actor_id=context.actor_id, request_id=uuid4(), operation_id=uuid4(),
         )
-        members[context.tenant_id] = member.member_id
+        members[context.tenant_id] = member
         service.activity(member.member_id, uuid4(), "purchase", request_id=uuid4())
         service.request_deletion(member.member_id, operation, context.actor_id, uuid4())
-    completed = lifecycle(source, a).execute_deletion(operation, a.actor_id, uuid4(), apply=True)
+    completed = lifecycle(source, deleted).execute_deletion(operation, deleted.actor_id, uuid4(), apply=True)
 
     restore_database(source_url, target_url, tmp_path / "deletion-states.dump")
     target = Container(target_url)
     assert target.database_provider.is_ready(additional_schema_check=tenant_club_schema_is_ready)
-    first, second = lifecycle(target, a), lifecycle(target, b)
-    assert first.club.lookup(mobile) is None
+    # Inspect storage before replay. Visibility filters alone cannot prove erasure.
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT tenant_id, member_id, mobile, first_name, anonymized_at FROM baios_tenant_club_members")
+        rows = {row["tenant_id"]: row for row in cursor.fetchall()}
+    erased_row = rows[deleted.tenant_id]
+    assert erased_row["member_id"] == members[deleted.tenant_id].member_id
+    assert erased_row["mobile"] is None and erased_row["first_name"] is None
+    assert erased_row["anonymized_at"] == completed["anonymized_at"]
+    pending_row = rows[pending.tenant_id]
+    original = members[pending.tenant_id]
+    assert pending_row["member_id"] == original.member_id
+    assert pending_row["mobile"] == original.mobile
+    assert pending_row["first_name"] == original.first_name
+    assert pending_row["anonymized_at"] is None
+
+    erased_club = lifecycle(target, deleted)
+    pending_club = lifecycle(target, pending)
+    assert erased_club.club.lookup(mobile) is None
     with pytest.raises(MemberNotFound):
-        first.history(members[a.tenant_id], limit=10, offset=0)
-    replay = first.execute_deletion(operation, a.actor_id, uuid4(), apply=True)
+        erased_club.history(members[deleted.tenant_id].member_id, limit=10, offset=0)
+    replay = erased_club.execute_deletion(operation, deleted.actor_id, uuid4(), apply=True)
     assert replay["already_completed"] is True
     assert replay["completed_at"] == completed["completed_at"]
-    assert first.retention_summary()["anonymized_members"] == 1
-    assert second.retention_summary()["pending_deletion_requests"] == 1
-    assert second.execute_deletion(operation, b.actor_id, uuid4())["would_anonymize"] is True
-    assert second.club.lookup(mobile).member_id == members[b.tenant_id]
-    assert len(second.history(members[b.tenant_id], limit=10, offset=0)) == 1
-    fresh = first.enroll(
+    assert erased_club.retention_summary()["anonymized_members"] == 1
+    assert pending_club.retention_summary()["pending_deletion_requests"] == 1
+    assert pending_club.execute_deletion(operation, pending.actor_id, uuid4())["would_anonymize"] is True
+    assert pending_club.club.lookup(mobile).member_id == original.member_id
+    assert len(pending_club.history(original.member_id, limit=10, offset=0)) == 1
+    fresh = erased_club.enroll(
         mobile, "عضو جدید", consent=True, policy_version=POLICY_VERSION,
-        actor_id=a.actor_id, request_id=uuid4(), operation_id=uuid4(),
+        actor_id=deleted.actor_id, request_id=uuid4(), operation_id=uuid4(),
     )
-    assert fresh.member_id != members[a.tenant_id]
-    assert first.history(fresh.member_id, limit=10, offset=0) == []
+    assert fresh.member_id != members[deleted.tenant_id].member_id
+    assert erased_club.history(fresh.member_id, limit=10, offset=0) == []
 
 
 def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
@@ -1212,3 +1230,87 @@ def test_budget_ledger_survives_logical_restore_without_resetting_cap(backup_dat
     assert restored.reserved_at == initial.reserved_at and restored.expires_at == initial.expires_at
     assert restored_ledger.reserve(idempotency_key="must-not-reset", **options) is None
     assert migration_history(target) == migration_history(source)
+
+
+def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
+    """HMD-01..18 use one synthetic shop across restart and logical restore."""
+    from zoneinfo import ZoneInfo
+
+    from application.ai_call_budget import DurableAICallGuard
+    from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+    from infrastructure.tenancy.customer_club import create_tenant_club_schema
+    from infrastructure.tenancy.postgres import create_tenant_schema
+    from presentation.tenant_club_api import LOOKUP, MEMBERS, RECOMMENDATION, REPORT
+
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+    session = source.database_provider.session
+    source.unit_of_work.run(lambda: create_tenant_schema(session))
+    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    hamadan = uuid4()
+    actors = []
+
+    def actor(shop, role):
+        token = f"synthetic-{uuid4()}"
+        actors.append(dict(id=str(uuid4()), tenant_id=str(shop), role=role, kind="user", token=token))
+        return {"Authorization": f"Bearer {token}"}
+
+    seller = actor(hamadan, "writer")
+    owner = actor(hamadan, "owner")
+    other = actor(uuid4(), "writer")
+    monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(actors))
+    day = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    dates = dict(from_date=day, to_date=day)
+    grant = dict(mobile="۰۹۰۰۰۰۰۰۰۶۱", policy_version="sandbox-v1", operation_id=str(uuid4()))
+    lookup = {"mobile": "+989000000061"}
+    with TestClient(create_app(source, enable_tenant_club=True)) as client:
+        assert client.post(MEMBERS, json=grant, headers=seller).status_code == 422
+        enrolled = client.post(MEMBERS, json=dict(grant, consent=True), headers=seller)
+        assert enrolled.status_code == 200
+        member = enrolled.json()["member_id"]
+        repeat = dict(grant, **lookup, consent=True, operation_id=str(uuid4()))
+        assert client.post(MEMBERS, json=repeat, headers=seller).json()["member_id"] == member
+        assert client.post(LOOKUP, json=lookup, headers=seller).json()["member_id"] == member
+        assert client.post(LOOKUP, json=lookup, headers=other).status_code == 404
+        path = f"{MEMBERS}/{member}"
+        events = [enrolled]
+        for kind in ("purchase", "visit"):
+            data = {"kind": kind, "activity_id": str(uuid4())}
+            response = client.post(path + "/activities", json=data, headers=seller)
+            assert response.status_code == 200
+            events.append(response)
+            assert client.post(path + "/activities", json=data, headers=seller).json() == response.json()
+        withdrawal = client.post(path + "/consent/withdraw", json={"operation_id": str(uuid4())}, headers=seller)
+        assert withdrawal.status_code == 204
+        assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
+        assert client.get(path + "/activities", headers=seller).status_code == 404
+        assert client.post(path + "/activities", json=dict(data, activity_id=str(uuid4())), headers=seller).status_code == 403
+        assert client.get(REPORT, params=dates, headers=seller).status_code == 403
+        report = client.get(REPORT, params=dates, headers=owner).json()
+        assert [report[k] for k in ("new_members", "purchases", "visits", "returning_members")] == [1, 1, 1, 0]
+        suggestion = client.get(RECOMMENDATION, params=dates, headers=owner)
+        assert suggestion.headers["X-AI-Source"] == "rule_based"
+        assert suggestion.json()["reason"]
+        guard = DurableAICallGuard(PostgresBudgetLedger(session))
+        assert guard(hamadan, uuid4(), 1, 3600) is None
+        assert guard(hamadan, uuid4(), 1, 3600) == "budget_exhausted"
+
+    def verify_reopened(container):
+        with TestClient(create_app(container, enable_tenant_club=True)) as client:
+            assert client.get(REPORT, params=dates, headers=owner).json() == report
+            assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
+            assert client.get(path + "/activities", headers=seller).status_code == 404
+
+    verify_reopened(Container(source_url))
+    restore_database(source_url, target_url, tmp_path / "hamadan.dump")
+    target = Container(target_url)
+    verify_reopened(target)
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("""SELECT o.request_id, o.message_id, o.payload
+            FROM baios_tenant_outbox o JOIN baios_tenant_audit a USING (tenant_id, request_id)
+            WHERE o.tenant_id = %s""", (hamadan,))
+        rows = cursor.fetchall()
+        assert len(rows) == len({r["message_id"] for r in rows}) == 3
+        assert {r["request_id"] for r in rows} == {UUID(e.headers["X-Request-ID"]) for e in events}
+        assert all("mobile" not in r["payload"] for r in rows)

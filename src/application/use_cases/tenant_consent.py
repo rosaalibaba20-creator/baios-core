@@ -1,6 +1,6 @@
 """Synthetic-only membership policy; caller supplies authenticated scoped repository."""
 from datetime import UTC, datetime, timedelta
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 from application.use_cases.customer_club import MemberNotFound, MembershipConsentRequired
 
