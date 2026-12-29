@@ -4,6 +4,7 @@ import shutil
 import sys
 import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
@@ -1238,25 +1239,22 @@ def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
 
     from application.ai_call_budget import DurableAICallGuard
     from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
-    from infrastructure.tenancy.customer_club import create_tenant_club_schema
-    from infrastructure.tenancy.postgres import create_tenant_schema
     from presentation.tenant_club_api import LOOKUP, MEMBERS, RECOMMENDATION, REPORT
 
     source_url, target_url = backup_databases
-    source = Container(source_url)
-    migrate(source)
+    source = tenant_club_source(source_url)
     session = source.database_provider.session
-    source.unit_of_work.run(lambda: create_tenant_schema(session))
-    source.unit_of_work.run(lambda: create_tenant_club_schema(session))
     hamadan = uuid4()
     actors = []
 
-    def actor(shop, role):
+    seller_id = uuid4()
+
+    def actor(shop, role, actor_id=None):
         token = f"synthetic-{uuid4()}"
-        actors.append(dict(id=str(uuid4()), tenant_id=str(shop), role=role, kind="user", token=token))
+        actors.append(dict(id=str(actor_id or uuid4()), tenant_id=str(shop), role=role, kind="user", token=token))
         return {"Authorization": f"Bearer {token}"}
 
-    seller = actor(hamadan, "writer")
+    seller = actor(hamadan, "writer", seller_id)
     owner = actor(hamadan, "owner")
     other = actor(uuid4(), "writer")
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps(actors))
@@ -1274,12 +1272,16 @@ def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
         assert client.post(LOOKUP, json=lookup, headers=seller).json()["member_id"] == member
         assert client.post(LOOKUP, json=lookup, headers=other).status_code == 404
         path = f"{MEMBERS}/{member}"
-        events = [enrolled]
+        params = dict(tenant_id=hamadan, seller_id=seller_id, member_id=member,
+                      enroll_request=enrolled.headers["X-Request-ID"])
+        expected_times = {params["enroll_request"]: enrolled.json()["joined_at"]}
         for kind in ("purchase", "visit"):
             data = {"kind": kind, "activity_id": str(uuid4())}
             response = client.post(path + "/activities", json=data, headers=seller)
             assert response.status_code == 200
-            events.append(response)
+            params[kind + "_id"] = data["activity_id"]
+            params[kind + "_request"] = response.headers["X-Request-ID"]
+            expected_times[params[kind + "_request"]] = response.json()["recorded_at"]
             assert client.post(path + "/activities", json=data, headers=seller).json() == response.json()
         withdrawal = client.post(path + "/consent/withdraw", json={"operation_id": str(uuid4())}, headers=seller)
         assert withdrawal.status_code == 204
@@ -1302,15 +1304,36 @@ def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
             assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
             assert client.get(path + "/activities", headers=seller).status_code == 404
 
+    def read_trace(url, phase, **overrides):
+        # Use the same read-only query as the operator. Do not print payloads.
+        query = Path(__file__).resolve().parents[2] / "deploy/staging/hmd18_trace.sql"
+        result = tmp_path / (phase + ".json")
+        flags = [f"--set={key}={value}" for key, value in (params | overrides).items()]
+        with query.open("rb") as script, result.open("wb") as output:
+            run_pg_client("psql", url, "-XqAt", "--set=ON_ERROR_STOP=1", *flags,
+                          stdin=script, stdout=output)
+        return result.read_text().strip()
+
+    def checked_trace(url, phase):
+        text = read_trace(url, phase)
+        assert text and text != "INVALID", phase
+        rows = json.loads(text)
+        assert len(rows) == len(expected_times) == 3
+        assert {row[0] for row in rows} == set(expected_times)
+        assert len({UUID(row[1]) for row in rows}) == 3
+        for request, _, created, _ in rows:
+            assert datetime.fromisoformat(created) == datetime.fromisoformat(expected_times[request])
+        return rows
+
+    baseline = checked_trace(source_url, "before")
     verify_reopened(Container(source_url))
+    assert checked_trace(source_url, "reopened") == baseline
     restore_database(source_url, target_url, tmp_path / "hamadan.dump")
     target = Container(target_url)
     verify_reopened(target)
-    with target.database_provider.session.cursor() as cursor:
-        cursor.execute("""SELECT o.request_id, o.message_id, o.payload
-            FROM baios_tenant_outbox o JOIN baios_tenant_audit a USING (tenant_id, request_id)
-            WHERE o.tenant_id = %s""", (hamadan,))
-        rows = cursor.fetchall()
-        assert len(rows) == len({r["message_id"] for r in rows}) == 3
-        assert {r["request_id"] for r in rows} == {UUID(e.headers["X-Request-ID"]) for e in events}
-        assert all("mobile" not in r["payload"] for r in rows)
+    assert checked_trace(target_url, "restored") == baseline
+    assert read_trace(target_url, "different-seller", seller_id=uuid4()) == "INVALID"
+    assert read_trace(target_url, "different-shop", tenant_id=uuid4()) == "INVALID"
+    assert read_trace(target_url, "swapped-requests",
+                      purchase_request=params["visit_request"],
+                      visit_request=params["purchase_request"]) == "INVALID"
