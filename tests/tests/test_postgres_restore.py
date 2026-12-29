@@ -687,16 +687,23 @@ def test_consent_evidence_survives_logical_backup_and_restore(backup_databases, 
     assert restored.get(withdrawn.evidence_id) == withdrawn
 
 
-def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+def tenant_club_source(source_url):
     from infrastructure.tenancy.postgres import create_tenant_schema
     from infrastructure.tenancy.customer_club import create_tenant_club_schema
-    from presentation.tenant_club_api import MEMBERS
-    source_url, target_url = backup_databases
+
     source = Container(source_url)
     migrate(source)
     session = source.database_provider.session
     source.unit_of_work.run(lambda: create_tenant_schema(session))
     source.unit_of_work.run(lambda: create_tenant_club_schema(session))
+    return source
+
+
+def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):
+    from presentation.tenant_club_api import MEMBERS
+
+    source_url, target_url = backup_databases
+    source = tenant_club_source(source_url)
     actor = {"id": str(uuid4()), "tenant_id": str(uuid4()), "role": "writer",
              "kind": "user", "token": "synthetic-" + str(uuid4())}
     monkeypatch.setenv("BAIOS_SANDBOX_IDENTITIES", json.dumps([actor]))
@@ -717,6 +724,79 @@ def test_m85_tenant_withdrawal_survives_restore(backup_databases, tmp_path, monk
     with target.database_provider.session.cursor() as cur:
         cur.execute("SELECT decision FROM baios_tenant_club_consent ORDER BY sequence")
         assert [row["decision"] for row in cur.fetchall()] == ["granted", "withdrawn"]
+
+
+def test_restore_keeps_completed_and_pending_deletions_separate_by_tenant(
+    backup_databases, tmp_path,
+):
+    from application.use_cases.customer_club import CustomerClub, MemberNotFound
+    from application.use_cases.tenant_consent import POLICY_VERSION, TenantConsent
+    from infrastructure.tenancy.customer_club import (
+        PostgresTenantClubRepository, TenantClubOutbox, tenant_club_schema_is_ready,
+    )
+    from shared.tenant_context import TenantContext
+
+    def lifecycle(container, context):
+        repository = PostgresTenantClubRepository(container.database_provider.session, context)
+        outbox = TenantClubOutbox(repository.scope, context.tenant_id)
+        return TenantConsent(CustomerClub(repository, container.unit_of_work, outbox))
+
+    source_url, target_url = backup_databases
+    source = tenant_club_source(source_url)
+
+    # Reuse both the mobile and the operation ID across two businesses.
+    mobile, operation = "09000000055", uuid4()
+    deleted = TenantContext(uuid4(), uuid4())
+    pending = TenantContext(uuid4(), uuid4())
+    members = {}
+    for context in (deleted, pending):
+        service = lifecycle(source, context)
+        member = service.enroll(
+            mobile, "عضو آزمایشی", consent=True, policy_version=POLICY_VERSION,
+            actor_id=context.actor_id, request_id=uuid4(), operation_id=uuid4(),
+        )
+        members[context.tenant_id] = member
+        service.activity(member.member_id, uuid4(), "purchase", request_id=uuid4())
+        service.request_deletion(member.member_id, operation, context.actor_id, uuid4())
+    completed = lifecycle(source, deleted).execute_deletion(operation, deleted.actor_id, uuid4(), apply=True)
+
+    restore_database(source_url, target_url, tmp_path / "deletion-states.dump")
+    target = Container(target_url)
+    assert target.database_provider.is_ready(additional_schema_check=tenant_club_schema_is_ready)
+    # Inspect storage before replay. Visibility filters alone cannot prove erasure.
+    with target.database_provider.session.cursor() as cursor:
+        cursor.execute("SELECT tenant_id, member_id, mobile, first_name, anonymized_at FROM baios_tenant_club_members")
+        rows = {row["tenant_id"]: row for row in cursor.fetchall()}
+    erased_row = rows[deleted.tenant_id]
+    assert erased_row["member_id"] == members[deleted.tenant_id].member_id
+    assert erased_row["mobile"] is None and erased_row["first_name"] is None
+    assert erased_row["anonymized_at"] == completed["anonymized_at"]
+    pending_row = rows[pending.tenant_id]
+    original = members[pending.tenant_id]
+    assert pending_row["member_id"] == original.member_id
+    assert pending_row["mobile"] == original.mobile
+    assert pending_row["first_name"] == original.first_name
+    assert pending_row["anonymized_at"] is None
+
+    erased_club = lifecycle(target, deleted)
+    pending_club = lifecycle(target, pending)
+    assert erased_club.club.lookup(mobile) is None
+    with pytest.raises(MemberNotFound):
+        erased_club.history(members[deleted.tenant_id].member_id, limit=10, offset=0)
+    replay = erased_club.execute_deletion(operation, deleted.actor_id, uuid4(), apply=True)
+    assert replay["already_completed"] is True
+    assert replay["completed_at"] == completed["completed_at"]
+    assert erased_club.retention_summary()["anonymized_members"] == 1
+    assert pending_club.retention_summary()["pending_deletion_requests"] == 1
+    assert pending_club.execute_deletion(operation, pending.actor_id, uuid4())["would_anonymize"] is True
+    assert pending_club.club.lookup(mobile).member_id == original.member_id
+    assert len(pending_club.history(original.member_id, limit=10, offset=0)) == 1
+    fresh = erased_club.enroll(
+        mobile, "عضو جدید", consent=True, policy_version=POLICY_VERSION,
+        actor_id=deleted.actor_id, request_id=uuid4(), operation_id=uuid4(),
+    )
+    assert fresh.member_id != members[deleted.tenant_id].member_id
+    assert erased_club.history(fresh.member_id, limit=10, offset=0) == []
 
 
 def test_single_consent_withdrawal_survives_restore(backup_databases, tmp_path, monkeypatch):

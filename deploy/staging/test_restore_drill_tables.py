@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +32,10 @@ case "$args" in
     fi
     case "$args" in
       *pg_database*) : ;;
+      *"LIMIT 0"*)
+        if [ -n "${STUB_MISSING_COLUMN:-}" ] && [[ "$args" == *"$STUB_MISSING_COLUMN"* ]]; then exit 1; fi
+        if [[ "$args" == *"attnotnull"* ]]; then echo "${STUB_NULLABLE_COLUMNS:-2}"; fi
+        ;;
       *to_regclass*)
         absent=" ${STUB_ABSENT_TABLES:-} "
         for t in baios_tenant_club_members baios_tenant_club_activities \
@@ -150,6 +155,43 @@ class RestoreDrillChecksTest(unittest.TestCase):
         self.assertEqual(res_corrupt.returncode, 1)
         self.assertIn("checksum verification failed", res_corrupt.stderr)
 
+    def test_strict_tenant_check_rejects_legacy_deletion_schema(self):
+        dump = self._dump(with_checksum=True)
+        for column in ("m.mobile", "m.first_name", "m.anonymized_at", "d.status",
+                       "d.completed_at", "d.completed_by", "c.sequence", "c.decision",
+                       "c.policy_version", "a.recorded_at"):
+            with self.subTest(column=column):
+                res = self._run(
+                    self._env(STUB_MISSING_COLUMN=column),
+                    "--require-tenant-club", "--drop-target-after", str(dump),
+                )
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("retention columns", res.stderr)
+                self.assertIn("dropped.", res.stdout)
+                self.assertNotIn("SUCCESS:", res.stdout)
+
+    def test_strict_tenant_check_requires_nullable_personal_fields(self):
+        res = self._run(self._env(STUB_NULLABLE_COLUMNS="1"),
+                        "--require-tenant-club", str(self._dump(with_checksum=True)))
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("retention columns", res.stderr)
+        self.assertNotIn("SUCCESS:", res.stdout)
+
+    def test_checksum_must_describe_the_selected_dump_only(self):
+        dump = self._dump(with_checksum=True)
+        sidecar = Path(f"{dump}.sha256")
+        original = sidecar.read_text()
+        other = self.tmp / "other.dump"
+        other.write_bytes(b"other snapshot")
+        unrelated = f"{hashlib.sha256(other.read_bytes()).hexdigest()}  {other.name}\n"
+        for contents in (unrelated, original + unrelated):
+            with self.subTest(extra_record=contents.startswith(original)):
+                sidecar.write_text(contents)
+                res = self._run(self._env(), "--require-checksum", str(dump))
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertIn("checksum verification failed", res.stderr)
+                self.assertFalse(self.log.exists())
+
     def test_rpo_exceeded_and_rto_enforced(self):
         old_dump = self._dump(hours_ago=72, with_checksum=True)
         res = self._run(
@@ -161,12 +203,81 @@ class RestoreDrillChecksTest(unittest.TestCase):
         self.assertIn("RTO status: EXCEEDED", res.stdout)
         self.assertIn("exceeded RTO target 1s", res.stderr)
 
+    def test_rto_detects_fractional_overrun_when_wall_clock_stops(self):
+        env = self._fixed_wall_clock(BAIOS_RTO_TARGET_SECONDS="1", STUB_SLEEP_SECS="1.1")
+        res = self._run(env, "--enforce-rto", str(self._dump(with_checksum=True)))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertIn("RTO status: EXCEEDED", res.stdout)
+        self.assertNotIn("SUCCESS:", res.stdout)
+
+    def test_future_backup_is_not_reported_as_fresh(self):
+        dump = self._dump(hours_ago=-2, with_checksum=True)
+        res = self._run(self._env(), str(dump))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("RPO status: UNKNOWN", res.stdout)
+        self.assertNotIn("RPO status: WITHIN_TARGET", res.stdout)
+        self.assertIn("pg_restore", self.log.read_text())
+
+    def test_strict_rpo_rejects_stale_or_unknown_before_any_database_work(self):
+        env = self._env(BAIOS_RPO_TARGET_SECONDS="3600")
+        for name, status in (
+            (self._dump(hours_ago=2).name, "EXCEEDED"),
+            (self._dump(hours_ago=-1).name, "UNKNOWN"),
+            ("legacy.dump", "UNKNOWN"),
+            ("baios_staging-20260230T100000Z.dump", "UNKNOWN"),
+        ):
+            with self.subTest(name=name):
+                dump = self.tmp / name
+                dump.write_bytes(b"FAKE-CUSTOM-DUMP")
+                res = self._run(env, "--enforce-rpo", "--replace-target", str(dump))
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertIn(f"RPO status: {status}", res.stdout)
+                self.assertNotIn("SUCCESS:", res.stdout)
+                self.assertFalse(self.log.exists())
+
+    def _fixed_wall_clock(self, **extra):
+        clock = self.tmp / "date"
+        clock.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ "$*" = "+%s" ]; then echo 1767229200; exit 0; fi\n'
+            'exec "$REAL_DATE" "$@"\n'
+        )  # 2026-01-01 01:00:00 UTC
+        clock.chmod(0o755)
+        return self._env(REAL_DATE=shutil.which("date"), PATH=f"{self.tmp}:{os.environ['PATH']}", **extra)
+
+    def test_rpo_boundary_uses_start_of_drill_including_dry_run(self):
+        env = self._fixed_wall_clock(BAIOS_RPO_TARGET_SECONDS="3600")
+        old = self.tmp / "db-20251231T235959Z.dump"
+        old.write_bytes(b"old")
+        fail = self._run(env, "--dry-run", "--enforce-rpo", str(old))
+        self.assertEqual(fail.returncode, 1, fail.stderr)
+        self.assertIn("Backup age: 3601s", fail.stdout)
+        self.assertFalse(self.log.exists())
+        fresh = self.tmp / "db-20260101T000000Z.dump"
+        fresh.write_bytes(b"fresh")
+        res = self._run(env, "--enforce-rpo", "--enforce-rto", str(fresh))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Backup age: 3600s", res.stdout)
+        self.assertIn("configured RPO target: 3600s", res.stdout)
+        self.assertIn("RPO status: WITHIN_TARGET", res.stdout)
+        self.assertIn("pg_restore", self.log.read_text())
+
+    def test_strict_dry_run_checks_integrity_without_contacting_compose(self):
+        dump = self._dump(with_checksum=True, corrupt=True)
+        res = self._run(self._env(), "--dry-run", "--require-checksum", str(dump))
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("checksum verification failed", res.stderr)
+        self.assertFalse(self.log.exists())
+
     def test_invalid_rto_rpo_targets_rejected(self):
         dump = self._dump(hours_ago=1)
         res_rto = self._run(self._env(BAIOS_RTO_TARGET_SECONDS="0"), str(dump))
         self.assertEqual(res_rto.returncode, 2)
         res_rpo = self._run(self._env(BAIOS_RPO_TARGET_SECONDS="abc"), str(dump))
         self.assertEqual(res_rpo.returncode, 2)
+        overflow = self._run(self._env(BAIOS_RPO_TARGET_SECONDS="9" * 50), str(dump))
+        self.assertEqual(overflow.returncode, 2)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

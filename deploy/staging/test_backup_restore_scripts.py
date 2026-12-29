@@ -6,7 +6,9 @@ The real end-to-end drill still has to run on the approved host; see
 docs/BACKUP_RESTORE_DRILL_FA.md.
 """
 
+import hashlib
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -19,8 +21,20 @@ STUB = """#!/usr/bin/env bash
 echo "$@" >> "$STUB_LOG"
 args=" $* "
 case "$args" in
+  *" up "*)
+    if [ -n "${STUB_ROTATE_ON_UP:-}" ]; then
+      bash "$STUB_ROTATE_ON_UP" || exit 1
+    fi
+    ;;
   *" pg_dump "*)
     if [ "${STUB_FAIL_DUMP:-0}" = "1" ]; then echo "stub dump error" >&2; exit 1; fi
+    if [ -n "${STUB_COLLISION:-}" ]; then
+      for tmp in "$BAIOS_BACKUP_DIR"/.backup.*/*.dump; do
+        dest="$BAIOS_BACKUP_DIR/${tmp##*/}"
+        printf 'other dump' > "$dest"
+        if [ "$STUB_COLLISION" = pair ]; then printf 'other checksum' > "$dest.sha256"; fi
+      done
+    fi
     printf 'FAKE-CUSTOM-DUMP'
     ;;
   *" ps "*)
@@ -35,7 +49,7 @@ case "$args" in
     esac
     ;;
   *" pg_restore "*)
-    cat >/dev/null
+    cat > "${STUB_RESTORED:-/dev/null}"
     ;;
 esac
 exit 0
@@ -64,10 +78,10 @@ def make_env(tmp_path, **extra):
     return env
 
 
-def run(script, env, *args):
+def run(script, env, *args, cwd=None):
     return subprocess.run(
         ["bash", str(script), *args],
-        env=env, capture_output=True, text=True, timeout=60,
+        env=env, cwd=cwd, capture_output=True, text=True, timeout=60,
     )
 
 
@@ -131,13 +145,58 @@ def test_backup_purges_dumps_older_than_max_age_days(tmp_path):
     assert len(dumps) == 2
 
 
-def test_backup_rejects_invalid_max_age_days(tmp_path):
-    for bad in ("0", "abc", "-5"):
-        env = make_env(tmp_path, BAIOS_BACKUP_MAX_AGE_DAYS=bad)
-        result = run(BACKUP, env)
-        assert result.returncode == 2
-        assert "BAIOS_BACKUP_MAX_AGE_DAYS" in result.stderr
+def test_backup_rejects_invalid_retention_limits(tmp_path):
+    for key in ("BAIOS_BACKUP_MAX_AGE_DAYS", "BAIOS_BACKUP_KEEP"):
+        for bad in ("0", "00", "abc", "-5", "9" * 4351):
+            env = make_env(tmp_path, **{key: bad})
+            result = run(BACKUP, env)
+            assert result.returncode == 2
+            assert key in result.stderr
+            assert stub_log(env) == ""
+
+
+def test_backup_fails_before_dump_when_directory_is_busy(tmp_path):
+    import fcntl
+
+    env = make_env(tmp_path)
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        busy = run(BACKUP, env)
+        assert busy.returncode == 1
+        assert "cannot lock" in busy.stderr
         assert stub_log(env) == ""
+    finally:
+        os.close(fd)
+    assert run(BACKUP, env).returncode == 0
+
+
+def test_rotation_only_counts_older_dumps_for_this_database(tmp_path):
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="1")
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    keep = [
+        root / "baios_staging-other-20200101T010000Z.dump",
+        root / "baios_staging-manual.dump",
+        root / "baios_staging-20250230T000000Z.dump",
+        root / "baios_staging-20990101T000000Z.dump",
+    ]
+    for path in keep:
+        path.write_bytes(b"untouched")
+        Path(f"{path}.sha256").write_text("unchanged")
+    previous = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    previous.write_bytes(b"previous")
+    result = run(BACKUP, env)
+    assert result.returncode == 0, result.stderr
+    assert not previous.exists()
+    for path in keep:
+        assert path.read_bytes() == b"untouched"
+        assert Path(f"{path}.sha256").read_text() == "unchanged"
+    fresh, = set(root.glob("*.dump")) - set(keep)
+    assert fresh.read_bytes() == b"FAKE-CUSTOM-DUMP"
+    assert Path(f"{fresh}.sha256").is_file()
 
 
 def test_backup_failure_keeps_no_partial_dump(tmp_path):
@@ -150,6 +209,43 @@ def test_backup_failure_keeps_no_partial_dump(tmp_path):
     assert list(backup_dir.glob("*.partial")) == []
 
 
+def test_checksum_failure_does_not_publish_or_rotate(tmp_path):
+    checker = tmp_path / "sha256sum"
+    checker.write_text("#!/usr/bin/env bash\nexit 1\n")
+    checker.chmod(0o755)
+    env = make_env(tmp_path, BAIOS_BACKUP_KEEP="1", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    previous = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    previous.write_bytes(b"previous")
+    result = run(BACKUP, env)
+    assert result.returncode != 0
+    assert list(root.iterdir()) == [previous]
+    assert previous.read_bytes() == b"previous"
+
+
+def test_backup_does_not_replace_an_existing_snapshot_in_the_same_second(tmp_path):
+    clock = tmp_path / "date"
+    clock.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$*" = "-u +%Y%m%dT%H%M%SZ" ]; then echo 20261201T120000Z; exit 0; fi\n'
+        'exec "$REAL_DATE" "$@"\n'
+    )
+    clock.chmod(0o755)
+    env = make_env(tmp_path, PATH=f"{tmp_path}:{os.environ['PATH']}", REAL_DATE=shutil.which("date"))
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    existing = root / "baios_staging-20261201T120000Z.dump"
+    existing.write_bytes(b"earlier")
+    sidecar = Path(f"{existing}.sha256")
+    sidecar.write_text("unchanged")
+    result = run(BACKUP, env)
+    assert result.returncode == 1
+    assert existing.read_bytes() == b"earlier"
+    assert sidecar.read_text() == "unchanged"
+    assert "pg_dump" not in stub_log(env)
+
+
 def test_backup_dry_run_calls_no_docker(tmp_path):
     env = make_env(tmp_path)
     result = run(BACKUP, env, "--dry-run")
@@ -157,6 +253,74 @@ def test_backup_dry_run_calls_no_docker(tmp_path):
     assert "DRY-RUN" in result.stdout
     assert "30 day(s)" in result.stdout
     assert stub_log(env) == ""
+
+
+def test_publication_does_not_replace_files_created_during_dump(tmp_path):
+    for collision in ("dump", "pair"):
+        root = tmp_path / collision
+        root.mkdir()
+        older = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+        older.write_bytes(b"older")
+        env = make_env(tmp_path, BAIOS_BACKUP_DIR=str(root), BAIOS_BACKUP_KEEP="1",
+                       STUB_COLLISION=collision)
+        result = run(BACKUP, env)
+        assert result.returncode != 0
+        assert "SUCCESS" not in result.stdout
+        assert older.read_bytes() == b"older"
+        other, = set(root.glob("*.dump")) - {older}
+        assert other.read_bytes() == b"other dump"
+        sidecar = Path(f"{other}.sha256")
+        if collision == "pair":
+            assert sidecar.read_bytes() == b"other checksum"
+        else:
+            assert not sidecar.exists()
+        assert not list(root.glob(".backup.*"))
+
+
+def test_relative_backup_round_trip_ignores_cdpath(tmp_path):
+    env = make_env(tmp_path, CDPATH=".", BAIOS_BACKUP_DIR="daily",
+                   STUB_RESTORED=str(tmp_path / "restored"))
+    result = run(BACKUP, env, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    dump, = (tmp_path / "daily").glob("*.dump")
+    assert len(Path(f"{dump}.sha256").read_bytes().splitlines()) == 1
+    result = run(RESTORE, env, "--require-checksum", str(dump.relative_to(tmp_path)), cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "restored").read_bytes() == dump.read_bytes()
+
+
+def test_checksum_uses_open_dump_when_directory_traverses_symlink(tmp_path):
+    disk = tmp_path / "disk"
+    (disk / "daily").mkdir(parents=True)
+    (tmp_path / "current").symlink_to(disk / "daily", target_is_directory=True)
+    for folder in (tmp_path, disk):
+        dump = make_dump(folder)
+        digest = hashlib.sha256(dump.read_bytes()).hexdigest()
+        Path(f"{dump}.sha256").write_text(f"{digest}  {dump.name}\n")
+    (disk / dump.name).write_bytes(b"changed")
+    selected = tmp_path / "current" / ".." / dump.name
+    env = make_env(tmp_path)
+    result = run(RESTORE, env, "--require-checksum", str(selected))
+    assert result.returncode == 1
+    assert "checksum verification failed" in result.stderr
+    assert stub_log(env) == ""
+
+
+def test_checksum_preserves_exact_filename_including_trailing_newline(tmp_path):
+    ordinary = make_dump(tmp_path)
+    selected = tmp_path / (ordinary.name + "\n")
+    selected.write_bytes(b"different dump")
+    env = make_env(tmp_path, STUB_RESTORED=str(tmp_path / "restored"))
+    for path in (ordinary, selected):
+        record = subprocess.check_output(["sha256sum", "--", path.name], cwd=tmp_path)
+        Path(f"{path}.sha256").write_bytes(record)
+    result = run(RESTORE, env, "--require-checksum", str(selected))
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "restored").read_bytes() == selected.read_bytes()
+    selected.write_bytes(b"changed")
+    result = run(RESTORE, env, "--dry-run", "--require-checksum", str(selected))
+    assert result.returncode == 1
+    assert "checksum verification failed" in result.stderr
 
 
 def make_dump(tmp_path):
@@ -180,6 +344,27 @@ def test_restore_defaults_to_separate_drill_database(tmp_path):
     for line in log.splitlines():
         if "pg_restore" in line:
             assert "--dbname baios_staging " not in line + " "
+
+
+def test_restore_uses_checked_snapshot_even_if_rotation_runs_during_startup(tmp_path):
+    # Publish a newer backup between the preflight and pg_restore.
+    env = make_env(
+        tmp_path, BAIOS_BACKUP_KEEP="1", STUB_ROTATE_ON_UP=str(BACKUP),
+        STUB_RESTORED=str(tmp_path / "restored"),
+    )
+    root = Path(env["BAIOS_BACKUP_DIR"])
+    root.mkdir()
+    dump = root / f"baios_staging-{_stamp_days_ago(1)}.dump"
+    dump.write_bytes(b"selected snapshot")
+    digest = hashlib.sha256(dump.read_bytes()).hexdigest()
+    Path(f"{dump}.sha256").write_text(f"{digest}  {dump.name}\n")
+
+    result = run(RESTORE, env, "--require-checksum", str(dump))
+    assert result.returncode == 0, result.stderr
+    assert not dump.exists()
+    assert (tmp_path / "restored").read_bytes() == b"selected snapshot"
+    latest, = root.glob("*.dump")
+    assert latest.read_bytes() == b"FAKE-CUSTOM-DUMP"
 
 
 def test_restore_over_live_database_is_refused_without_both_gates(tmp_path):

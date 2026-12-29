@@ -4,6 +4,7 @@
 # owner-only permissions. See docs/BACKUP_RESTORE_DRILL_FA.md.
 set -eEuo pipefail
 umask 077
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
@@ -42,12 +43,18 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-case "$KEEP" in
-    ''|*[!0-9]*|0) echo "FAIL: BAIOS_BACKUP_KEEP must be a positive integer." >&2; exit 2 ;;
-esac
-case "$MAX_AGE_DAYS" in
-    ''|*[!0-9]*|0) echo "FAIL: BAIOS_BACKUP_MAX_AGE_DAYS must be a positive integer." >&2; exit 2 ;;
-esac
+validate_limit() {
+    if ! [[ "$2" =~ ^[0-9]{1,19}$ ]] || ! [ "$2" -gt 0 ] 2>/dev/null; then
+        echo "FAIL: $1 must be a positive integer (up to 19 digits, signed 64-bit)." >&2
+        exit 2
+    fi
+}
+validate_limit BAIOS_BACKUP_KEEP "$KEEP"
+validate_limit BAIOS_BACKUP_MAX_AGE_DAYS "$MAX_AGE_DAYS"
+if [[ "$DB_NAME" == */* ]]; then
+    echo "FAIL: BAIOS_DB_NAME cannot contain a path separator." >&2
+    exit 2
+fi
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FINAL="$BACKUP_DIR/${DB_NAME}-${TIMESTAMP}.dump"
@@ -58,14 +65,16 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-PARTIAL=""
+WORK_DIR=""
+BASE="${FINAL##*/}"
 cleanup() {
-    if [ -n "$PARTIAL" ] && [ -e "$PARTIAL" ]; then
-        rm -f "$PARTIAL"
+    if [ -n "$WORK_DIR" ]; then
+        rm -f -- "$WORK_DIR/$BASE" "$WORK_DIR/$BASE.sha256"
+        rmdir -- "$WORK_DIR"
     fi
 }
 trap cleanup EXIT
-trap 'echo "FAIL: backup did not complete; no new dump was kept." >&2' ERR
+trap 'echo "FAIL: backup did not complete; check the backup directory." >&2' ERR
 
 if [ ! -f "$ENV_FILE" ]; then
     echo "FAIL: env file not found ($ENV_FILE). Run init_env.py first." >&2
@@ -78,6 +87,20 @@ fi
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR" 2>/dev/null || true
+
+# Serialize publication and rotation in the same directory. The kernel
+# releases the lock even if a writer is interrupted.
+exec 9< "$BACKUP_DIR"
+if ! flock -n 9; then
+    echo "FAIL: cannot lock backup directory for this run." >&2
+    exit 1
+fi
+for dest in "$FINAL" "$FINAL.sha256"; do
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        echo "FAIL: backup path already exists: $dest" >&2
+        exit 1
+    fi
+done
 
 compose() {
     "$DOCKER_BIN" compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
@@ -99,7 +122,8 @@ if [ -n "${BAIOS_STAGING_DB_PASSWORD:-}" ]; then
     EXEC_ENV=(-e PGPASSWORD)
 fi
 
-PARTIAL="$FINAL.partial"
+WORK_DIR="$(mktemp -d -- "$BACKUP_DIR/.backup.XXXXXXXX")"
+PARTIAL="$WORK_DIR/$BASE"
 echo "Backing up database '$DB_NAME' from service '$DB_SERVICE' ..."
 compose exec -T "${EXEC_ENV[@]}" "$DB_SERVICE" \
     pg_dump --no-password --username "$DB_USER" --dbname "$DB_NAME" \
@@ -110,39 +134,54 @@ if [ ! -s "$PARTIAL" ]; then
     exit 1
 fi
 chmod 600 "$PARTIAL"
-mv "$PARTIAL" "$FINAL"
-PARTIAL=""
-
-if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$BACKUP_DIR" && sha256sum "$(basename "$FINAL")") > "$FINAL.sha256"
-    chmod 600 "$FINAL.sha256"
+# Finish both files privately. Publish the dump last so a reader never
+# discovers the new snapshot before its checksum is ready.
+(cd -P -- "$WORK_DIR" && sha256sum -- "$BASE") > "$PARTIAL.sha256"
+chmod 600 "$PARTIAL.sha256"
+# A different writer may not honor flock. Link each private file without
+# replacing a name created after preflight. The EXIT trap removes private links.
+ln -T -- "$PARTIAL.sha256" "$FINAL.sha256"
+if ! ln -T -- "$PARTIAL" "$FINAL"; then
+    if [ "$FINAL.sha256" -ef "$PARTIAL.sha256" ]; then
+        rm -f -- "$FINAL.sha256"
+    fi
+    echo "FAIL: could not publish backup without replacing an existing file." >&2
+    exit 1
 fi
 
-# Rotation: keep the newest $KEEP dumps and purge any dump older than $MAX_AGE_DAYS days.
-CUTOFF_STAMP="$(date -u -d "${MAX_AGE_DAYS} days ago" +%Y%m%dT%H%M%SZ 2>/dev/null || python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=${MAX_AGE_DAYS})).strftime('%Y%m%dT%H%M%SZ'))")"
-COUNT=0
-PREFIX="${DB_NAME}-"
-while IFS= read -r old; do
-    [ -n "$old" ] || continue
-    BASE="$(basename "$old")"
-    STAMP="${BASE#"$PREFIX"}"
-    STAMP="${STAMP%.dump}"
-    COUNT=$((COUNT + 1))
-    EXPIRED=0
-    if [ "$old" != "$FINAL" ] && [[ "$STAMP" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] && [ "$STAMP" \< "$CUTOFF_STAMP" ]; then
-        EXPIRED=1
-    fi
-    if [ "$COUNT" -gt "$KEEP" ] || [ "$EXPIRED" -eq 1 ]; then
-        rm -f "$old" "$old.sha256"
-        if [ "$EXPIRED" -eq 1 ]; then
-            echo "Expired (>${MAX_AGE_DAYS}d): $BASE"
-        else
-            echo "Rotated out: $BASE"
-        fi
-    fi
-done <<EOF
-$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}-*.dump" | sort -r)
-EOF
+# Reserve one slot for the new backup. Only older, valid UTC names
+# belonging to this database participate in rotation.
+python3 - "$BACKUP_DIR" "$DB_NAME" "$TIMESTAMP" "$KEEP" "$MAX_AGE_DAYS" <<'PYTHON'
+import sys
+from datetime import datetime
+from pathlib import Path
+
+directory, database, stamp, keep, days = sys.argv[1:]
+pattern = "%Y%m%dT%H%M%SZ"
+current = datetime.strptime(stamp, pattern)
+max_age = int(days) * 86400
+prefix = database + "-"
+count = 1
+for path in sorted(Path(directory).iterdir(), reverse=True):
+    if not path.name.startswith(prefix) or not path.name.endswith(".dump"):
+        continue
+    candidate = path.name[len(prefix):-len(".dump")]
+    if len(candidate) != len(stamp) or candidate >= stamp or path.is_symlink() or not path.is_file():
+        continue
+    try:
+        created = datetime.strptime(candidate, pattern)
+    except ValueError:
+        continue
+    if created.strftime(pattern) != candidate:
+        continue
+    count += 1
+    expired = (current - created).total_seconds() > max_age
+    if expired or count > int(keep):
+        path.unlink()
+        Path(f"{path}.sha256").unlink(missing_ok=True)
+        reason = f"Expired (>{days}d)" if expired else "Rotated out"
+        print(f"{reason}: {path.name}")
+PYTHON
 
 SIZE="$(wc -c < "$FINAL" | tr -d ' ')"
 echo "SUCCESS: backup written to $FINAL ($SIZE bytes); retaining newest $KEEP dump(s) up to $MAX_AGE_DAYS day(s) old."
