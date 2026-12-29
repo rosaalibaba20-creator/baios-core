@@ -104,11 +104,21 @@ def record_step(session, step_id, result, observation, evidence_id="", replace=F
         raise ValueError("A pass result needs an evidence/request identifier; record what proves it.")
     if step_id in session["steps"] and not replace:
         raise ValueError(f"{step_id} is already recorded; pass replace=True (--replace) to correct it.")
+    recorded_at = _now(moment)
+    if session.get("signoffs"):
+        # Entries are replaced, never edited in place. Keep the signed view.
+        session.setdefault("signoff_history", []).append({
+            "changed_step": step_id,
+            "changed_at": recorded_at,
+            "steps": session["steps"].copy(),
+            "signoffs": session["signoffs"],
+        })
+        session["signoffs"] = {}
     session["steps"][step_id] = {
         "result": result,
         "observation": observation,
         "evidence_id": evidence_id,
-        "recorded_at": _now(moment),
+        "recorded_at": recorded_at,
     }
     return session
 
@@ -118,12 +128,23 @@ def record_signoff(session, role, statement, moment=None):
     role = str(role or "").strip().lower()
     if role not in SIGNOFF_ROLES:
         raise ValueError(f"Signoff role must be one of {', '.join(SIGNOFF_ROLES)}.")
-    session["signoffs"][role] = {
+    session.setdefault("signoffs", {})[role] = {
         "name": session["roles"][role],
         "statement": _require_text(statement, "statement"),
         "recorded_at": _now(moment),
     }
     return session
+
+
+def _validate_signoffs(signoffs, roles):
+    if not isinstance(signoffs, dict) or set(signoffs) - set(SIGNOFF_ROLES):
+        raise ValueError("Invalid signoffs in session file.")
+    for role, entry in signoffs.items():
+        if not isinstance(entry, dict) or entry.get("name") != roles[role]:
+            raise ValueError(f"Invalid signoff for {role}.")
+        for key in ("statement", "recorded_at"):
+            if not isinstance(entry.get(key), str) or not entry[key].strip():
+                raise ValueError(f"Invalid {role} signoff {key}.")
 
 
 def validate_session(session):
@@ -135,6 +156,21 @@ def validate_session(session):
     for role in ROLES:
         _require_text(roles.get(role), role)
     steps = session.get("steps")
+    _validate_steps(steps)
+    _validate_signoffs(session.get("signoffs", {}), roles)
+    history = session.get("signoff_history", [])
+    if not isinstance(history, list):
+        raise ValueError("Invalid signoff history.")
+    for prior in history:
+        if not isinstance(prior, dict) or prior.get("changed_step") not in STEP_IDS:
+            raise ValueError("Invalid signoff history entry.")
+        _require_text(prior.get("changed_at"), "changed_at")
+        _validate_steps(prior.get("steps"))
+        _validate_signoffs(prior.get("signoffs"), roles)
+    return session
+
+
+def _validate_steps(steps):
     if not isinstance(steps, dict):
         raise ValueError("Session steps must be an object.")
     for step_id, entry in steps.items():
@@ -145,10 +181,6 @@ def validate_session(session):
         _require_text(entry.get("observation"), f"{step_id} observation")
         if entry["result"] == "pass":
             _require_text(entry.get("evidence_id"), f"{step_id} evidence_id")
-    signoffs = session.get("signoffs") or {}
-    if not isinstance(signoffs, dict) or set(signoffs) - set(SIGNOFF_ROLES):
-        raise ValueError("Invalid signoffs in session file.")
-    return session
 
 
 def summarize(session):
@@ -191,6 +223,7 @@ def summarize(session):
             for step_id in STEP_IDS
         ],
         "signoffs": session.get("signoffs") or {},
+        "signoff_history": session.get("signoff_history", []),
     }
 
 
@@ -230,6 +263,8 @@ def render_fa(session):
             f"| {step['step_id']} {step['title_fa']} | {labels[step['result']]} | {observation} | {step['evidence_id'] or '—'} | {step['recorded_at'] or '—'} |"
         )
     lines += ["", "## تأیید انسانی"]
+    for prior in summary["signoff_history"]:
+        lines.append(f"- پس از تغییر {prior['changed_step']} در {prior['changed_at']} تأییدهای نسخهٔ قبلی بایگانی شدند.")
     role_fa = {"seller": "فروشنده", "owner": "مالک"}
     for role in SIGNOFF_ROLES:
         signoff = summary["signoffs"].get(role)
@@ -311,9 +346,12 @@ def main(argv=None):
             return 0
         session = load_session(args.file)
         if args.command == "record":
+            had_signoffs = bool(session.get("signoffs"))
             record_step(session, args.step_id, args.result, args.observation,
                         evidence_id=args.evidence_id, replace=args.replace)
             save_session(session, args.file)
+            if had_signoffs:
+                print("Prior signoffs archived. The changed session needs fresh human review.")
             summary = summarize(session)
             print(f"{args.step_id.upper()} recorded. {summary['recorded_steps']}/{summary['total_steps']} steps recorded; "
                   f"open: {', '.join(summary['open_steps']) or 'none'}")
@@ -326,6 +364,8 @@ def main(argv=None):
         text = (json.dumps(summarize(session), ensure_ascii=False, indent=2) + "\n"
                 if args.format == "json" else render_fa(session))
         if args.out:
+            if Path(args.out).exists() and Path(args.out).samefile(args.file):
+                raise ValueError("Report output must be separate from the session file.")
             Path(args.out).write_text(text, encoding="utf-8")
         print(text, end="")
         return 0
