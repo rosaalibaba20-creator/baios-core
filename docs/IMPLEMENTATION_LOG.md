@@ -1,5 +1,11 @@
 # دفتر پیاده‌سازی BAIOS
 
+## ۲۹ دسامبر ۲۰۲۶ — BAIOS-MVP-L4-ACCEPTANCE-001
+
+نامزد فنی `497a235f13560f18a456963277d82a058552bc47` از main روی `586ee2ca85553623d17db0be5e7b37e9fa21200b`. رفع باقی‌ماندن نام مشتری، تکرار اثر مصنوعی پس از شکست جزئی، اصلاح نوع‌ها و افزودن آزمون پیوستهٔ همدان. اجرای محلی pytest روی PostgreSQL 16.2 ایزوله ۸۴۲ موفق (۵۵۴ Memory و ۲۸۸ PostgreSQL)، ۱۴۵ زیرآزمون، صفر شکست و صفر ردشده داشت. دو آزمون Chromium موفق شدند. اجرای مجزای staging شامل ۱۹ unittest و ۸ pytest موفق است و به جمع یکتا افزوده نشده است. وضعیت پذیرش HOLD و تصمیم NO-GO است. گام بعدی بررسی CI و موارد باز در L4_GO_NO_GO_FA.md است.
+
+## سوابق پیشین
+
 ## ۲۳ دسامبر ۲۰۲۶ (ادامه)، ادغام PR #210 تا #214 روی `4f99016`
 
 - **PR #210 (`7d49508`)** — هم‌سان‌سازی محافظ پاسخ قدیمی `ownerViewVersion` / `resetOwnerView()` و متن `owner_permission_required` در `src/presentation/tenant_club_assets/club.js` همراه با آزمون رگرسیون پاسخ تأخیردار در `tests/browser/tenant_club.cjs`.
