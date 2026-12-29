@@ -35,6 +35,57 @@ def record_all(session, result="pass", skip=()):
 
 
 class RehearsalRecorderTest(unittest.TestCase):
+    def test_correcting_evidence_archives_both_statements_before_resigning(self):
+        session = record_all(make_session())
+        for role in ("owner", "seller"):
+            record_signoff(session, role, "old-" + role, moment=NOW)
+        record_step(session, "HMD-17", "fail", "different report", replace=True, moment=NOW)
+        summary = summarize(session)
+        self.assertEqual(summary["signoffs_present"], [])
+        self.assertEqual(summary["failed_steps"], ["HMD-17"])
+        self.assertNotIn("old-owner", render_fa(session))
+        self.assertIn("HMD-17", render_fa(session).split("## تأیید انسانی")[1])
+        record_signoff(session, "owner", "new statement", moment=NOW)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            save_session(session, path)
+            summary = summarize(load_session(path))
+        self.assertEqual(summary["signoffs_present"], ["owner"])
+        self.assertEqual(summary["signoffs_missing"], ["seller"])
+        prior, = summary["signoff_history"]
+        self.assertEqual(prior["signoffs"]["owner"]["statement"], "old-owner")
+        self.assertEqual(prior["steps"]["HMD-17"]["evidence_id"], "req-synthetic-HMD-17")
+        self.assertEqual(summary["verdict"], "not_issued")
+
+    def test_invalid_edit_preserves_statements_but_new_step_needs_review(self):
+        session = record_all(make_session(), skip=("HMD-18",))
+        record_signoff(session, "owner", "previous", moment=NOW)
+        before = json.dumps(session)
+        with self.assertRaises(ValueError):
+            record_step(session, "HMD-18", "pass", "missing evidence")
+        self.assertEqual(json.dumps(session), before)
+        record_step(session, "HMD-18", "pass", "observed", "req-18", moment=NOW)
+        self.assertEqual(summarize(session)["signoffs_present"], [])
+
+    def test_malformed_statement_never_counts_as_present(self):
+        for entry in (None, {}, {"name": "other", "statement": "ok", "recorded_at": NOW},
+                      {"name": "مالک ساختگی", "statement": " ", "recorded_at": NOW}):
+            session = make_session()
+            session["signoffs"]["owner"] = entry
+            with self.assertRaises(ValueError):
+                summarize(session)
+
+    def test_report_cannot_replace_session_through_alias(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            save_session(make_session(), path)
+            alias = path.with_suffix(".md")
+            alias.symlink_to(path)
+            original = path.read_bytes()
+            for dest in (path, alias):
+                self.assertEqual(main(["report", str(path), "--out", str(dest)]), 2)
+                self.assertEqual(path.read_bytes(), original)
+
     def test_eighteen_steps_in_order(self):
         self.assertEqual(len(STEP_IDS), 18)
         self.assertEqual(STEP_IDS[0], "HMD-01")
