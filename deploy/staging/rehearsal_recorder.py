@@ -123,15 +123,27 @@ def record_step(session, step_id, result, observation, evidence_id="", replace=F
     return session
 
 
-def record_signoff(session, role, statement, moment=None):
+def record_signoff(session, role, statement, moment=None, *, replace=False):
     """Record a human acceptance statement. This is not a tool verdict."""
     role = str(role or "").strip().lower()
     if role not in SIGNOFF_ROLES:
         raise ValueError(f"Signoff role must be one of {', '.join(SIGNOFF_ROLES)}.")
-    session.setdefault("signoffs", {})[role] = {
+    statement = _require_text(statement, "statement")
+    signoffs = session.setdefault("signoffs", {})
+    recorded_at = _now(moment)
+    if role in signoffs:
+        if not replace:
+            raise ValueError(f"Signoff already recorded for {role}. Use --replace to correct it.")
+        session.setdefault("signoff_history", []).append({
+            "changed_role": role,
+            "changed_at": recorded_at,
+            "steps": session["steps"].copy(),
+            "signoffs": {role: signoffs[role]},
+        })
+    signoffs[role] = {
         "name": session["roles"][role],
-        "statement": _require_text(statement, "statement"),
-        "recorded_at": _now(moment),
+        "statement": statement,
+        "recorded_at": recorded_at,
     }
     return session
 
@@ -162,11 +174,15 @@ def validate_session(session):
     if not isinstance(history, list):
         raise ValueError("Invalid signoff history.")
     for prior in history:
-        if not isinstance(prior, dict) or prior.get("changed_step") not in STEP_IDS:
+        if not isinstance(prior, dict) or ("changed_step" in prior) == ("changed_role" in prior):
+            raise ValueError("Expected one change in signoff history.")
+        if "changed_step" in prior and prior["changed_step"] not in STEP_IDS:
             raise ValueError("Invalid signoff history entry.")
         _require_text(prior.get("changed_at"), "changed_at")
         _validate_steps(prior.get("steps"))
         _validate_signoffs(prior.get("signoffs"), roles)
+        if "changed_role" in prior and list(prior["signoffs"]) != [prior["changed_role"]]:
+            raise ValueError("Archived statement must match the corrected role.")
     return session
 
 
@@ -263,9 +279,13 @@ def render_fa(session):
             f"| {step['step_id']} {step['title_fa']} | {labels[step['result']]} | {observation} | {step['evidence_id'] or '—'} | {step['recorded_at'] or '—'} |"
         )
     lines += ["", "## تأیید انسانی"]
-    for prior in summary["signoff_history"]:
-        lines.append(f"- پس از تغییر {prior['changed_step']} در {prior['changed_at']} تأییدهای نسخهٔ قبلی بایگانی شدند.")
     role_fa = {"seller": "فروشنده", "owner": "مالک"}
+    for prior in summary["signoff_history"]:
+        if "changed_role" in prior:
+            label = role_fa[prior["changed_role"]]
+            lines.append(f"- متن قبلی تأیید {label} در {prior['changed_at']} بایگانی شد.")
+        else:
+            lines.append(f"- پس از تغییر {prior['changed_step']} در {prior['changed_at']} تأییدهای نسخهٔ قبلی بایگانی شدند.")
     for role in SIGNOFF_ROLES:
         signoff = summary["signoffs"].get(role)
         if signoff:
@@ -319,6 +339,7 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("role", choices=SIGNOFF_ROLES)
     p.add_argument("--statement", required=True)
+    p.add_argument("--replace", action="store_true", help="Archive and correct this role's statement")
 
     p = sub.add_parser("report", help="Print the Persian or JSON report")
     p.add_argument("file")
@@ -357,7 +378,7 @@ def main(argv=None):
                   f"open: {', '.join(summary['open_steps']) or 'none'}")
             return 0
         if args.command == "signoff":
-            record_signoff(session, args.role, args.statement)
+            record_signoff(session, args.role, args.statement, replace=args.replace)
             save_session(session, args.file)
             print(f"Signoff recorded for {args.role}. This tool issues no PASS verdict.")
             return 0

@@ -35,6 +35,44 @@ def record_all(session, result="pass", skip=()):
 
 
 class RehearsalRecorderTest(unittest.TestCase):
+    def test_duplicate_signoff_requires_explicit_correction_and_keeps_history(self):
+        session = record_all(make_session())
+        for role in ("seller", "owner"):
+            record_signoff(session, role, "initial-" + role, moment=NOW)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            save_session(session, path)
+            original = path.read_bytes()
+            original_seller = session["signoffs"]["seller"].copy()
+            args = ["signoff", str(path), "owner", "--statement", "corrected"]
+            self.assertEqual(main(args), 2)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(main(args + ["--replace"]), 0)
+            session = load_session(path)
+        self.assertEqual(session["signoffs"]["seller"], original_seller)
+        self.assertEqual(session["signoffs"]["owner"]["statement"], "corrected")
+        self.assertNotIn("initial-owner", render_fa(session))
+        record_signoff(session, "owner", "latest", replace=True)
+        record_step(session, "HMD-18", "blocked", "repeat drill", replace=True)
+        report = summarize(session)
+        self.assertEqual(report["signoffs"], {})
+        self.assertEqual([item["signoffs"]["owner"]["statement"]
+                          for item in report["signoff_history"]],
+                         ["initial-owner", "corrected", "latest"])
+        self.assertIn("مالک", render_fa(session))
+
+    def test_invalid_signoff_correction_preserves_session(self):
+        session = make_session()
+        record_signoff(session, "seller", "original", moment=NOW)
+        before = json.dumps(session)
+        with self.assertRaises(ValueError):
+            record_signoff(session, "seller", "  ", replace=True)
+        self.assertEqual(json.dumps(session), before)
+        record_signoff(session, "seller", "corrected", replace=True)
+        session["signoff_history"][0]["changed_role"] = "owner"
+        with self.assertRaises(ValueError):
+            summarize(session)
+
     def test_correcting_evidence_archives_both_statements_before_resigning(self):
         session = record_all(make_session())
         for role in ("owner", "seller"):
