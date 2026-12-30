@@ -580,3 +580,83 @@ def test_mission_retry_lease_recovery_cancellation_and_concurrency(mission_harne
         owner_ctx, actor_kind="user", role="owner", mission_id=remaining_id, request_id=uuid4()
     )
     assert cancelled.status is MissionStatus.CANCELLED
+
+
+@pytest.mark.parametrize(
+    "mission_harness",
+    ["memory", pytest.param("postgres", marks=pytest.mark.postgres)],
+    indirect=True,
+)
+@pytest.mark.parametrize("transition", ["complete", "requeue"])
+def test_lease_expires_during_locked_read(mission_harness, monkeypatch, transition):
+    _, container, make_service, advance = mission_harness
+    tenant, mid = uuid4(), uuid4()
+    writer, first, second = [TenantContext(tenant, uuid4()) for _ in range(3)]
+    service = make_service(first, fresh=True)
+    successor = make_service(second, fresh=True)
+    args = dict(mission_id=mid, actor_kind="user", role="owner")
+    make_service(writer).enqueue_mission(
+        writer, actor_kind="user", role="writer", mission_id=mid,
+        mission_key="LEASE-WAIT", title="Synthetic lease wait", agent_level="A1",
+        risk_level=MissionRiskLevel.LOW, requires_approval=False, max_attempts=2,
+        request_id=uuid4(),
+    )
+    service.approve_mission(first, **args, request_id=uuid4())
+    lock = service.repository.lock_tenant_queue
+
+    def delayed_lock(tenant_id):
+        lock(tenant_id)
+        advance(seconds=12)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service.repository, "lock_tenant_queue", delayed_lock)
+        running = service.claim_mission(
+            first, **args, lease_seconds=10, enforce_single_running=True, request_id=uuid4()
+        )
+    assert running.lease_expires_at == advance(seconds=0) + timedelta(seconds=10)
+    advance(seconds=9)
+    with pytest.raises(ValueError, match="not expired"):
+        successor.recover_expired_lease(second, **args, request_id=uuid4())
+
+    # Cross the expiry boundary inside the locking read without a wall-clock sleep.
+    read = service.repository.get_mission
+    stale_request = uuid4()
+
+    def delayed_read(*a, **kw):
+        result = read(*a, **kw)
+        assert kw["for_update"]
+        assert advance(seconds=1) == running.lease_expires_at
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service.repository, "get_mission", delayed_read)
+        with pytest.raises(PermissionError, match="expired"):
+            if transition == "complete":
+                service.complete_mission(first, **args, checkpoint_ref="late", request_id=stale_request)
+            else:
+                service.fail_or_requeue_mission(
+                    first, **args, reason="late", allow_requeue=True, request_id=stale_request
+                )
+    assert successor.get_mission(second, **args) == running
+    assert all(m.request_id != stale_request for m in container.outbox_repository.get_unprocessed())
+    barrier = Barrier(2)
+
+    def recover(worker):
+        svc = make_service(worker, fresh=True)
+        barrier.wait(timeout=5)
+        try:
+            return svc.recover_expired_lease(worker, **args, request_id=uuid4()).status
+        except ValueError as exc:
+            assert "Only running missions" in str(exc)
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(recover, (first, second)))
+    assert results.count(MissionStatus.APPROVED) == results.count(None) == 1
+    claimed = successor.claim_mission(second, **args, lease_seconds=10, request_id=uuid4())
+    assert claimed.attempt_count == 2
+    with pytest.raises(PermissionError, match="Active lease owner"):
+        service.complete_mission(first, **args, checkpoint_ref="late", request_id=uuid4())
+    done = successor.complete_mission(second, **args, checkpoint_ref="final", request_id=uuid4())
+    assert done.status is MissionStatus.SUCCEEDED
+    assert len(successor.list_checkpoints(second, **args)) == 6
