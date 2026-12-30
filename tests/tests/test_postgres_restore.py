@@ -250,6 +250,74 @@ def test_logical_restore_preserves_contracts_audit_and_delivery(
     check_trace("pending", processed=True, attempts=1)
 
 
+def test_restore_preserves_outbox_retry_budget_and_dead_letters(backup_databases, tmp_path):
+    source_url, target_url = backup_databases
+    source = Container(source_url)
+    migrate(source)
+
+    def fail(event):
+        raise RuntimeError(f"synthetic failure for {event.contract_id}")
+
+    source.bus.subscribe(ContractCreated, fail)
+    snapshots = {}
+    for label, remaining in (("recover", 1), ("exhaust", 1), ("quarantined", 0)):
+        request_id = uuid4()
+        source.create_contract_handler.handle(CreateContractCommand(
+            label, "synthetic-customer", "Delivery recovery",
+            "2026-11-01", "2026-12-01", request_id=request_id,
+        ))
+        trace, = source.outbox_repository.trace_request(request_id)
+        message_id = trace["message_id"]
+        message = source.outbox_repository.get_by_id(message_id)
+        for _ in range(message.max_attempts - remaining):
+            assert not source.outbox_processor.process_message(message_id)
+        saved = source.outbox_repository.get_by_id(message_id)
+        assert saved.attempt_count == message.max_attempts - remaining
+        assert saved.last_error == f"synthetic failure for {label}"
+        assert saved.is_dead_letter() == (remaining == 0)
+        snapshots[label] = saved
+
+    restore_database(source_url, target_url, tmp_path / "outbox-retry.dump")
+    target = Container(target_url)
+    assert not target.processed_event_repository.get_all()
+    for saved in snapshots.values():
+        restored = target.outbox_repository.get_by_id(saved.message_id)
+        assert restored.to_envelope() == saved.to_envelope()
+        assert restored.attempt_count == saved.attempt_count
+        assert restored.max_attempts == saved.max_attempts
+        assert restored.last_error == saved.last_error
+        assert restored.is_dead_letter() == saved.is_dead_letter()
+        assert restored.can_retry() == saved.can_retry()
+
+    attempted = []
+
+    def retry(event):
+        attempted.append(event.event_id)
+        if event.contract_id == "exhaust":
+            raise RuntimeError("final synthetic failure")
+
+    target.bus.subscribe(ContractCreated, retry)
+    result = target.outbox_processor.process_batch()
+    assert (result.selected, result.delivered) == (2, 1)
+    recovered_id = snapshots["recover"].message_id
+    exhausted_id = snapshots["exhaust"].message_id
+    assert set(attempted) == {recovered_id, exhausted_id}
+    assert len(attempted) == 2
+
+    restarted = Container(target_url)
+    assert restarted.outbox_processor.process_batch().selected == 0
+    assert restarted.processed_event_repository.get_all() == {recovered_id}
+    delivered = restarted.outbox_repository.get_by_id(recovered_id)
+    assert delivered.is_processed() and delivered.last_error is None
+    assert delivered.attempt_count == delivered.max_attempts
+    dead = {m.message_id: m for m in restarted.dead_letter_repository.get_all()}
+    original = snapshots["quarantined"]
+    assert set(dead) == {exhausted_id, original.message_id}
+    assert dead[original.message_id].last_error == original.last_error
+    assert dead[exhausted_id].last_error == "final synthetic failure"
+    assert all(m.attempt_count == m.max_attempts for m in dead.values())
+
+
 def test_logical_restore_preserves_renewal_metrics_and_pending_event(
     backup_databases, tmp_path, monkeypatch,
 ):
