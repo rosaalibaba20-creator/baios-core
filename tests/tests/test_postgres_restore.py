@@ -1305,13 +1305,37 @@ def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
     """HMD-01..18 use one synthetic shop across restart and logical restore."""
     from zoneinfo import ZoneInfo
 
-    from application.ai_call_budget import DurableAICallGuard
-    from infrastructure.budget_ledger_postgres import PostgresBudgetLedger
+    from application.budget_ledger import AI_CALL_SCOPE, STATUS_COMMITTED
+    from core.ai_gateway import AIGatewayPolicy
     from presentation.tenant_club_api import LOOKUP, MEMBERS, RECOMMENDATION, REPORT
 
     source_url, target_url = backup_databases
     source = tenant_club_source(source_url)
-    session = source.database_provider.session
+    attempts = []
+
+    class LocalProvider:
+        def suggest(self, task, context, *, timeout_seconds):
+            attempts.append((task, context))
+            raise TimeoutError("synthetic timeout")
+
+    def enable_stub(container):
+        # Keep the actual PostgreSQL guard wired by Container. No network provider.
+        gateway = container.ai_gateway
+        monkeypatch.setattr(gateway, "_provider", LocalProvider())
+        monkeypatch.setattr(gateway, "policy", AIGatewayPolicy(
+            live_model_enabled=True, max_calls_per_window=1,
+        ))
+
+    def check_charge(container, request_id):
+        with container.database_provider.session.cursor() as cursor:
+            cursor.execute(
+                "SELECT tenant_id, request_id, status FROM baios_budget_ledger WHERE scope=%s",
+                (AI_CALL_SCOPE,),
+            )
+            assert cursor.fetchall() == [
+                {"tenant_id": hamadan, "request_id": request_id, "status": STATUS_COMMITTED}
+            ]
+
     hamadan = uuid4()
     actors = []
 
@@ -1362,12 +1386,35 @@ def test_hamadan_continuous_rehearsal(backup_databases, tmp_path, monkeypatch):
         suggestion = client.get(RECOMMENDATION, params=dates, headers=owner)
         assert suggestion.headers["X-AI-Source"] == "rule_based"
         assert suggestion.json()["reason"]
-        guard = DurableAICallGuard(PostgresBudgetLedger(session))
-        assert guard(hamadan, uuid4(), 1, 3600) is None
-        assert guard(hamadan, uuid4(), 1, 3600) == "budget_exhausted"
+        enable_stub(source)
+        assert client.get(RECOMMENDATION, params=dates, headers=seller).status_code == 403
+        assert not attempts
+        first = client.get(RECOMMENDATION, params=dates, headers=owner)
+        assert first.status_code == 200
+        assert first.headers["X-AI-Fallback-Reason"] == "provider_timeout"
+        assert first.json() == suggestion.json()
+        request_id = UUID(first.headers["X-Request-ID"])
+        check_charge(source, request_id)
+        (task, context), = attempts
+        assert task == "club_follow_up"
+        assert set(context) == {
+            "from_date", "to_date", "previous_from_date", "previous_to_date",
+            "returning_members", "previous_returning_members", "reason",
+        }
 
     def verify_reopened(container):
+        # A new process-local counter cannot mask a lost durable charge.
+        enable_stub(container)
         with TestClient(create_app(container, enable_tenant_club=True)) as client:
+            assert client.get("/health/ready").status_code == 200
+            blocked = client.get(RECOMMENDATION, params=dates, headers=owner)
+            assert blocked.status_code == 200
+            assert blocked.headers["X-AI-Fallback-Reason"] == "budget_exhausted"
+            assert blocked.headers["X-AI-Source"] == "rule_based"
+            assert blocked.json() == suggestion.json()
+            assert len(attempts) == 1
+            check_charge(container, request_id)
+            assert client.get(REPORT, params=dates, headers=seller).status_code == 403
             assert client.get(REPORT, params=dates, headers=owner).json() == report
             assert client.post(LOOKUP, json=lookup, headers=seller).status_code == 404
             assert client.get(path + "/activities", headers=seller).status_code == 404

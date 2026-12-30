@@ -194,8 +194,6 @@ class MissionEngineService:
         request_id: UUID,
     ) -> Mission:
         def mutator(current: Mission, actor_id: UUID, now: datetime) -> Mission:
-            if enforce_single_running:
-                self.repository.lock_tenant_queue(current.tenant_id)
             for dep_id in current.dependencies:
                 dep = self.repository.get_mission(current.tenant_id, dep_id)
                 if dep is None or dep.status is not MissionStatus.SUCCEEDED:
@@ -419,12 +417,15 @@ class MissionEngineService:
         context = self._authorize(context, actor_kind=actor_kind, role=role, action=action)
         require_nonzero_uuid(mission_id, field_name="mission_id")
         require_nonzero_uuid(request_id, field_name="request_id")
-        now = self._clock()
 
         def operation() -> Mission:
             current = self.repository.get_mission(context.tenant_id, mission_id, for_update=True)
             if current is None:
                 raise MissionNotFoundError("Mission not found")
+            if single_running_guard:
+                self.repository.lock_tenant_queue(current.tenant_id)
+            # Lock waits must not extend an expired lease or shorten a fresh one.
+            now = self._clock()
             updated = mutator(current, context.actor_id, now)
             self.repository.update_mission(
                 updated,
