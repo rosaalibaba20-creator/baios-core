@@ -677,3 +677,56 @@ def test_identifier_validation_keeps_exact_keys_and_old_records_readable(backend
         assert [event.contract_id for event in deliveries] == [current["contract_id"]]
 
 
+@pytest.mark.postgres
+def test_contract_http_post_insert_failure_preserves_origin_trace(postgres_url, monkeypatch, caplog):
+    """L4: rollback, authorization and trace continuity across recovery and replay."""
+    container = Container(postgres_url)
+    original_save = container.outbox_repository.save
+
+    def save_then_fail(message):
+        original_save(message)
+        raise Error("synthetic failure after contract Outbox insert")
+
+    with client_for(container) as client:
+        denied = client.post("/v1/contracts", json=CONTRACT, headers=READER)
+        assert denied.status_code == 403
+        with monkeypatch.context() as patch:
+            patch.setattr(container.outbox_repository, "save", save_then_fail)
+            failed = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        assert failed.status_code == 503
+        assert failed.json() == {"detail": "database_unavailable"}
+        assert "synthetic failure after contract Outbox insert" not in caplog.text
+
+    fresh = Container(postgres_url)
+    assert fresh.get_contract_use_case.execute(CONTRACT["contract_id"]) is None
+    assert fresh.outbox_repository.get_unprocessed() == []
+
+    with client_for(fresh) as client:
+        created = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        repeated = client.post("/v1/contracts", json=CONTRACT, headers=WRITER)
+        conflicted = client.post(
+            "/v1/contracts", json={**CONTRACT, "title": "Synthetic conflict"}, headers=WRITER
+        )
+        read = client.get("/v1/contracts", params=LOOKUP, headers=READER)
+    assert created.status_code == repeated.status_code == read.status_code == 200
+    assert created.json() == repeated.json() == read.json() == CONTRACT
+    assert conflicted.status_code == 409
+
+    reopened = Container(postgres_url)
+    event, = reopened.outbox_repository.get_unprocessed()
+    assert event.payload == {"contract_id": CONTRACT["contract_id"]}
+    assert event.request_id == UUID(created.headers["X-Request-ID"])
+    audit = reopened.repository_provider.access_audit_repository
+    cases = (
+        (denied, "create", "forbidden", None),
+        (failed, "create", "allowed", 503),
+        (created, "create", "allowed", 200),
+        (repeated, "create", "allowed", 200),
+        (conflicted, "create", "allowed", 409),
+        (read, "read", "allowed", 200),
+    )
+    request_ids = {UUID(response.headers["X-Request-ID"]) for response, *_ in cases}
+    assert len(request_ids) == len(cases)
+    for response, action, decision, status in cases:
+        entry = audit.get_by_request_id(UUID(response.headers["X-Request-ID"]))
+        assert (entry.action, entry.decision, entry.http_status) == (action, decision, status)
