@@ -106,3 +106,49 @@ def test_dead_letter_does_not_leave_partial_projection(sandbox):
     assert m.attempt_count == 3
     assert p.coverage()["activities"] == 0
     assert not core.outbox_processor.process_message(e.event_id)
+
+
+def test_worker_retry_after_restart_preserves_single_projection(sandbox, postgres_url):
+    """General Outbox only: no tenant-club delivery or external provider."""
+    core, p = sandbox
+    e = event()
+    calls = []
+
+    def fail_after_projection(ev):
+        assert p.consume(ev)
+        calls.append(ev.event_id)
+        raise RuntimeError("synthetic fault after projection insert")
+
+    core.bus.subscribe(ClubActivityRecorded, fail_after_projection)
+    enqueue(core, e)
+    assert not core.outbox_processor.process_message(e.event_id)
+    assert calls == [e.event_id]
+    assert p.coverage()["activities"] == 0
+    failed = core.outbox_repository.get_by_id(e.event_id)
+    assert failed.attempt_count == 1
+    assert not failed.processed
+    assert not failed.dead_letter
+
+    restarted = Container(postgres_url)
+    projection = OutcomeProjection(restarted.database_provider.session, p.tenant_id)
+    assert projection.coverage()["activities"] == 0
+    persisted = restarted.outbox_repository.get_by_id(e.event_id)
+    assert persisted.attempt_count == 1
+    assert not persisted.processed
+    restarted.bus.subscribe(ClubActivityRecorded, projection.consume)
+    assert restarted.outbox_processor.process_message(e.event_id)
+    assert projection.coverage() == {
+        "activities": 1, "purchases": 1, "economic_status": "INCONCLUSIVE",
+        "incremental_net_profit": None,
+    }
+
+    reopened = Container(postgres_url)
+    final_projection = OutcomeProjection(reopened.database_provider.session, p.tenant_id)
+    reopened.bus.subscribe(ClubActivityRecorded, final_projection.consume)
+    delivered = reopened.outbox_repository.get_by_id(e.event_id)
+    assert delivered.processed
+    assert delivered.processed_at is not None
+    assert not delivered.dead_letter
+    assert not reopened.outbox_processor.process_message(e.event_id)
+    assert not reopened.unit_of_work.run(lambda: final_projection.consume(e))
+    assert final_projection.coverage() == projection.coverage()
