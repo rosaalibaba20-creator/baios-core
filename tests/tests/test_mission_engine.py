@@ -660,3 +660,71 @@ def test_lease_expires_during_locked_read(mission_harness, monkeypatch, transiti
     done = successor.complete_mission(second, **args, checkpoint_ref="final", request_id=uuid4())
     assert done.status is MissionStatus.SUCCEEDED
     assert len(successor.list_checkpoints(second, **args)) == 6
+
+
+@pytest.mark.parametrize(
+    "mission_harness",
+    ["memory", pytest.param("postgres", marks=pytest.mark.postgres)],
+    indirect=True,
+)
+def test_mission_rolls_back_after_outbox_insert(mission_harness, monkeypatch):
+    """A failure after a real Outbox write must roll back all three records."""
+    _, _, make_service, _ = mission_harness
+    tenant, mission_id = uuid4(), uuid4()
+    writer_ctx, owner_ctx = [TenantContext(tenant, uuid4()) for _ in range(2)]
+    writer = make_service(writer_ctx)
+    owner = make_service(owner_ctx, fresh=True)
+    reader = make_service(owner_ctx, fresh=True)
+    read_args = dict(actor_kind="user", role="owner", mission_id=mission_id)
+    enqueue_args = dict(
+        actor_kind="user", role="writer", mission_id=mission_id,
+        mission_key="AG-POST-SAVE-ROLLBACK", title="Synthetic atomicity",
+        agent_level="A1", risk_level=MissionRiskLevel.LOW,
+        requires_approval=False, request_id=uuid4(),
+    )
+
+    def pending_ids():
+        return {msg.message_id for msg in reader.outbox_repository.get_unprocessed()}
+
+    def fail_after_save(service):
+        original_save = service.outbox_repository.save
+
+        def save_then_fail(message):
+            original_save(message)
+            raise RuntimeError("synthetic failure after Outbox insert")
+
+        return save_then_fail
+
+    before_enqueue = pending_ids()
+    with monkeypatch.context() as patch:
+        patch.setattr(writer.outbox_repository, "save", fail_after_save(writer))
+        with pytest.raises(RuntimeError, match="synthetic failure after Outbox insert"):
+            writer.enqueue_mission(writer_ctx, **enqueue_args)
+    assert reader.get_mission(owner_ctx, **read_args) is None
+    assert reader.list_checkpoints(owner_ctx, **read_args) == []
+    assert pending_ids() == before_enqueue
+
+    # The same request can be retried, without a ghost checkpoint or event.
+    writer.enqueue_mission(writer_ctx, **enqueue_args)
+    assert len(reader.list_checkpoints(owner_ctx, **read_args)) == 1
+    assert len(pending_ids() - before_enqueue) == 1
+    owner.approve_mission(owner_ctx, **read_args, request_id=uuid4())
+    owner.claim_mission(owner_ctx, **read_args, request_id=uuid4(), lease_seconds=60)
+    before_mission = reader.get_mission(owner_ctx, **read_args)
+    before_checkpoints = reader.list_checkpoints(owner_ctx, **read_args)
+    before_transition = pending_ids()
+    assert before_mission.status is MissionStatus.RUNNING
+    complete_args = dict(**read_args, request_id=uuid4(), checkpoint_ref="sha:abcdef0")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner.outbox_repository, "save", fail_after_save(owner))
+        with pytest.raises(RuntimeError, match="synthetic failure after Outbox insert"):
+            owner.complete_mission(owner_ctx, **complete_args)
+    assert reader.get_mission(owner_ctx, **read_args) == before_mission
+    assert reader.list_checkpoints(owner_ctx, **read_args) == before_checkpoints
+    assert pending_ids() == before_transition
+
+    completed = owner.complete_mission(owner_ctx, **complete_args)
+    assert completed.status is MissionStatus.SUCCEEDED
+    assert len(reader.list_checkpoints(owner_ctx, **read_args)) == len(before_checkpoints) + 1
+    assert len(pending_ids() - before_transition) == 1
